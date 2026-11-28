@@ -6,7 +6,6 @@ description, so one answer can classify every transaction a group holds.
 """
 
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -25,7 +24,7 @@ from budget.backups import back_up
 from budget.codeversion import require_committed_code
 from budget.gold.models import GoldTransaction
 from budget.gold.store import GoldStore
-from budget.inputs.rules import fold
+from budget.inputs.rules import fold, normalise
 from budget.locking import writer_lock
 from budget.profiles import (
     PRODUCTION_PROFILE_NAME,
@@ -37,19 +36,12 @@ from budget.rebuilding import rebuild_from_gold
 from budget.silver import SilverStore
 from budget.suggesting import slug, toml_string, unique_id
 
-# A run of digits, with the separators a date or a number carries between them.
-_NUMBERS: Final = re.compile(r"\d+(?:[./:-]\d+)*")
 _EXAMPLES: Final = 3
 _INDENT: Final = "  "
 _ASK: Final = (
     "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
     "[q] quit  or type a word to search: "
 )
-
-
-def group_key(description: str) -> str:
-    """Normalise a description: case folded, numbers and dates gone, spaces single."""
-    return " ".join(_NUMBERS.sub(" ", fold(description)).split())
 
 
 @dataclass(frozen=True)
@@ -69,7 +61,7 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     grouped: defaultdict[str, list[GoldTransaction]] = defaultdict(list)
     for transaction in transactions:
         if transaction.transaction_type == "unknown":
-            grouped[group_key(transaction.description)].append(transaction)
+            grouped[normalise(transaction.description)].append(transaction)
     groups = [_group(key, members, currencies) for key, members in grouped.items()]
     return tuple(
         sorted(groups, key=lambda group: (-len(group.transactions), group.key))
@@ -594,20 +586,6 @@ def progress(profile: Profile) -> str:
     return f"Sorted {sorted_count} of {total} ({percent}%), {left}"
 
 
-# What may stand between two words of a group's text: whitespace, numbers and
-# dates, which the normalised text leaves out.
-_GAP: Final = r"(?:\s|\d+(?:[./:-]\d+)*)"
-
-
-def group_pattern(key: str) -> str:
-    """Return a regex matching exactly the descriptions normalised to `key`.
-
-    Rules match a regex ignoring case, as `fold` ignores it.
-    """
-    words = f"{_GAP}+".join(map(re.escape, key.split()))
-    return f"^{_GAP}*{words}{_GAP}*$"
-
-
 def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
     """Return `rules.toml` with one more rule, matching the group's text.
 
@@ -629,7 +607,7 @@ def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
             f"# sorted: {group.key}",
             "[[rule]]",
             f"id = {toml_string(rule_id)}",
-            f"when.description_regex = {toml_string(group_pattern(group.key))}",
+            f"when.description_normalised = {toml_string(group.key)}",
             then,
         ]
     )

@@ -34,6 +34,19 @@ def fold(text: str) -> str:
     return text.casefold()
 
 
+# A run of digits, with the separators a date or a number carries between them.
+_NUMBERS = re.compile(r"\d+(?:[./:-]\d+)*")
+
+
+def normalise(description: str) -> str:
+    """Normalise a description: case folded, numbers and dates gone, spaces single.
+
+    Descriptions that differ only in a date, an amount or a reference number
+    normalise to one text, which `description_normalised` tests.
+    """
+    return " ".join(_NUMBERS.sub(" ", fold(description)).split())
+
+
 @dataclass(frozen=True)
 class RuleConditions:
     """A rule's `when` table; an absent condition is `None` or empty.
@@ -45,6 +58,7 @@ class RuleConditions:
     description_contains: tuple[str, ...] = ()
     description_starts_with: tuple[str, ...] = ()
     description_regex: tuple[str, ...] = ()
+    description_normalised: tuple[str, ...] = ()
     amount_sign: Literal["negative", "positive"] | None = None
     amount_min: Decimal | None = None
     amount_max: Decimal | None = None
@@ -62,6 +76,11 @@ class RuleConditions:
     def folded_starts_with(self) -> tuple[str, ...]:
         """The `description_starts_with` patterns, folded."""
         return tuple(map(fold, self.description_starts_with))
+
+    @property
+    def normalised_texts(self) -> tuple[str, ...]:
+        """The `description_normalised` patterns, normalised as a description is."""
+        return tuple(map(normalise, self.description_normalised))
 
     @property
     def folded_bank_category(self) -> str | None:
@@ -102,7 +121,11 @@ class RuleConditions:
             re.search(pattern, description, re.IGNORECASE)
             for pattern in self.description_regex
         )
-        return contains and starts_with and regex
+        normalised = (
+            not self.description_normalised
+            or normalise(description) in self.normalised_texts
+        )
+        return contains and starts_with and regex and normalised
 
 
 @dataclass(frozen=True)
@@ -158,6 +181,7 @@ def _conditions(when: Mapping[str, Any]) -> RuleConditions:
         description_contains=_patterns(when.get("description_contains")),
         description_starts_with=_patterns(when.get("description_starts_with")),
         description_regex=_patterns(when.get("description_regex")),
+        description_normalised=_patterns(when.get("description_normalised")),
         amount_sign=when.get("amount_sign"),
         amount_min=_amount(when.get("amount_min")),
         amount_max=_amount(when.get("amount_max")),
