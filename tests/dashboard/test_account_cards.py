@@ -17,7 +17,12 @@ from budget.dashboard.features.report.account_cards import account_cards
 from budget.gold import Classification, ReportingMonth
 from tests.analytics.test_monthly_overview import LATER_GOLD, NEW
 from tests.dashboard.pages import Disclosure, Page, read
-from tests.dashboard.test_summary_cards import CARDS, _logged_in
+from tests.dashboard.test_summary_cards import (
+    CARDS,
+    NOT_CLASSIFIED,
+    UNSORTED,
+    _logged_in,
+)
 from tests.gold.worked_example import CURRENT, PUBLICATION, RECORDS, SAVINGS
 
 
@@ -90,16 +95,35 @@ def test_each_account_shows_its_ind_and_ud_as_cards_of_their_rows(
         Disclosure(
             open=False,
             summary="Ind +25.000,00 kr.",
-            rows=[("14.01.2026", "SALARY", "Indtægt", "+25.000,00 kr.")],
+            rows=[
+                (
+                    "14.01.2026",
+                    "SALARY",
+                    NOT_CLASSIFIED,
+                    "Salary",
+                    "Income",
+                    "Indtægt",
+                    "+25.000,00 kr.",
+                )
+            ],
         ),
         Disclosure(
             open=False,
             summary="Ud \N{MINUS SIGN}3.842,50 kr.",
             rows=[
-                ("28.01.2026", "GROCERIES", "Udgift", "\N{MINUS SIGN}842,50 kr."),
+                (
+                    "28.01.2026",
+                    "GROCERIES",
+                    NOT_CLASSIFIED,
+                    "Groceries",
+                    "Food",
+                    "Udgift",
+                    "\N{MINUS SIGN}842,50 kr.",
+                ),
                 (
                     "20.01.2026",
                     "TRANSFER",
+                    *UNSORTED,
                     "Overførsel, parret med Joint savings den 20.01.2026",
                     "\N{MINUS SIGN}3.000,00 kr.",
                 ),
