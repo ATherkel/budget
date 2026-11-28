@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from budget.analytics import MonthlyOverview, ReportContext, monthly_overview
 from budget.dashboard import FEATURES, create_app, jinja_environment
 from budget.dashboard.features.report.summary_cards import GroupCard, summary_cards
-from budget.gold import GoldRecords, GoldResult, ReportingMonth
+from budget.gold import Classification, GoldRecords, GoldResult, ReportingMonth
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.dashboard.pages import Disclosure, Page, read
@@ -61,6 +61,43 @@ def _overview(month: int, reference_date: date = date(2026, 5, 14)) -> MonthlyOv
 def _rendered(overview: MonthlyOverview) -> Page:
     """Render the trial card through the one card macro."""
     return read(CARDS.render(cards=summary_cards(overview, (TRIAL,))))
+
+
+def test_a_group_card_row_names_its_rule_category_and_group() -> None:
+    # February's salary, current-07, decided by the rule r-salary.
+    by_rule = Classification("rule", rule_ids=("r-salary",))
+    records = replace(
+        RECORDS,
+        transactions=tuple(
+            replace(t, classification=by_rule)
+            if t.transaction_id == "current-07"
+            else t
+            for t in RECORDS.transactions
+        ),
+    )
+    context = ReportContext(
+        publication_id=PUBLICATION.publication_id,
+        account_ids=frozenset((CURRENT, SAVINGS)),
+        month=ReportingMonth(2026, 2),
+        reference_date=date(2026, 5, 14),
+    )
+    overview = monthly_overview(
+        GoldResult(PUBLICATION, records), context, is_current=True
+    )
+
+    page = _rendered(overview)
+
+    assert page.disclosures["income-card"].rows == [
+        (
+            "25.02.2026",
+            "SALARY",
+            "r-salary",
+            "Salary",
+            "Income",
+            "+25.000,00 kr.",
+            "+25.000,00 kr.",
+        )
+    ]
 
 
 def test_a_group_card_starts_closed_and_lists_its_rows() -> None:
