@@ -27,6 +27,10 @@ CARDS = jinja_environment(FEATURES).from_string(
     '{% from "report/card.html" import summary_card %}'
     "{% for card in cards %}{{ summary_card(card) }}{% endfor %}"
 )
+# What a row's "Klassificeret af" says when nothing decided it, and the
+# classification cells of a row with no Category either.
+NOT_CLASSIFIED = "Ikke klassificeret"
+UNSORTED = (NOT_CLASSIFIED, "", "")
 # A card of the income group under a label of its own, to try the card logic.
 TRIAL = GroupCard("income", "Prøve", "Ingen prøver i måneden.")
 
@@ -107,7 +111,17 @@ def test_a_group_card_starts_closed_and_lists_its_rows() -> None:
     assert page.disclosures.get("income-card") == Disclosure(
         open=False,
         summary="Prøve 25.000,00 kr.",
-        rows=[("25.02.2026", "SALARY", "+25.000,00 kr.", "+25.000,00 kr.")],
+        rows=[
+            (
+                "25.02.2026",
+                "SALARY",
+                NOT_CLASSIFIED,
+                "Salary",
+                "Income",
+                "+25.000,00 kr.",
+                "+25.000,00 kr.",
+            )
+        ],
     )
 
 
@@ -153,8 +167,24 @@ def test_indtaegter_lists_each_income_with_its_bank_amount_and_contribution(
         open=False,
         summary="Indtægter 25.012,40 kr.",
         rows=[
-            ("30.04.2026", "INTEREST", "+12,40 kr.", "+12,40 kr."),
-            ("24.04.2026", "SALARY", "+25.000,00 kr.", "+25.000,00 kr."),
+            (
+                "30.04.2026",
+                "INTEREST",
+                NOT_CLASSIFIED,
+                "Interest",
+                "Income",
+                "+12,40 kr.",
+                "+12,40 kr.",
+            ),
+            (
+                "24.04.2026",
+                "SALARY",
+                NOT_CLASSIFIED,
+                "Salary",
+                "Income",
+                "+25.000,00 kr.",
+                "+25.000,00 kr.",
+            ),
         ],
     )
 
@@ -175,9 +205,33 @@ def test_udgifter_counts_a_refund_against_its_purchases(client: TestClient) -> N
         open=False,
         summary="Udgifter 9.020,00 kr.",
         rows=[
-            ("12.02.2026", "GROCERIES", "+120,00 kr.", "\N{MINUS SIGN}120,00 kr."),
-            ("02.02.2026", "GROCERIES", "\N{MINUS SIGN}640,00 kr.", "+640,00 kr."),
-            ("02.02.2026", "RENT", "\N{MINUS SIGN}8.500,00 kr.", "+8.500,00 kr."),
+            (
+                "12.02.2026",
+                "GROCERIES",
+                NOT_CLASSIFIED,
+                "Groceries",
+                "Food",
+                "+120,00 kr.",
+                "\N{MINUS SIGN}120,00 kr.",
+            ),
+            (
+                "02.02.2026",
+                "GROCERIES",
+                NOT_CLASSIFIED,
+                "Groceries",
+                "Food",
+                "\N{MINUS SIGN}640,00 kr.",
+                "+640,00 kr.",
+            ),
+            (
+                "02.02.2026",
+                "RENT",
+                NOT_CLASSIFIED,
+                "Rent",
+                "Housing",
+                "\N{MINUS SIGN}8.500,00 kr.",
+                "+8.500,00 kr.",
+            ),
         ],
     )
 
@@ -198,10 +252,21 @@ def test_overfoersler_lists_both_legs_of_a_transfer(client: TestClient) -> None:
         open=False,
         summary="Overførsler 0,00 kr.",
         rows=[
-            ("20.01.2026", "TRANSFER", "+3.000,00 kr.", "+3.000,00 kr."),
             (
                 "20.01.2026",
                 "TRANSFER",
+                NOT_CLASSIFIED,
+                "",
+                "",
+                "+3.000,00 kr.",
+                "+3.000,00 kr.",
+            ),
+            (
+                "20.01.2026",
+                "TRANSFER",
+                NOT_CLASSIFIED,
+                "",
+                "",
                 "\N{MINUS SIGN}3.000,00 kr.",
                 "\N{MINUS SIGN}3.000,00 kr.",
             ),
@@ -240,6 +305,7 @@ def test_ukategoriseret_names_account_and_direction_money_in_first(
             (
                 "10.04.2026",
                 "UNKNOWN",
+                *UNSORTED,
                 "Joint current",
                 "Ind",
                 "+1.000,00 kr.",
@@ -248,6 +314,7 @@ def test_ukategoriseret_names_account_and_direction_money_in_first(
             (
                 "10.04.2026",
                 "UNKNOWN",
+                *UNSORTED,
                 "Joint current",
                 "Ud",
                 f"{minus}400,00 kr.",
@@ -256,6 +323,7 @@ def test_ukategoriseret_names_account_and_direction_money_in_first(
             (
                 "10.04.2026",
                 "UNKNOWN",
+                *UNSORTED,
                 "Joint current",
                 "Ud",
                 f"{minus}600,00 kr.",
