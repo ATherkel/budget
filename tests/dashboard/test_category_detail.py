@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app
-from budget.gold import GoldRecords, GoldResult
+from budget.gold import Classification, GoldRecords, GoldResult
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.dashboard.pages import Page, read
@@ -111,6 +111,32 @@ def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
             " 12.02.2026 GROCERIES Joint current \N{MINUS SIGN}120,00 kr."
             " 02.02.2026 GROCERIES Joint current 640,00 kr."
         ),
+    )
+
+
+def test_a_detail_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
+    # February's groceries at NETTO, current-05, decided by the rule r-netto;
+    # its refund, current-06, was decided by nothing.
+    by_rule = Classification("rule", rule_ids=("r-netto",))
+    records = replace(
+        RECORDS,
+        transactions=tuple(
+            replace(t, classification=by_rule)
+            if t.transaction_id == "current-05"
+            else t
+            for t in RECORDS.transactions
+        ),
+    )
+
+    groceries = detail(
+        logged_in(tmp_path, records=records), "2026-02", "category=groceries"
+    )
+
+    assert groceries.text_of("detail-rows") == (
+        "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+        " 12.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+        " \N{MINUS SIGN}120,00 kr."
+        " 02.02.2026 GROCERIES r-netto Groceries Food Joint current 640,00 kr."
     )
 
 
