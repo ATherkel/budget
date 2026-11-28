@@ -67,6 +67,7 @@ _WHEN_FIELDS: Mapping[str, FieldRule] = MappingProxyType(
         "description_regex": FieldRule(
             _is_regexes, "must hold valid regular expressions", required=False
         ),
+        "description_normalised": _PATTERNS,
         "amount_sign": optional(one_of("negative", "positive")),
         "amount_min": optional(AMOUNT),
         "amount_max": optional(AMOUNT),
