@@ -30,15 +30,19 @@ from budget.dashboard.display.links import switch_links
 from budget.dashboard.display.months import month_label, month_value, parse_month
 from budget.dashboard.display.text import incomplete_months
 from budget.dashboard.features import Dashboard, Feature
-from budget.dashboard.features.checks import read_checks
+from budget.dashboard.features.checks import read_diagnostics
+from budget.dashboard.features.checks.display import checks_view
 from budget.dashboard.features.errors import failure_fragment
 from budget.dashboard.features.report.display import (
     account_rows,
     overview_notices,
     report_notices,
     tab_template,
-    unclassified_amounts,
 )
+from budget.dashboard.features.report.reconciliation_cards import (
+    reconciliation_cards,
+)
+from budget.dashboard.features.report.summary_cards import summary_cards
 from budget.dashboard.features.view_state import (
     ViewState,
     parse_view_state,
@@ -121,19 +125,11 @@ def render_report(
     )
     if isinstance(activity, TemplateModule):
         return activity
-    checks = (
-        read_checks(
-            dashboard,
-            requested.pin,
-            requested.accounts,
-            requested.month,
-            requested.view,
-        )
-        if requested.view.mode == "advanced" and requested.view.tab == "checks"
-        else None
+    diagnostics = read_diagnostics(
+        dashboard, requested.pin, requested.accounts, requested.month
     )
-    if isinstance(checks, TemplateModule):
-        return checks
+    if isinstance(diagnostics, TemplateModule):
+        return diagnostics
     tab_links = switch_links(
         requested.view.tab,
         (
@@ -153,31 +149,29 @@ def render_report(
             for destination, label in _TABS
         ),
     )
-    unclassified_in, unclassified_out = unclassified_amounts(
-        overview_report.unclassified
-    )
     page = dashboard.templates.get_template("report/report.html")
     return page.make_module(
         {
             "notices": report_notices(requested.view, overview_report),
             "tab_template": tab_template(requested.view),
             "overview_notices": overview_notices(overview_report),
+            "summary_cards": summary_cards(overview_report),
             "publication_id": answered.publication_id,
             "reference_date": answered.reference_date.isoformat(),
             "accounts": " ".join(sorted(answered.account_ids)),
             "month": month_value(answered.month),
             "month_label": month_label(answered.month),
             "overview": overview_report,
-            "unclassified": overview_report.unclassified,
-            "unclassified_in": unclassified_in,
-            "unclassified_out": unclassified_out,
             "incomplete": [
                 account_month.display_name
                 for account_month in incomplete_months(overview_report.coverage)
             ],
             "activity": activity,
             "activity_accounts": account_rows(activity),
-            "checks": checks,
+            "checks": checks_view(
+                diagnostics, month_label(answered.month), requested.view
+            ),
+            "reconciliation_cards": reconciliation_cards(diagnostics),
             "mode": requested.view.mode,
             "tab": requested.view.tab,
             "comparison": requested.view.comparison,
