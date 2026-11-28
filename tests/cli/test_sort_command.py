@@ -599,6 +599,22 @@ class AnsweringACategoryTests(unittest.TestCase):
                 "Fra lønkonto": "unknown",
             }
 
+    def test_the_rule_tests_the_groups_normalised_text_not_a_regex(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            sort(profile_file, "groceries\nq\n")
+
+            rules = tomllib.loads(
+                load_profile_file(profile_file)
+                .input_file("rules.toml")
+                .read_text(encoding="utf-8")
+            )
+            assert [rule["when"] for rule in rules["rule"]] == [
+                {"description_normalised": "netto kbh"}
+            ]
+
     def test_each_answer_shows_one_progress_line_with_unknown_in_and_out(
         self,
     ) -> None:
