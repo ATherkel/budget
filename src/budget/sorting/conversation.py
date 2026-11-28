@@ -1,0 +1,205 @@
+# Copyright 2026 Therkel
+"""The `sort` conversation at the terminal: each group, its question and answer."""
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Final
+
+from budget.codeversion import require_committed_code
+from budget.inputs.rules import fold
+from budget.profiles import Profile
+from budget.sorting.grouping import UnknownGroup, unknown_groups, unpaired_claims
+from budget.sorting.reports import INDENT, month_table, say
+from budget.sorting.suggestion import (
+    Listed,
+    Suggestion,
+    bank_labels,
+    categories,
+    suggest,
+    taxonomy,
+)
+from budget.sorting.writing import classify
+
+_EXAMPLES: Final = 3
+_ASK: Final = (
+    "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
+    "[q] quit  or type a word to search: "
+)
+CATEGORY_LIST_NAME: Final = "budget-categories.md"
+_COMMANDS: Final = frozenset({"q", "s", "m", "?", "t", "n"})
+# A search shows no more matches than one can read at a glance.
+_MATCHES: Final = 8
+
+
+def open_in_default_app(path: Path) -> None:
+    """Open a file in the operating system's default app for it.
+
+    The one place `sort` reaches outside the terminal, so tests replace it.
+    """
+    if sys.platform == "win32":
+        os.startfile(path)  # noqa: S606 - the household's own file, its own app
+    else:
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.run([opener, str(path)], check=False)  # noqa: S603
+
+
+def sort_unknowns(profile: Profile) -> None:
+    """Hold the sorting conversation over the current publication's unknowns.
+
+    The input ending quits, as `q` does: every answer is published as it is
+    given, so nothing is left to undo. Production refuses uncommitted code
+    before anything is asked, as `budget rebuild` does.
+    """
+    require_committed_code(profile)
+    try:
+        _converse(profile)
+    except EOFError:
+        say("")
+    unpaired = len(unpaired_claims(profile))
+    if unpaired:
+        say(
+            f"{unpaired} transactions are marked as transfer but not paired yet: "
+            "run budget review --kind unmatched-transfer (or ambiguous-transfer) "
+            "to see why."
+        )
+
+
+def _converse(profile: Profile) -> None:
+    """Ask about each group, the biggest first, until none is left or `q`."""
+    skipped: set[str] = set()
+    # Silver never changes while sorting: only rules and Gold do.
+    labels = bank_labels(profile)
+    # The category IDs of the last search, which a number picks from.
+    picks: list[str] = []
+    while True:
+        unpaired = unpaired_claims(profile)
+        group = next(
+            (
+                each
+                for each in unknown_groups(profile)
+                if each.key not in skipped
+                and not {t.transaction_id for t in each.transactions} <= unpaired
+            ),
+            None,
+        )
+        if group is None:
+            say("No group is left to sort.")
+            return
+        listed = categories(taxonomy(profile))
+        _show(group)
+        answer = _ask(suggest(group, labels, listed), listed, picks)
+        if answer is None:
+            say("")
+            continue
+        if answer == "q":
+            return
+        if answer == "s":
+            skipped.add(group.key)
+        else:
+            _answer(profile, group, answer, listed)
+
+
+def _show(group: UnknownGroup) -> None:
+    """Show a group: its text, size and sum, what an answer covers, and examples.
+
+    The answer becomes a rule, so it also covers later transactions that
+    normalise to the same text.
+    """
+    count = len(group.transactions)
+    noun = "transaction" if count == 1 else "transactions"
+    sums = " and ".join(
+        f"{total:,} {currency}" for currency, total in sorted(group.sums.items())
+    )
+    covers = "this one" if count == 1 else f"all {count}"
+    say(f'"{group.key}": {count} {noun}, {sums} in total')
+    say(f"Your answer applies to {covers}, and to future ones with this text.")
+    say("For example:")
+    for example in group.transactions[:_EXAMPLES]:
+        say(
+            f"{INDENT}{example.transaction_date}  {example.account_id}  "
+            f"{example.amount}  {example.description}"
+        )
+
+
+def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str | None:
+    """Offer the suggestion, if any, ask once, and return what the answer names.
+
+    An empty answer takes the suggestion; with none, it asks again.
+    """
+    asked = _ASK
+    if suggestion is not None:
+        say(f"Suggested: {suggestion.name} ({suggestion.label})")
+        asked = f"[Enter] {suggestion.name}  {_ASK}"
+    say("")
+    typed = input(asked).strip()
+    if not typed and suggestion is not None:
+        return suggestion.category_id
+    return _resolve(typed, listed, picks)
+
+
+def _answer(profile: Profile, group: UnknownGroup, answer: str, listed: Listed) -> None:
+    """Show the list or the month table asked for, or classify the group."""
+    if answer == "?":
+        _open_category_list(listed)
+    elif answer == "m":
+        for line in month_table(profile):
+            say(line)
+    else:
+        classify(profile, group, answer)
+        return
+    say("")
+
+
+def _open_category_list(listed: Listed) -> None:
+    """Write the categories to a temporary file and open it, or say there are none.
+
+    Each group's name heads its categories, each with its name and ID, so the
+    list is read beside the terminal instead of filling it.
+    """
+    if not listed:
+        say("No categories yet: type n to add one")
+        return
+    lines = ["# Categories"]
+    for group_name, members in listed:
+        lines += ["", f"## {group_name}", ""]
+        lines += [f"- {name} ({category_id})" for category_id, name in members]
+    path = Path(tempfile.gettempdir()) / CATEGORY_LIST_NAME
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    open_in_default_app(path)
+    say("Opened the category list in your editor. Type a word to search, or an id.")
+
+
+def _resolve(answer: str, listed: Listed, picks: list[str]) -> str | None:
+    """Return the command or category ID an answer names, or `None` after a search.
+
+    A number picks from the last search; any other text that is no command
+    and no category ID searches, and its matches become what a number picks.
+    """
+    ids = {category_id for _, members in listed for category_id, _ in members}
+    if answer in _COMMANDS or answer in ids:
+        return answer
+    if not answer:
+        return None
+    if answer.isdecimal() and 1 <= int(answer) <= len(picks):
+        return picks[int(answer) - 1]
+    matches = [
+        (category_id, name)
+        for _, members in listed
+        for category_id, name in members
+        if fold(answer) in fold(category_id) or fold(answer) in fold(name)
+    ]
+    more = len(matches) - _MATCHES
+    matches = matches[:_MATCHES]
+    picks[:] = [category_id for category_id, _ in matches]
+    if not matches:
+        say(f'No category matches "{answer}".')
+        return None
+    say(f'Matches for "{answer}":')
+    for number, (category_id, name) in enumerate(matches, start=1):
+        say(f"{INDENT}{number} {name} ({category_id})")
+    if more > 0:
+        say(f"{INDENT}and {more} more: type more of the word")
+    return None

@@ -276,7 +276,7 @@ class CategoryListTests(unittest.TestCase):
             with (
                 mock.patch.object(tempfile, "tempdir", directory),
                 mock.patch(
-                    "budget.sorting.open_in_default_app",
+                    "budget.sorting.conversation.open_in_default_app",
                     side_effect=lambda path: opened.append(
                         path.read_text(encoding="utf-8")
                     ),
