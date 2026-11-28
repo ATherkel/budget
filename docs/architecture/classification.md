@@ -75,6 +75,9 @@ transactions.
 - description text: contains or starts with, compared after Unicode case
   folding (`budget.inputs.fold`, so "ß" matches "SS"), or a regular expression
   with `re.IGNORECASE` (where "ß" is not "SS")
+- normalised description: equal after folding, with numbers and dates removed
+  and spaces made single (`budget.inputs.rules.normalise`), so "NETTO 1234 KBH"
+  and "Netto 91 KBH" are both "netto kbh"; `budget sort` writes this condition
 - amount: sign, or an inclusive range
 - transaction date: an inclusive range
 - the bank's category labels, where supplied, case-folded the same way
