@@ -4,15 +4,20 @@
 from dataclasses import dataclass
 
 from budget.analytics import SpendingDetail, SpendingDetailRow
+from budget.dashboard.display.classification import (
+    category_name,
+    classified_by,
+    group_name,
+)
 from budget.dashboard.display.notices import Notice, shown
 
-# A group's rows name the Category each one belongs to.
-_CATEGORY_COLUMN = "Kategori"
+# Every row names what classified it and its Category and group.
+_CLASSIFICATION_COLUMNS = ("Klassificeret af", "Kategori", "Gruppe")
 
 
 @dataclass(frozen=True)
 class DetailRow:
-    """One row of the detail table and the cells only a group's table has."""
+    """One row of the detail table and the cells that say why it is here."""
 
     row: SpendingDetailRow
     category_cells: tuple[str, ...]
@@ -34,13 +39,21 @@ def trust_notices(detail: SpendingDetail) -> tuple[Notice, ...]:
 
 
 def category_column(detail: SpendingDetail) -> tuple[str, ...]:
-    """Return the heading of the Category column, which only a group's table has."""
-    return (_CATEGORY_COLUMN,) if detail.subject.kind == "group" else ()
+    """Return the headings of the columns that say why each row is here."""
+    del detail
+    return _CLASSIFICATION_COLUMNS
 
 
 def detail_rows(detail: SpendingDetail) -> tuple[DetailRow, ...]:
-    """Return the detail's rows in its order, with a group's Category cell."""
-    is_group = detail.subject.kind == "group"
+    """Return the detail's rows in its order, each with why it is here."""
     return tuple(
-        DetailRow(row, (row.category_name,) if is_group else ()) for row in detail.rows
+        DetailRow(
+            row,
+            (
+                classified_by(row.classification),
+                category_name(row.classification),
+                group_name(row.classification),
+            ),
+        )
+        for row in detail.rows
     )

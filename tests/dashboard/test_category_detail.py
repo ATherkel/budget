@@ -107,9 +107,11 @@ def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
         "Groceries, februar 2026",
         "520,00 kr.",
         (
-            "Dato Tekst Konto Beløb"
-            " 12.02.2026 GROCERIES Joint current \N{MINUS SIGN}120,00 kr."
-            " 02.02.2026 GROCERIES Joint current 640,00 kr."
+            "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+            " 12.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+            " \N{MINUS SIGN}120,00 kr."
+            " 02.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+            " 640,00 kr."
         ),
     )
 
@@ -194,10 +196,13 @@ def test_a_group_detail_names_each_rows_category_and_adds_up_the_group(
         "Housing, januar\N{EN DASH}april 2026",
         "18.000,00 kr.",
         (
-            "Dato Tekst Konto Kategori Beløb"
-            " 01.04.2026 RENT Joint current Rent 8.500,00 kr."
-            " 20.03.2026 UTILITIES Joint current Utilities 1.000,00 kr."
-            " 02.02.2026 RENT Joint current Rent 8.500,00 kr."
+            "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+            " 01.04.2026 RENT Ikke klassificeret Rent Housing Joint current"
+            " 8.500,00 kr."
+            " 20.03.2026 UTILITIES Ikke klassificeret Utilities Housing Joint current"
+            " 1.000,00 kr."
+            " 02.02.2026 RENT Ikke klassificeret Rent Housing Joint current"
+            " 8.500,00 kr."
         ),
         None,
     )
@@ -299,7 +304,7 @@ def test_a_detail_without_data_shows_its_figure_as_unknown_and_no_rows(
 
     assert (june.text_of("detail-spending"), june.text_of("detail-rows")) == (
         "Ingen data endnu",
-        "Dato Tekst Konto Beløb",
+        "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb",
     )
 
 

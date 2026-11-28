@@ -24,14 +24,14 @@
 </dl>
 {# The report's rows in its order; their amounts add up to the figure above. #}
 <table id="detail-rows" class="detail-table" aria-label="Posteringer bag udgifterne">
-<thead><tr><th scope="col">Dato</th><th scope="col">Tekst</th><th scope="col">Konto</th>
+<thead><tr><th scope="col">Dato</th><th scope="col">Tekst</th>
   {%- for heading in category_column %}<th scope="col">{{ heading }}</th>{% endfor %}
-  <th scope="col" class="detail-amount">Beløb</th></tr></thead>
+  <th scope="col">Konto</th><th scope="col" class="detail-amount">Beløb</th></tr></thead>
 <tbody>
 {% for detail_row in rows %}
 <tr><td>{{ detail_row.row.transaction_date | danish_date }}</td><td>{{ detail_row.row.description }}</td>
-  <td>{{ detail_row.row.account_display_name }}</td>
   {%- for cell in detail_row.category_cells %}<td>{{ cell }}</td>{% endfor %}
+  <td>{{ detail_row.row.account_display_name }}</td>
   <td class="detail-amount">{{ detail_row.row.spending | amount(detail.currency) }}</td></tr>
 {% endfor %}
 </tbody>
