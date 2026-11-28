@@ -72,13 +72,18 @@ def _export(rows: Sequence[Row], opening: int) -> bytes:
     return "\r\n".join(lines).encode("cp1252")
 
 
-def _sortable(folder: Path, *, name: str = "development") -> Path:
+def _sortable(
+    folder: Path,
+    *,
+    name: str = "development",
+    current: Sequence[Row] = CURRENT_ROWS,
+) -> Path:
     """Publish the household's March with nothing classified; return its profile."""
     base = prepared(folder, name=name)
     profile = base.profile
     profile.input_file("taxonomy.toml").write_text("format = 1\n", encoding="utf-8")
     exports = (
-        ("joint-current", _export(CURRENT_ROWS, 1000)),
+        ("joint-current", _export(current, 1000)),
         ("joint-savings", _export(SAVINGS_ROWS, 0)),
     )
     sources = [
@@ -614,6 +619,25 @@ class AnsweringACategoryTests(unittest.TestCase):
             assert [rule["when"] for rule in rules["rule"]] == [
                 {"description_normalised": "netto kbh"}
             ]
+
+    def test_a_group_whose_fold_changes_length_is_classified_by_one_answer(
+        self,
+    ) -> None:
+        # "ß" folds to "ss", so the text grows as it is folded.
+        street = (
+            ("02.03.2026", "STRAßE 12", "-10,00"),
+            ("03.03.2026", "Straße 7", "-12,00"),
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=street)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Skip the savings leg, the only other group.
+            _, stdout, _ = sort(profile_file, "groceries\ns\n")
+
+            types = _types(profile_file)
+            assert (types["STRAßE 12"], types["Straße 7"]) == ("expense", "expense")
+            assert stdout.count('"strasse": ') == 1
 
     def test_each_answer_shows_one_progress_line_with_unknown_in_and_out(
         self,
