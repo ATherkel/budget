@@ -280,6 +280,7 @@ def test_selected_transfer_names_its_public_pair_without_adding_the_other_leg() 
             counterpart_account_id="joint-savings",
             counterpart_account_display_name="Joint savings",
             counterpart_transaction_date=date(2026, 1, 20),
+            classification=RowClassification(Classification("transfer_match")),
         ),
     )
 

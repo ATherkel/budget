@@ -72,7 +72,7 @@ def test_an_income_row_carries_its_bank_amount_and_contribution() -> None:
                 amount=Decimal("25000.00"),
                 contribution=Decimal("25000.00"),
                 classification=RowClassification(
-                    Classification("unclassified"), "Salary", "Income"
+                    Classification("rule", rule_ids=("r-salary",)), "Salary", "Income"
                 ),
             ),
         ),
