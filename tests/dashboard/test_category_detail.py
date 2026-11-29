@@ -108,17 +108,17 @@ def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
         "520,00 kr.",
         (
             "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
-            " 12.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+            " 12.02.2026 GROCERIES r-groceries Groceries Food Joint current"
             " \N{MINUS SIGN}120,00 kr."
-            " 02.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+            " 02.02.2026 GROCERIES r-groceries Groceries Food Joint current"
             " 640,00 kr."
         ),
     )
 
 
 def test_a_detail_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
-    # February's groceries at NETTO, current-05, decided by the rule r-netto;
-    # its refund, current-06, was decided by nothing.
+    # February's groceries, current-05, decided by the rule r-netto rather
+    # than its Category's own rule, which still decides the refund, current-06.
     by_rule = Classification("rule", rule_ids=("r-netto",))
     records = replace(
         RECORDS,
@@ -136,7 +136,7 @@ def test_a_detail_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
 
     assert groceries.text_of("detail-rows") == (
         "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
-        " 12.02.2026 GROCERIES Ikke klassificeret Groceries Food Joint current"
+        " 12.02.2026 GROCERIES r-groceries Groceries Food Joint current"
         " \N{MINUS SIGN}120,00 kr."
         " 02.02.2026 GROCERIES r-netto Groceries Food Joint current 640,00 kr."
     )
@@ -197,11 +197,11 @@ def test_a_group_detail_names_each_rows_category_and_adds_up_the_group(
         "18.000,00 kr.",
         (
             "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
-            " 01.04.2026 RENT Ikke klassificeret Rent Housing Joint current"
+            " 01.04.2026 RENT r-rent Rent Housing Joint current"
             " 8.500,00 kr."
-            " 20.03.2026 UTILITIES Ikke klassificeret Utilities Housing Joint current"
+            " 20.03.2026 UTILITIES r-utilities Utilities Housing Joint current"
             " 1.000,00 kr."
-            " 02.02.2026 RENT Ikke klassificeret Rent Housing Joint current"
+            " 02.02.2026 RENT r-rent Rent Housing Joint current"
             " 8.500,00 kr."
         ),
         None,

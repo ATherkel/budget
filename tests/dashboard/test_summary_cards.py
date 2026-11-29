@@ -27,10 +27,10 @@ CARDS = jinja_environment(FEATURES).from_string(
     '{% from "report/card.html" import summary_card %}'
     "{% for card in cards %}{{ summary_card(card) }}{% endfor %}"
 )
-# What a row's "Klassificeret af" says when nothing decided it, and the
-# classification cells of a row with no Category either.
-NOT_CLASSIFIED = "Ikke klassificeret"
-UNSORTED = (NOT_CLASSIFIED, "", "")
+# The classification cells of a row nothing decided, and of a transfer leg a
+# transfer match decided; neither has a Category.
+UNSORTED = ("Ikke klassificeret", "", "")
+TRANSFER_MATCH = ("Overførselsmatch", "", "")
 # A card of the income group under a label of its own, to try the card logic.
 TRIAL = GroupCard("income", "Prøve", "Ingen prøver i måneden.")
 
@@ -115,7 +115,7 @@ def test_a_group_card_starts_closed_and_lists_its_rows() -> None:
             (
                 "25.02.2026",
                 "SALARY",
-                NOT_CLASSIFIED,
+                "r-salary",
                 "Salary",
                 "Income",
                 "+25.000,00 kr.",
@@ -170,7 +170,7 @@ def test_indtaegter_lists_each_income_with_its_bank_amount_and_contribution(
             (
                 "30.04.2026",
                 "INTEREST",
-                NOT_CLASSIFIED,
+                "r-interest",
                 "Interest",
                 "Income",
                 "+12,40 kr.",
@@ -179,7 +179,7 @@ def test_indtaegter_lists_each_income_with_its_bank_amount_and_contribution(
             (
                 "24.04.2026",
                 "SALARY",
-                NOT_CLASSIFIED,
+                "r-salary",
                 "Salary",
                 "Income",
                 "+25.000,00 kr.",
@@ -208,7 +208,7 @@ def test_udgifter_counts_a_refund_against_its_purchases(client: TestClient) -> N
             (
                 "12.02.2026",
                 "GROCERIES",
-                NOT_CLASSIFIED,
+                "r-groceries",
                 "Groceries",
                 "Food",
                 "+120,00 kr.",
@@ -217,7 +217,7 @@ def test_udgifter_counts_a_refund_against_its_purchases(client: TestClient) -> N
             (
                 "02.02.2026",
                 "GROCERIES",
-                NOT_CLASSIFIED,
+                "r-groceries",
                 "Groceries",
                 "Food",
                 "\N{MINUS SIGN}640,00 kr.",
@@ -226,7 +226,7 @@ def test_udgifter_counts_a_refund_against_its_purchases(client: TestClient) -> N
             (
                 "02.02.2026",
                 "RENT",
-                NOT_CLASSIFIED,
+                "r-rent",
                 "Rent",
                 "Housing",
                 "\N{MINUS SIGN}8.500,00 kr.",
@@ -255,18 +255,14 @@ def test_overfoersler_lists_both_legs_of_a_transfer(client: TestClient) -> None:
             (
                 "20.01.2026",
                 "TRANSFER",
-                NOT_CLASSIFIED,
-                "",
-                "",
+                *TRANSFER_MATCH,
                 "+3.000,00 kr.",
                 "+3.000,00 kr.",
             ),
             (
                 "20.01.2026",
                 "TRANSFER",
-                NOT_CLASSIFIED,
-                "",
-                "",
+                *TRANSFER_MATCH,
                 "\N{MINUS SIGN}3.000,00 kr.",
                 "\N{MINUS SIGN}3.000,00 kr.",
             ),
