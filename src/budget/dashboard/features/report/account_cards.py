@@ -10,11 +10,6 @@ from decimal import Decimal
 
 from budget.analytics import AccountActivitySnapshot, ActivityRow, MoneyInOut
 from budget.dashboard.display.amounts import signed_amount
-from budget.dashboard.display.classification import (
-    category_name,
-    classified_by,
-    group_name,
-)
 from budget.dashboard.display.months import danish_date
 from budget.dashboard.display.text import transaction_kind
 from budget.dashboard.features.report.card import (
@@ -25,6 +20,7 @@ from budget.dashboard.features.report.card import (
     Figure,
     Table,
 )
+from budget.dashboard.features.report.classification_columns import COLUMNS, cells
 
 DATE = Column("Dato")
 TEXT = Column("Tekst")
@@ -32,18 +28,11 @@ KIND = Column("Type")
 AMOUNT = Column("Beløb", numeric=True)
 
 
-CLASSIFIED_BY = Column("Klassificeret af")
-CATEGORY = Column("Kategori")
-GROUP = Column("Gruppe")
-
-
 def _cells(row: ActivityRow, currency: str) -> tuple[Cell, ...]:
     return (
         Cell(DATE, danish_date(row.transaction_date)),
         Cell(TEXT, row.description),
-        Cell(CLASSIFIED_BY, classified_by(row.classification)),
-        Cell(CATEGORY, category_name(row.classification)),
-        Cell(GROUP, group_name(row.classification)),
+        *cells(row.classification),
         Cell(KIND, transaction_kind(row)),
         Cell(AMOUNT, signed_amount(row.amount, currency)),
     )
@@ -55,7 +44,7 @@ def activity_table(
     """Return an account's transactions as a table: date, text, why, type, amount."""
     return Table(
         label=label,
-        columns=(DATE, TEXT, CLASSIFIED_BY, CATEGORY, GROUP, KIND, AMOUNT),
+        columns=(DATE, TEXT, *COLUMNS, KIND, AMOUNT),
         rows=tuple(_cells(row, currency) for row in rows),
         empty=empty,
     )

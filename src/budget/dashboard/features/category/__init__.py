@@ -21,13 +21,13 @@ from budget.analytics import (
     SpendingDetail,
 )
 from budget.dashboard.addresses import answered_address, detail_url, pinned_url
+from budget.dashboard.display.classification import HEADINGS
 from budget.dashboard.display.links import switch_links
 from budget.dashboard.display.months import parse_month, period_label
 from budget.dashboard.display.notices import newer_figures
 from budget.dashboard.display.text import incomplete_by_account
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.category.display import (
-    category_column,
     detail_rows,
     subject_notices,
     trust_notices,
@@ -132,7 +132,7 @@ def _render_detail(
         notices=newer_figures(detail_report.publication),
         subject_notices=subject_notices(detail_report),
         trust_notices=trust_notices(detail_report),
-        category_column=category_column(detail_report),
+        classification_headings=HEADINGS,
         rows=detail_rows(detail_report),
         title=f"{detail_report.name}, {period}",
         scope_links=switch_links(
