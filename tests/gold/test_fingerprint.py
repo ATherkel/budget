@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 
 from budget.gold import (
+    Classification,
     ClassificationReviewItem,
     GoldLineageRecords,
     GoldRecords,
@@ -67,6 +68,19 @@ def test_a_change_to_one_fact_changes_the_fingerprint() -> None:
     first = result.records.transactions[0]
 
     changed = _with_amount(result, first.amount + Decimal("0.01"))
+
+    assert result_fingerprint(changed) != result_fingerprint(result)
+
+
+def test_a_transactions_classification_alone_changes_the_fingerprint() -> None:
+    result = build_from()
+    first, *rest = result.records.transactions
+    decided = Classification("manual", rule_ids=first.classification.rule_ids)
+    reclassified = replace(first, classification=replace(decided, decision_id="d-1"))
+
+    changed = _with(
+        result, records=replace(result.records, transactions=[reclassified, *rest])
+    )
 
     assert result_fingerprint(changed) != result_fingerprint(result)
 
