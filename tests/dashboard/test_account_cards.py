@@ -5,6 +5,7 @@ Expected values are the Gold worked example's tables in
 `tests/gold/worked_example.py`; the dashboard is driven in-process.
 """
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -13,11 +14,15 @@ from fastapi.testclient import TestClient
 
 from budget.analytics import ReportContext, account_activity
 from budget.dashboard.features.report.account_cards import account_cards
-from budget.gold import ReportingMonth
+from budget.gold import Classification, ReportingMonth
 from tests.analytics.test_monthly_overview import LATER_GOLD, NEW
 from tests.dashboard.pages import Disclosure, Page, read
-from tests.dashboard.test_summary_cards import CARDS, _logged_in
-from tests.gold.worked_example import CURRENT, PUBLICATION, SAVINGS
+from tests.dashboard.test_summary_cards import (
+    CARDS,
+    TRANSFER_MATCH,
+    _logged_in,
+)
+from tests.gold.worked_example import CURRENT, PUBLICATION, RECORDS, SAVINGS
 
 
 @pytest.fixture
@@ -42,6 +47,40 @@ def _details(client: TestClient, month: str, account: str = CURRENT) -> Page:
     return read(response.text)
 
 
+def test_an_account_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
+    # February's groceries, current-05, decided by the rule r-netto rather
+    # than its Category's own rule.
+    by_rule = Classification("rule", rule_ids=("r-netto",))
+    records = replace(
+        RECORDS,
+        transactions=tuple(
+            replace(t, classification=by_rule)
+            if t.transaction_id == "current-05"
+            else t
+            for t in RECORDS.transactions
+        ),
+    )
+
+    page = _details(_logged_in(tmp_path, records), "2026-02")
+
+    netto = [
+        row
+        for row in page.disclosures[f"activity-out-{CURRENT}-card"].rows
+        if row[-1] == "\N{MINUS SIGN}640,00 kr."
+    ]
+    assert netto == [
+        (
+            "02.02.2026",
+            "GROCERIES",
+            "r-netto",
+            "Groceries",
+            "Food",
+            "Udgift",
+            "\N{MINUS SIGN}640,00 kr.",
+        )
+    ]
+
+
 def test_each_account_shows_its_ind_and_ud_as_cards_of_their_rows(
     client: TestClient,
 ) -> None:
@@ -56,16 +95,35 @@ def test_each_account_shows_its_ind_and_ud_as_cards_of_their_rows(
         Disclosure(
             open=False,
             summary="Ind +25.000,00 kr.",
-            rows=[("14.01.2026", "SALARY", "Indtægt", "+25.000,00 kr.")],
+            rows=[
+                (
+                    "14.01.2026",
+                    "SALARY",
+                    "r-salary",
+                    "Salary",
+                    "Income",
+                    "Indtægt",
+                    "+25.000,00 kr.",
+                )
+            ],
         ),
         Disclosure(
             open=False,
             summary="Ud \N{MINUS SIGN}3.842,50 kr.",
             rows=[
-                ("28.01.2026", "GROCERIES", "Udgift", "\N{MINUS SIGN}842,50 kr."),
+                (
+                    "28.01.2026",
+                    "GROCERIES",
+                    "r-groceries",
+                    "Groceries",
+                    "Food",
+                    "Udgift",
+                    "\N{MINUS SIGN}842,50 kr.",
+                ),
                 (
                     "20.01.2026",
                     "TRANSFER",
+                    *TRANSFER_MATCH,
                     "Overførsel, parret med Joint savings den 20.01.2026",
                     "\N{MINUS SIGN}3.000,00 kr.",
                 ),

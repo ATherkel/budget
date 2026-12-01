@@ -20,6 +20,7 @@ from budget.dashboard.features.report.card import (
     Figure,
     Table,
 )
+from budget.dashboard.features.report.classification_columns import COLUMNS, cells
 
 DATE = Column("Dato")
 TEXT = Column("Tekst")
@@ -31,6 +32,7 @@ def _cells(row: ActivityRow, currency: str) -> tuple[Cell, ...]:
     return (
         Cell(DATE, danish_date(row.transaction_date)),
         Cell(TEXT, row.description),
+        *cells(row.classification),
         Cell(KIND, transaction_kind(row)),
         Cell(AMOUNT, signed_amount(row.amount, currency)),
     )
@@ -39,10 +41,10 @@ def _cells(row: ActivityRow, currency: str) -> tuple[Cell, ...]:
 def activity_table(
     label: str, rows: tuple[ActivityRow, ...], currency: str, empty: str
 ) -> Table:
-    """Return an account's transactions as a table: date, text, type and amount."""
+    """Return an account's transactions as a table: date, text, why, type, amount."""
     return Table(
         label=label,
-        columns=(DATE, TEXT, KIND, AMOUNT),
+        columns=(DATE, TEXT, *COLUMNS, KIND, AMOUNT),
         rows=tuple(_cells(row, currency) for row in rows),
         empty=empty,
     )

@@ -121,6 +121,13 @@ is missing
 [`money_in_out`](report-contract.md#account-activity), specified in
 [`account_cards.py`](../../src/budget/dashboard/features/report/account_cards.py).
 
+Every table that lists transactions shows its
+[row classification](report-contract.md#row-classification) after “Tekst”:
+“Klassificeret af” (the rule ids, “Beslutning” and the decision id,
+“Overførselsmatch” or “Ikke klassificeret”), then “Kategori” and “Gruppe”,
+blank without a Category. The texts come from
+[`display/classification.py`](../../src/budget/dashboard/display/classification.py).
+
 A fresh visit starts in “Enkel” and “Beløb”. Mode persists during the active visit,
 not as a lasting preference. An explicit switch closes detail overlays and
 returns to the destination mode's overview, preserving the shared report context
