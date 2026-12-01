@@ -14,6 +14,7 @@ from typing import Final
 
 from budget.dashboard.passphrase import set_passphrase
 from budget.gold import (
+    Classification,
     GoldAccount,
     GoldCategory,
     GoldCategoryAllocation,
@@ -155,6 +156,7 @@ def _entry(
         transfer_group_id=None,
         balance_after=None,
         balance_check="missing_balance",
+        classification=Classification("rule", rule_ids=(f"r-{category_id}",)),
     )
     allocation = GoldCategoryAllocation(
         allocation_id=f"{transaction.transaction_id}/{category_id}",

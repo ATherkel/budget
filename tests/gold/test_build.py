@@ -15,6 +15,7 @@ from decimal import Decimal
 import pytest
 
 from budget.gold import (
+    Classification,
     GoldAccount,
     GoldOwner,
     GoldResult,
@@ -148,6 +149,7 @@ def test_each_booked_silver_transaction_is_one_unknown_gold_transaction() -> Non
             transaction_type="unknown",
             transfer_group_id=None,
             balance_check="opening",
+            classification=Classification("unclassified"),
         )
         for t in TRANSACTIONS
     )

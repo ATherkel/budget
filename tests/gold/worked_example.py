@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from budget.gold import (
     BalanceCheck,
+    Classification,
     Coverage,
     GoldAccount,
     GoldCategory,
@@ -127,7 +128,17 @@ def _transaction(account_id: str, row: _Row) -> GoldTransaction:
         transfer_group_id=row.transfer_group_id,
         balance_after=Decimal(row.balance_after),
         balance_check=row.balance_check,
+        classification=_classification(row),
     )
+
+
+def _classification(row: _Row) -> Classification:
+    """What decided the row: its Category's rule, a transfer match, or nothing."""
+    if row.category_id is not None:
+        return Classification("rule", rule_ids=(f"r-{row.category_id}",))
+    if row.transfer_group_id is not None:
+        return Classification("transfer_match")
+    return Classification("unclassified")
 
 
 def _allocation(account_id: str, row: _Row, category_id: str) -> GoldCategoryAllocation:
