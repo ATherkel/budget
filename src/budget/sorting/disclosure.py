@@ -1,7 +1,6 @@
 # Copyright 2026 Therkel
 """What `sort` says about an answer's impact before it is saved."""
 
-import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -10,12 +9,14 @@ from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
 
 
-def impact_lines(impact: Impact) -> tuple[str, ...]:
+def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
     """Say what the added rules match in future, the counts and the money moved.
 
-    Money in and out are summed apart in each currency, never netted.
+    `matched` says which descriptions the answer's rule matches, as
+    "description is exactly ..." does. Money in and out are summed apart in
+    each currency, never netted.
     """
-    lines = [_future(rule, impact) for rule in impact.added]
+    lines = [_future(rule, impact, matched) for rule in impact.added]
     lines.append(
         f"Newly sorted {len(impact.of('newly sorted'))}, "
         f"sorted differently {len(impact.of('sorted differently'))}, "
@@ -102,22 +103,8 @@ def _outcome(outcome: Outcome, impact: Impact) -> str:
     return " ".join(words)
 
 
-def _future(rule: Rule, impact: Impact) -> str:
-    """Say which future transactions a rule matches, and what it makes them.
-
-    `sort` writes an exact text as the anchored, escaped regex `^...$`, so
-    removing the anchors and escapes gives the text back.
-    """
-    if rule.when.description_regex:
-        exact = (
-            re.sub(r"\\(.)", r"\1", pattern[1:-1])
-            for pattern in rule.when.description_regex
-        )
-        texts = " or ".join(f'"{text}"' for text in exact)
-        matched = f"description is exactly {texts}"
-    else:
-        texts = " or ".join(f'"{text}"' for text in rule.when.description_normalised)
-        matched = f"normalised description is {texts}"
+def _future(rule: Rule, impact: Impact, matched: str) -> str:
+    """Say which future transactions a rule matches, and what it makes them."""
     match rule.then:
         case AssignCategory(category_id=category_id):
             outcome = f"sorted as {impact.names.get(category_id, category_id)}"
