@@ -70,7 +70,11 @@ def kind(change: Change) -> Kind | None:
     was = change.before.transaction_type != "unknown"
     now = change.after.transaction_type != "unknown"
     if was and now:
-        return "sorted differently"
+        same = (change.before.transaction_type, change.before.category_id) == (
+            change.after.transaction_type,
+            change.after.category_id,
+        )
+        return None if same else "sorted differently"
     if was:
         return "made unknown"
     if now:
@@ -108,8 +112,14 @@ class Impact:
 
     @property
     def of_sorted(self) -> tuple[Change, ...]:
-        """Return the changes to transactions already sorted, in date order."""
-        return tuple(c for c in self.changes if c.before.transaction_type != "unknown")
+        """Return the changes that sort a sorted transaction otherwise, in date order.
+
+        One that only gains an agreeing rule at the same priority keeps its
+        type and category, so it is not among them.
+        """
+        return tuple(
+            c for c in self.changes if kind(c) in {"sorted differently", "made unknown"}
+        )
 
     @property
     def unchanged(self) -> int:
