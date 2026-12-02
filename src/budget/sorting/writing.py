@@ -193,10 +193,11 @@ def _condition(group: UnknownGroup) -> str:
     """Return the rule's `when` line: the group's normalised text, or its exact one.
 
     An exact group's text holds no letters, so the regex ignoring case cannot
-    widen it.
+    widen it. It is anchored at the very start and end of the text, since `$`
+    would also match before a final newline.
     """
     if group.exact:
-        pattern = f"^{re.escape(group.key)}$"
+        pattern = rf"\A{re.escape(group.key)}\Z"
         return f"when.description_regex = {toml_string(pattern)}"
     return f"when.description_normalised = {toml_string(group.key)}"
 
