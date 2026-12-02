@@ -9,17 +9,20 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
-from budget.sorting.disclosure import impact_lines, sorted_lines
+from budget.sorting.disclosure import change_line, impact_lines, sorted_lines
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
+
+# The question an answer that changes sorted transactions asks before saving.
+_CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 
 
 @dataclass(frozen=True)
@@ -48,7 +51,8 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
 def _confirmed(impact: Impact) -> bool:
     """Show the impact; ask only when it changes transactions already sorted.
 
-    Anything but `y` declines, so an answer never re-sorts by default.
+    `l` lists every change and asks again; anything but `y` or `l` declines,
+    so an answer never re-sorts by default.
     """
     for line in impact_lines(impact):
         say(line)
@@ -56,7 +60,11 @@ def _confirmed(impact: Impact) -> bool:
         return True
     for line in sorted_lines(impact):
         say(line)
-    return input("[y] save  [n] cancel: ").strip().lower() == "y"
+    while (typed := input(_CONFIRM).strip().lower()) == "l":
+        say("Every change:")
+        for change in impact.changes:
+            say(change_line(change, impact))
+    return typed == "y"
 
 
 def _replacements(
