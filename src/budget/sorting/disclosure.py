@@ -21,10 +21,14 @@ def impact_lines(impact: Impact) -> tuple[str, ...]:
         f"made unknown {len(impact.of('made unknown'))}, "
         f"unchanged {impact.unchanged}"
     )
+    waiting = impact.of("waiting")
+    if waiting:
+        lines.append(f"Marked as transfer, waiting for the other leg: {len(waiting)}")
+    # A claim waiting for its other leg moves no money yet.
     money_in: defaultdict[str, Decimal] = defaultdict(lambda: Decimal("0.00"))
     money_out: defaultdict[str, Decimal] = defaultdict(lambda: Decimal("0.00"))
     for change in impact.changes:
-        if kind(change) is not None:
+        if kind(change) not in {None, "waiting"}:
             amount = change.transaction.amount
             (money_in if amount > 0 else money_out)[change.currency] += amount
     sides = ", ".join(
