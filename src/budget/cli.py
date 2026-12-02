@@ -145,9 +145,11 @@ from budget.reviewing import (
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sorting import sort_unknowns
+from budget.sorting.impact import UnpublishedInputsError
 from budget.sorting.saving import (
     InputNotWrittenError,
     PartlyWrittenError,
+    PublishedThenFailedError,
     SortedWithoutBackupError,
 )
 from budget.suggesting import (
@@ -1213,8 +1215,10 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         RebuiltWithoutBackupError,
         UndoneWithoutBackupError,
         SortedWithoutBackupError,
+        UnpublishedInputsError,
         InputNotWrittenError,
         PartlyWrittenError,
+        PublishedThenFailedError,
         UndoUnavailableError,
         BackupWriteError,
         UnsupportedStoresError,
