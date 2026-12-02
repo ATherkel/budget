@@ -531,11 +531,13 @@ class RefusedAnswerTests(unittest.TestCase):
                 'format = 1\n\n[category.groceries]\nname = "Groceries"\n'
                 'group = "food"\n',
             )
+            saved = _saved(profile_file)
 
             status, stdout, stderr = sort(profile_file, "t\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert rules.read_bytes() == before
+            assert _saved(profile_file) == saved
             blocks = stdout.split("\n\n")
             assert "food" in blocks[1]
             assert "Nothing was written." in blocks[1]
