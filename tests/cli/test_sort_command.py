@@ -259,6 +259,30 @@ class ProductionTests(unittest.TestCase):
             assert stderr.rstrip().endswith("Put that right, then run `budget backup`")
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
+    def test_an_answer_no_backup_could_follow_writes_and_publishes_nothing(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+            stray = load_profile_file(profile_file).stores / "extra.db"
+
+            def add_a_store_no_set_covers() -> None:
+                # It appears while the person types the answer.
+                stray.write_bytes(b"SQLite format 3\x00")
+
+            status, _, stderr = sort(
+                profile_file, "groceries\nq\n", each_line=add_a_store_no_set_covers
+            )
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "extra.db" in stderr
+            assert _saved(profile_file) == before
+
 
 class QuittingTests(unittest.TestCase):
     def test_input_ending_quits_and_keeps_every_rule_written(self) -> None:
