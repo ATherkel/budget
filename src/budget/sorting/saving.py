@@ -52,9 +52,10 @@ class PartlyWrittenError(Exception):
 class PublishedThenFailedError(Exception):
     """Gold published the answer, then something after the commit failed."""
 
-    def __init__(self, publication_id: int, error: Exception) -> None:
+    def __init__(self, publication_id: int, error: BaseException) -> None:
         """Say the answer stands, what failed after it, and its notes."""
-        reason = "; ".join([str(error), *getattr(error, "__notes__", ())])
+        said = "interrupted" if isinstance(error, KeyboardInterrupt) else str(error)
+        reason = "; ".join([said, *getattr(error, "__notes__", ())])
         super().__init__(
             f"the answer was published as publication {publication_id}, and its "
             f"rule is kept, but then: {reason}. Put that right before the next "
@@ -88,9 +89,7 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
             published = _current_publication(profile)
             if published is not None and published != current:
                 # The files now match the current publication: they stay.
-                if isinstance(error, Exception):
-                    raise PublishedThenFailedError(published, error) from error
-                raise
+                raise PublishedThenFailedError(published, error) from error
             failure = (
                 error.failure if isinstance(error, InputNotWrittenError) else str(error)
             )
