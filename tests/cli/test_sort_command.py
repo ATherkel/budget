@@ -1195,3 +1195,16 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             assert stdout.startswith('"01-03-2026": 1 transaction, -10.00 DKK')
             types = _types(profile_file)
             assert (types["01-03-2026"], types["02-03-2026"]) == ("expense", "unknown")
+
+    def test_the_impact_says_future_matches_need_exactly_this_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            impact = stdout.split("\n\n")[1].splitlines()
+            assert impact[0] == (
+                _ASKED + 'Future transactions whose description is exactly "123456" '
+                "are sorted as Groceries too."
+            )
