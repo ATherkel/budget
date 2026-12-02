@@ -1,0 +1,80 @@
+---
+type: architecture
+---
+# Sorting Unknowns
+
+## Summary
+
+- `budget sort` asks about the current publication's unknown transactions one
+  group at a time, biggest first.
+- **An answer is a permanent rule**, appended to `rules.toml`. It covers the
+  group and every later transaction with the same text, not only the ones
+  shown.
+- **Nothing is saved unseen**: each answer shows its impact, measured by
+  Gold's own classifier, before it is written.
+- **Asked without the lock, saved under it**: the impact is measured again
+  under the writer lock, and an answer whose impact moved is asked again.
+- Rule conditions: [classification](classification.md#what-a-rule-may-test).
+  The command's row: [operations](operations.md#commands).
+
+## Modules
+
+`budget.sorting` holds one module for each concern:
+
+| Module | Owns |
+| --- | --- |
+| `grouping` | The unknown groups, and the rule conflicts and unpaired transfer claims that hold them |
+| `suggestion` | The categories to answer with, and the one the bank label suggests |
+| `writing` | An answer's new `rules.toml` and `taxonomy.toml` text |
+| `impact` | What that text changes, by Gold's own classifier |
+| `disclosure` | What is said about the impact before saving |
+| `saving` | Writing the files under the lock, checked, then published |
+| `reports` | The progress line and the month table |
+| `conversation` | The questions and answers at the terminal |
+
+## What It Reads
+
+- **Gold**, the current publication: its unknown transactions, each
+  account's currency, and its classification review items.
+- **Silver**: the bank's category labels, which only suggest a category, and
+  the transactions the impact classifies.
+- **Inputs**: `accounts.toml`, `taxonomy.toml` and `rules.toml`, and the
+  decision log in force.
+
+## Groups and Rule Scope
+
+A group is the unknowns that share a normalised description, and its rule
+tests `description_normalised`. A description that normalises to nothing,
+such as a bare reference number or date, is grouped by its exact text
+instead, and its rule is `description_regex` anchored as `^…$`. Such a text
+holds no letters, so ignoring case cannot widen the match. The group and the
+impact say which of the two the rule matches.
+
+## Impact and Confirmation
+
+`impact` classifies every transaction twice: with the inputs as they are, and
+with the answer's new text in a temporary copy. The difference is shown as
+newly sorted, sorted differently, made unknown, waiting for a transfer's
+other leg and unchanged, with the money in and out per currency.
+
+- An answer that changes an already-sorted transaction lists that change and
+  saves only on `y`; `l` lists every change.
+- An answer that sorts none of its group writes nothing and names the rules
+  holding it.
+
+## Locking and Recovery
+
+Each answer is asked with no lock held. Saving then takes the writer lock,
+reads the inputs again and measures the impact again; if it differs from the
+one shown, nothing is written. Under the lock, in order:
+
+1. In production, what `budget backup` would refuse is refused first.
+2. The files are written and `check` must accept them; a refusal puts them
+   back and asks the group again.
+3. Gold is published. Any failure before this puts the files back and ends
+   the session. A file that cannot be put back is named, to undo by hand
+   before `budget check`.
+4. In production, a backup set is written. If it fails, the answer stays
+   published and `budget backup` is the next step.
+
+To undo an answer, delete its `r-sort-…` rule and run `budget rebuild`.
