@@ -78,11 +78,12 @@ class PublishedThenFailedError(Exception):
         super().__init__(message)
 
 
-def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
+def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> None:
     """Write the files `replacements` returns, then publish them, all under the lock.
 
     `replacements` is called once the lock is held, so it reads the inputs
-    no other command can change before they are replaced. A refusal from
+    no other command can change before they are replaced; it returns `None`
+    to write nothing, when what it reads is not what was confirmed. A refusal from
     `check` is shown with every problem it names, and the files are put back,
     so the same group is asked again. Any other refusal before Gold is
     published puts the files back too, then ends the conversation with it.
@@ -95,6 +96,8 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         if production:
             require_backup_allowed(profile)
         writes = replacements()
+        if writes is None:
+            return
         # Only this lock's holder moves the pointer, so a pointer that moved
         # since here says Gold published, whatever failed after.
         current = _current_publication(profile)
