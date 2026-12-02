@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from budget import checking
-from budget.backups import BACKUP_FAILURES, back_up
+from budget.backups import BACKUP_FAILURES, back_up, require_backup_allowed
 from budget.locking import writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.rebuilding import rebuild_from_gold
@@ -34,7 +34,11 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     `check` is shown with every problem it names, and the files are put back,
     so the same group is asked again.
     """
+    production = profile.name == PRODUCTION_PROFILE_NAME
     with writer_lock(profile) as lock:
+        # What `back_up` would refuse after the writes is refused before them.
+        if production:
+            require_backup_allowed(profile)
         writes = replacements()
         before = {path: path.read_bytes() if path.exists() else None for path in writes}
         for path, text in writes.items():
@@ -51,7 +55,7 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         rebuilt = rebuild_from_gold(lock, now=datetime.now(UTC))
         # Every production write is followed by a set covering it, as for
         # `budget rebuild`.
-        if profile.name == PRODUCTION_PROFILE_NAME and rebuilt.published:
+        if production and rebuilt.published:
             try:
                 written = back_up(lock, now=datetime.now(UTC))
             except BACKUP_FAILURES as error:
