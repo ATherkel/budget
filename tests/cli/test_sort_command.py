@@ -1122,6 +1122,9 @@ _REFERENCES: tuple[Row, ...] = (
     ("02.03.2026", "123456", "-10,00"),
     ("03.03.2026", "789012", "-20,00"),
 )
+_COVERS_EXACTLY = (
+    "Your answer applies to this one, and to future ones with exactly this text."
+)
 
 
 class NumbersOnlyDescriptionTests(unittest.TestCase):
@@ -1136,15 +1139,10 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             blocks = [block.splitlines() for block in stdout.split("\n\n")]
             assert [block[:2] for block in blocks[:2]] == [
-                [
-                    '"123456": 1 transaction, -10.00 DKK in total',
-                    "Your answer applies to this one, and to future ones with "
-                    "exactly this text.",
-                ],
+                ['"123456": 1 transaction, -10.00 DKK in total', _COVERS_EXACTLY],
                 [
                     _ASKED + '"789012": 1 transaction, -20.00 DKK in total',
-                    "Your answer applies to this one, and to future ones with "
-                    "exactly this text.",
+                    _COVERS_EXACTLY,
                 ],
             ]
 
