@@ -60,7 +60,9 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     def confirmed() -> Replacements | None:
         """Make the files' new text under the lock, if its impact is the one shown."""
         writes = _replacements(profile, group, answer, new)
-        if impact is not None and assess(profile, writes) != impact:
+        # Compared even with no impact shown: files that did not load then
+        # may load now, with an impact nobody saw.
+        if assess(profile, writes) != impact:
             say(
                 "What this answer changes has changed since it was shown: nothing "
                 "was written, and it is asked again."
