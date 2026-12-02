@@ -13,7 +13,12 @@ from typing import Any, Final
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
-from budget.sorting.disclosure import change_line, impact_lines, sorted_lines
+from budget.sorting.disclosure import (
+    change_line,
+    impact_lines,
+    ineffective_lines,
+    sorted_lines,
+)
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
@@ -41,6 +46,12 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
     impact = assess(profile, _replacements(profile, group, answer, new))
+    members = {t.transaction_id for t in group.transactions}
+    if impact is not None and not impact.answers(members):
+        for line in ineffective_lines(impact, group.transactions[0].transaction_id):
+            say(line)
+        say("")
+        return
     if impact is not None and not _confirmed(impact):
         say("Nothing was written.")
         say("")

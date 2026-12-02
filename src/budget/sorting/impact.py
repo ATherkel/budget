@@ -8,7 +8,7 @@ same files with the answer's new text. No second rule engine guesses.
 
 import shutil
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -42,6 +42,8 @@ class Outcome:
     transaction_type: str
     category_id: str | None
     rule_ids: tuple[str, ...]
+    # The kind of review item it raises, such as `rule-conflict`, if any.
+    review_kind: str | None
 
 
 @dataclass(frozen=True)
@@ -76,8 +78,20 @@ class Impact:
     added: tuple[Rule, ...]
     # Each category's name by ID, as the answered taxonomy names it.
     names: Mapping[str, str]
-    # How many transactions there are, changed or not.
-    total: int
+    # Every transaction's outcome with the answer, by ID.
+    after: Mapping[str, Outcome]
+
+    def answers(self, transaction_ids: Collection[str]) -> bool:
+        """Say whether it classifies any of them otherwise, not only by more rules.
+
+        A transfer claim left waiting for its other leg counts: its review
+        item changes, though it stays unknown.
+        """
+        return any(
+            replace(c.before, rule_ids=()) != replace(c.after, rule_ids=())
+            for c in self.changes
+            if c.transaction.transaction_id in transaction_ids
+        )
 
     def of(self, wanted: Kind) -> tuple[Change, ...]:
         """Return the changes of one kind."""
@@ -91,7 +105,7 @@ class Impact:
     @property
     def unchanged(self) -> int:
         """How many transactions keep their type and category."""
-        return self.total - sum(kind(c) is not None for c in self.changes)
+        return len(self.after) - sum(kind(c) is not None for c in self.changes)
 
 
 def assess(profile: Profile, writes: Replacements) -> Impact | None:
@@ -124,7 +138,7 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
         ),
         added=tuple(r for i, r in after.rules.items() if i not in before.rules),
         names={i: c.name for i, c in after.taxonomy.categories.items()},
-        total=len(transactions),
+        after=new,
     )
 
 
@@ -142,11 +156,17 @@ def _outcomes(
     )
     categories = {a.transaction_id: a.category_id for a in classified.allocations}
     rules = {line.transaction_id: line.rule_ids for line in classified.lineage}
+    # A transaction's own item comes before any naming a decision.
+    reviews: dict[str, str] = {}
+    for item in classified.review_items:
+        for transaction_id in item.transaction_ids:
+            reviews.setdefault(transaction_id, item.kind)
     return classified.transactions, {
         t.transaction_id: Outcome(
             t.transaction_type,
             categories.get(t.transaction_id),
             rules[t.transaction_id],
+            reviews.get(t.transaction_id),
         )
         for t in classified.transactions
     }
