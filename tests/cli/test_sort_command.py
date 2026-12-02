@@ -730,6 +730,28 @@ class SafeSavingTests(unittest.TestCase):
                 "and its rule is kept, but then: "
             ), stderr
 
+    def test_an_interrupt_after_gold_published_keeps_the_answer_and_says_so(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            publication = _saved(profile_file)[2]
+
+            # Ctrl-C lands just after the commit, while old results are deleted.
+            with mock.patch(
+                "budget.gold.store._cleanup_after_move", side_effect=KeyboardInterrupt
+            ):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(
+                f"budget: the answer was published as publication {publication + 1}, "
+                "and its rule is kept, but then: interrupted"
+            ), stderr
+            assert _saved(profile_file)[2] == publication + 1
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
     def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
         self,
     ) -> None:
