@@ -960,6 +960,22 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert blocks[3] == [_ASKED + explained[0], explained[1]]
             assert _saved(profile_file) == before
 
+    def test_a_conflict_above_the_answer_is_named_at_its_own_priority(self) -> None:
+        # The same two rules, both at priority 5, above the answer's rule.
+        higher = _CONFLICTING_RULES.replace('"\nwhen.', '"\npriority = 5\nwhen.')
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", higher)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.split("\n\n")[1].splitlines()[0] == (
+                _ASKED + "This answer sorts none of them: rules r-hand-a and "
+                "r-hand-b match them at priority 5 and disagree."
+            )
+
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
         self,
     ) -> None:
