@@ -88,7 +88,10 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         except BaseException as error:
             published = _current_publication(profile)
             if published is not None and published != current:
-                # The files now match the current publication: they stay.
+                # The files now match the current publication: they stay,
+                # and production backs them up as after any publication.
+                if production:
+                    _back_up(lock)
                 raise PublishedThenFailedError(published, error) from error
             failure = (
                 error.failure if isinstance(error, InputNotWrittenError) else str(error)
@@ -104,13 +107,18 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         # Every production write is followed by a set covering it, as for
         # `budget rebuild`.
         if production and rebuilt.published:
-            try:
-                written = back_up(lock, now=datetime.now(UTC))
-            except BACKUP_FAILURES as error:
-                raise SortedWithoutBackupError(error) from None
-            say(f"Backup   backup set {written.name} written")
+            _back_up(lock)
     say(progress(profile))
     say("")
+
+
+def _back_up(lock: WriterLock) -> None:
+    """Write production's backup set and say so, or say the answer has none."""
+    try:
+        written = back_up(lock, now=datetime.now(UTC))
+    except BACKUP_FAILURES as error:
+        raise SortedWithoutBackupError(error) from None
+    say(f"Backup   backup set {written.name} written")
 
 
 def _current_publication(profile: Profile) -> int | None:
