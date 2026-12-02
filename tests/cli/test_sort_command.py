@@ -23,7 +23,7 @@ from budget.rebuilding import rebuild_from_gold, rebuild_from_silver
 from tests.cli.commands import check, sort
 from tests.cli.imports import clean_checkout, clean_git
 from tests.cli.pipelines import TAXONOMY, prepared
-from tests.importing.households import drop
+from tests.importing.households import ACCOUNTS, drop
 
 EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
@@ -658,6 +658,28 @@ class SafeSavingTests(unittest.TestCase):
 
             assert free[1:4] == [True, True, True]
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_an_answer_whose_publication_is_refused_puts_the_files_back(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # `check` accepts another currency; Gold refuses to publish Silver's
+            # money under it until Silver is rebuilt.
+            accounts = load_profile_file(profile_file).accounts_file
+            accounts.write_text(
+                ACCOUNTS.replace('currency = "DKK"', 'currency = "EUR"', 1),
+                encoding="utf-8",
+            )
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "budget rebuild --from silver" in stderr
+            assert stdout.endswith("Nothing was written.\n")
+            assert _saved(profile_file) == before
 
 
 class AnsweringANewCategoryTests(unittest.TestCase):
