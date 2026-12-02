@@ -6,6 +6,7 @@ Silver and published to Gold, with an empty taxonomy and no rules. Every
 account, text and amount is invented.
 """
 
+import stat
 import tempfile
 import tomllib
 import unittest
@@ -679,6 +680,26 @@ class SafeSavingTests(unittest.TestCase):
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "budget rebuild --from silver" in stderr
             assert stdout.endswith("Nothing was written.\n")
+            assert _saved(profile_file) == before
+
+    def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            rules.write_text("format = 1\n", encoding="utf-8")
+            before = _saved(profile_file)
+            # `n` writes the taxonomy first; the rules file refuses the second write.
+            rules.chmod(stat.S_IREAD)
+            try:
+                status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+            finally:
+                rules.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(f"budget: {rules} could not be written: "), stderr
+            assert stderr.rstrip().endswith("nothing was written")
             assert _saved(profile_file) == before
 
 
