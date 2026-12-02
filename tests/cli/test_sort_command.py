@@ -118,6 +118,26 @@ def _write_input(profile_file: Path, name: str, text: str) -> None:
     load_profile_file(profile_file).input_file(name).write_text(text, encoding="utf-8")
 
 
+def _saved(profile_file: Path) -> tuple[bytes | None, bytes | None, int]:
+    """What an answer would change: the rules, the taxonomy and the publication.
+
+    Taken before and after a failed answer, two equal results say nothing was
+    written and nothing published.
+    """
+    profile = load_profile_file(profile_file)
+    rules, taxonomy = (
+        profile.input_file(name) for name in ("rules.toml", "taxonomy.toml")
+    )
+    with GoldStore(profile, read_only=True) as store:
+        current = store.current()
+        assert current is not None
+    return (
+        rules.read_bytes() if rules.exists() else None,
+        taxonomy.read_bytes() if taxonomy.exists() else None,
+        current.publication_id,
+    )
+
+
 class ShowingAGroupTests(unittest.TestCase):
     def test_the_biggest_group_comes_first_with_its_count_sum_and_three_examples(
         self,
@@ -533,6 +553,24 @@ class RuleIdTests(unittest.TestCase):
                 "r-sort-netto-kbh-2",
             ]
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+
+class SafeSavingTests(unittest.TestCase):
+    def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            # Another command holds the lock while the answer is saved.
+            with writer_lock(load_profile_file(profile_file)):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "nothing was written" in stderr
+            assert _saved(profile_file) == before
 
 
 class AnsweringANewCategoryTests(unittest.TestCase):
