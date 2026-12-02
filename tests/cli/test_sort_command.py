@@ -874,3 +874,45 @@ class ImpactTests(unittest.TestCase):
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
             ]
+
+
+# A hand-written rule that already sorts one grocery as an adjustment, below
+# the priority a sorted answer's rule takes.
+_ADJUSTMENT_RULE = (
+    'format = 1\n\n[[rule]]\nid = "r-hand-netto-2"\npriority = -1\n'
+    'when.description_contains = "netto 2 kbh"\nthen.adjustment = "store credit"\n'
+)
+
+
+def _republish(profile_file: Path) -> None:
+    """Publish Gold again from the household's input files as they are now."""
+    with writer_lock(load_profile_file(profile_file)) as lock:
+        rebuild_from_gold(lock, now=_NOW)
+
+
+class ChangingSortedTransactionsTests(unittest.TestCase):
+    def test_a_change_to_a_sorted_transaction_is_shown_and_declining_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nn\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            # The group holds 3 unknowns, but its rule also matches the fourth.
+            answered = stdout.split("\n\n")[1].splitlines()
+            assert answered[1:] == [
+                "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
+                "Money affected: in 0.00 DKK, out -200.00 DKK",
+                "It also changes 1 transaction already sorted:",
+                "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
+                "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh",
+                "[y] save  [n] cancel: Nothing was written.",
+            ]
+            assert _saved(profile_file) == before
+            assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
