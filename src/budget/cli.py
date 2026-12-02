@@ -149,6 +149,7 @@ from budget.sorting.impact import UnpublishedInputsError
 from budget.sorting.saving import (
     InputNotWrittenError,
     PartlyWrittenError,
+    PublishedThenFailedError,
     SortedWithoutBackupError,
 )
 from budget.suggesting import (
@@ -1217,6 +1218,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         UnpublishedInputsError,
         InputNotWrittenError,
         PartlyWrittenError,
+        PublishedThenFailedError,
         UndoUnavailableError,
         BackupWriteError,
         UnsupportedStoresError,

@@ -21,30 +21,8 @@ from budget.inputs.document import (
     unknown_top_level_keys,
 )
 from budget.inputs.rule_checks import KnownIds, rules_problems
+from budget.inputs.texts import fold, normalise
 from budget.profiles import RULES_FILE_NAME, Profile
-
-
-def fold(text: str) -> str:
-    """Fold text as a literal pattern matches it: without its case.
-
-    The one fold both sides of a match use, so a pattern and a description can
-    never be folded two different ways; `casefold`, unlike `lower`, also
-    makes "ß" and "SS" one text.
-    """
-    return text.casefold()
-
-
-# A run of digits, with the separators a date or a number carries between them.
-_NUMBERS = re.compile(r"\d+(?:[./:-]\d+)*")
-
-
-def normalise(description: str) -> str:
-    """Normalise a description: case folded, numbers and dates gone, spaces single.
-
-    Descriptions that differ only in a date, an amount or a reference number
-    normalise to one text, which `description_normalised` tests.
-    """
-    return " ".join(_NUMBERS.sub(" ", fold(description)).split())
 
 
 @dataclass(frozen=True)
