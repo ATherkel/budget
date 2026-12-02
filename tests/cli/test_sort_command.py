@@ -261,6 +261,36 @@ class ProductionTests(unittest.TestCase):
             new = (written - sets).pop()
             assert f"Backup   backup set {new.name} written" in stdout
 
+    def test_a_failure_after_gold_published_names_a_backup_that_failed_too(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            # The clock names the set after a folder that already exists.
+            profile = load_profile_file(profile_file)
+            profile.backup_path(_NOW.strftime("%Y-%m-%dT%H-%M-%S.%fZ")).mkdir()
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = _NOW
+
+            with mock.patch("budget.sorting.saving.datetime", clock):
+                status, _, stderr = sort(profile_file, "t\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "the answer was published as publication" in stderr
+            assert "deleting is refused" in stderr
+            assert stderr.rstrip().endswith(
+                "No backup set could be written either: the backup set could not "
+                f"be written: a set named {_NOW.strftime('%Y-%m-%dT%H-%M-%S.%fZ')} "
+                "already exists, and is never replaced; nothing was published. "
+                "Put that right, then run `budget backup`"
+            ), stderr
+
     def test_uncommitted_code_is_refused_before_anything_is_asked(self) -> None:
         with TemporaryDirectory() as directory:
             with mock.patch("subprocess.run", side_effect=clean_checkout):
