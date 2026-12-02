@@ -7,6 +7,7 @@ from pathlib import Path
 
 from budget import checking
 from budget.backups import BACKUP_FAILURES, back_up, require_backup_allowed
+from budget.gold.store import GoldStore
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.rebuilding import GoldRebuild, rebuild_from_gold
@@ -48,6 +49,19 @@ class PartlyWrittenError(Exception):
         )
 
 
+class PublishedThenFailedError(Exception):
+    """Gold published the answer, then something after the commit failed."""
+
+    def __init__(self, publication_id: int, error: Exception) -> None:
+        """Say the answer stands, what failed after it, and its notes."""
+        reason = "; ".join([str(error), *getattr(error, "__notes__", ())])
+        super().__init__(
+            f"the answer was published as publication {publication_id}, and its "
+            f"rule is kept, but then: {reason}. Put that right before the next "
+            "command"
+        )
+
+
 def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     """Write the files `replacements` returns, then publish them, all under the lock.
 
@@ -63,11 +77,20 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         if production:
             require_backup_allowed(profile)
         writes = replacements()
+        # Only this lock's holder moves the pointer, so a pointer that moved
+        # since here says Gold published, whatever failed after.
+        current = _current_publication(profile)
         # Each file about to be written, with what it held.
         before: dict[Path, bytes | None] = {}
         try:
             rebuilt = _publish_checked(lock, writes, before)
         except BaseException as error:
+            published = _current_publication(profile)
+            if published is not None and published != current:
+                # The files now match the current publication: they stay.
+                if isinstance(error, Exception):
+                    raise PublishedThenFailedError(published, error) from error
+                raise
             failure = (
                 error.failure if isinstance(error, InputNotWrittenError) else str(error)
             )
@@ -89,6 +112,13 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
             say(f"Backup   backup set {written.name} written")
     say(progress(profile))
     say("")
+
+
+def _current_publication(profile: Profile) -> int | None:
+    """Return the current publication's ID, or `None` before any."""
+    with GoldStore(profile, read_only=True) as gold:
+        current = gold.current()
+    return None if current is None else current.publication_id
 
 
 def _publish_checked(

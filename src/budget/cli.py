@@ -148,6 +148,7 @@ from budget.sorting import sort_unknowns
 from budget.sorting.saving import (
     InputNotWrittenError,
     PartlyWrittenError,
+    PublishedThenFailedError,
     SortedWithoutBackupError,
 )
 from budget.suggesting import (
@@ -1215,6 +1216,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         SortedWithoutBackupError,
         InputNotWrittenError,
         PartlyWrittenError,
+        PublishedThenFailedError,
         UndoUnavailableError,
         BackupWriteError,
         UnsupportedStoresError,
