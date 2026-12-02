@@ -1194,6 +1194,24 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             types = _types(profile_file)
             assert (types["01-03-2026"], types["02-03-2026"]) == ("expense", "unknown")
 
+    def test_amounts_that_normalise_to_a_comma_are_sorted_by_exact_text(
+        self,
+    ) -> None:
+        # Both normalise to ",", a text with no letters to tell them apart.
+        amounts = (
+            ("02.03.2026", "250,00", "-10,00"),
+            ("03.03.2026", "1.234,56", "-20,00"),
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=amounts)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.startswith('"1.234,56": 1 transaction, -20.00 DKK')
+            types = _types(profile_file)
+            assert (types["1.234,56"], types["250,00"]) == ("expense", "unknown")
+
     def test_the_impact_says_future_matches_need_exactly_this_text(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory), current=_REFERENCES)
