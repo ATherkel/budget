@@ -17,7 +17,7 @@ from unittest import mock
 
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
-from budget.locking import writer_lock
+from budget.locking import WriterLockHeldError, writer_lock
 from budget.profiles import load_profile_file
 from budget.rebuilding import rebuild_from_gold, rebuild_from_silver
 from tests.cli.commands import check, sort
@@ -571,6 +571,26 @@ class SafeSavingTests(unittest.TestCase):
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "nothing was written" in stderr
             assert _saved(profile_file) == before
+
+    def test_the_lock_is_free_while_a_new_categorys_details_are_asked(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            profile = load_profile_file(profile_file)
+            free: list[bool] = []
+
+            def take_the_lock() -> None:
+                # Another command, such as `import`, starts while the person types.
+                try:
+                    with writer_lock(profile):
+                        free.append(True)
+                except WriterLockHeldError:
+                    free.append(False)
+
+            # The new category's name, its new group and that group's direction.
+            sort(profile_file, "n\nDagligvarer\nMad\n\nq\n", each_line=take_the_lock)
+
+            assert free[1:4] == [True, True, True]
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
 
 class AnsweringANewCategoryTests(unittest.TestCase):
