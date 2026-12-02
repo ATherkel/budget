@@ -892,6 +892,47 @@ def _republish(profile_file: Path) -> None:
         rebuild_from_gold(lock, now=_NOW)
 
 
+# Two hand-written rules at the same priority that disagree about the groceries.
+_CONFLICTING_RULES = (
+    'format = 1\n\n[[rule]]\nid = "r-hand-a"\n'
+    'when.description_contains = "netto"\nthen.category = "groceries"\n\n'
+    '[[rule]]\nid = "r-hand-b"\n'
+    'when.description_contains = "kbh"\nthen.category = "snacks"\n'
+)
+_SNACKS = '\n[category.snacks]\nname = "Snacks"\ngroup = "food"\n'
+
+
+class IneffectiveAnswerTests(unittest.TestCase):
+    def test_an_answer_that_sorts_none_of_the_group_says_why_and_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            # The same answer twice, as one might after the first seemed to fail.
+            status, stdout, stderr = sort(profile_file, "groceries\ngroceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            explained = [
+                (
+                    "This answer sorts none of them: rules r-hand-a, r-hand-b and "
+                    "r-sort-netto-kbh would match them at priority 0 and disagree."
+                ),
+                (
+                    "Nothing was written. Change or remove one of those rules in "
+                    "rules.toml, or type s to skip."
+                ),
+            ]
+            blocks = [block.splitlines() for block in stdout.split("\n\n")]
+            assert blocks[1] == [_ASKED + explained[0], explained[1]]
+            assert blocks[3] == [_ASKED + explained[0], explained[1]]
+            assert _saved(profile_file) == before
+
+
 class ChangingSortedTransactionsTests(unittest.TestCase):
     def test_a_change_to_a_sorted_transaction_is_shown_and_declining_writes_nothing(
         self,
