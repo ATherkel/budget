@@ -1,35 +1,51 @@
 # Copyright 2026 Therkel
-"""Turn an answer into rules and categories, checked by `check`, then published."""
+"""Turn an answer into rules and categories: the files' new text, then saved.
+
+The person is asked everything first, with no lock held; the files are read
+and their new text made only once `saving` holds the writer lock.
+"""
 
 import tomllib
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from budget import checking
-from budget.backups import back_up
 from budget.inputs.rules import fold
-from budget.locking import writer_lock
-from budget.profiles import (
-    PRODUCTION_PROFILE_NAME,
-    RULES_FILE_NAME,
-    TAXONOMY_FILE_NAME,
-    Profile,
-)
-from budget.rebuilding import rebuild_from_gold
+from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.reports import INDENT, progress, say
+from budget.sorting.reports import INDENT
+from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
 
 
+@dataclass(frozen=True)
+class NewCategory:
+    """What `n` asks: the category's name and its group's ID or name.
+
+    `direction` is asked only for a group the taxonomy did not hold when asked.
+    """
+
+    name: str
+    group: str
+    direction: str | None
+
+
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
-    """Turn a category, `t` or `n` into the files' new text, then write it."""
+    """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
+    new = _ask_new_category(profile, group) if answer == "n" else None
+    save(profile, lambda: _replacements(profile, group, answer, new))
+
+
+def _replacements(
+    profile: Profile, group: UnknownGroup, answer: str, new: NewCategory | None
+) -> Replacements:
+    """Read the files and return their new text, taxonomy first."""
     writes: dict[Path, str] = {}
-    if answer == "n":
+    if new is not None:
         taxonomy = profile.input_file(TAXONOMY_FILE_NAME)
-        category_id, writes[taxonomy] = _with_category(taxonomy, group)
+        category_id, writes[taxonomy] = _with_category(taxonomy, group, new)
         then = f"then.category = {toml_string(category_id)}"
     elif answer == "t":
         then = "then.transfer_claim = true"
@@ -37,7 +53,7 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
     writes[rules] = _with_rule(rules, group, then)
-    _write_checked(profile, writes)
+    return writes
 
 
 def _existing_group(answer: str, groups: Mapping[str, Any]) -> str | None:
@@ -54,33 +70,58 @@ def _existing_group(answer: str, groups: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _with_category(path: Path, group: UnknownGroup) -> tuple[str, str]:
-    """Ask a new category's name and group; return its ID and the new taxonomy.
-
-    A group the taxonomy does not hold yet is added, and its direction asked,
-    offering the one the group's sum suggests.
-    """
+def _taxonomy(path: Path) -> tuple[str, dict[str, Any]]:
+    """Return the taxonomy's text and its tables, empty when it does not parse."""
     text = path.read_text(encoding="utf-8") if path.exists() else "format = 1\n"
     try:
-        document = tomllib.loads(text)
+        return text, tomllib.loads(text)
     except tomllib.TOMLDecodeError:
-        document = {}
+        return text, {}
+
+
+def _offered(group: UnknownGroup) -> str:
+    """Return the direction the group's sum suggests for a new group."""
+    return "income" if all(s > 0 for s in group.sums.values()) else "expense"
+
+
+def _ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory:
+    """Ask a new category's name and group, and a new group's direction.
+
+    The taxonomy is read only to know whether the group is new; the answer is
+    applied to the taxonomy read again under the lock.
+    """
+    _, document = _taxonomy(profile.input_file(TAXONOMY_FILE_NAME))
     name = input(f"{INDENT}name: ").strip()
     group_answer = input(f"{INDENT}group: ").strip()
+    direction = None
+    if _existing_group(group_answer, document.get("group", {})) is None:
+        offered = _offered(group)
+        direction = input(f"{INDENT}direction [{offered}]: ").strip() or offered
+    return NewCategory(name, group_answer, direction)
+
+
+def _with_category(
+    path: Path, group: UnknownGroup, new: NewCategory
+) -> tuple[str, str]:
+    """Return the new category's ID and the taxonomy holding it.
+
+    A group the taxonomy does not hold yet is added with the direction asked,
+    or, if it was there when asked, the one the group's sum suggests.
+    """
+    text, document = _taxonomy(path)
     tables: list[str] = []
     groups = document.get("group", {})
-    group_id = _existing_group(group_answer, groups)
+    group_id = _existing_group(new.group, groups)
     if group_id is None:
-        group_id = unique_id(slug(group_answer), set(groups))
-        offered = "income" if all(s > 0 for s in group.sums.values()) else "expense"
-        direction = input(f"{INDENT}direction [{offered}]: ").strip() or offered
+        group_id = unique_id(slug(new.group), set(groups))
+        direction = new.direction or _offered(group)
         tables.append(
-            f"[group.{group_id}]\nname = {toml_string(group_answer)}\n"
+            f"[group.{group_id}]\nname = {toml_string(new.group)}\n"
             f"direction = {toml_string(direction)}\n"
         )
-    category_id = unique_id(slug(name), set(document.get("category", {})))
+    category_id = unique_id(slug(new.name), set(document.get("category", {})))
     tables.append(
-        f"[category.{category_id}]\nname = {toml_string(name)}\n"
+        f"[category.{category_id}]\nname = {toml_string(new.name)}\n"
         f"group = {toml_string(group_id)}\n"
     )
     separator = "" if text.endswith("\n") else "\n"
@@ -114,46 +155,3 @@ def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
     )
     separator = "" if text.endswith("\n") else "\n"
     return f"{text}{separator}\n{block}\n"
-
-
-def _write_checked(profile: Profile, writes: Mapping[Path, str]) -> None:
-    """Write the files, then publish them, or put them back if `check` refuses.
-
-    A refusal is shown with every problem `check` names, and nothing is left
-    written, so the same group is asked again.
-    """
-    before = {path: path.read_bytes() if path.exists() else None for path in writes}
-    for path, text in writes.items():
-        path.write_text(text, encoding="utf-8", newline="\n")
-    found = checking.check(profile)
-    problems = (*found.problems, *found.mismatches)
-    if problems:
-        _put_back(before)
-        for problem in problems:
-            say(problem)
-        say("Nothing was written.")
-        say("")
-        return
-    _publish(profile)
-
-
-def _put_back(before: Mapping[Path, bytes | None]) -> None:
-    """Return each file to what it held, removing one that did not exist."""
-    for path, content in before.items():
-        if content is None:
-            path.unlink()
-        else:
-            path.write_bytes(content)
-
-
-def _publish(profile: Profile) -> None:
-    """Publish Gold from the written files, then show the progress line."""
-    with writer_lock(profile) as lock:
-        rebuilt = rebuild_from_gold(lock, now=datetime.now(UTC))
-        # Every production write is followed by a set covering it, as for
-        # `budget rebuild`.
-        if profile.name == PRODUCTION_PROFILE_NAME and rebuilt.published:
-            written = back_up(lock, now=datetime.now(UTC))
-            say(f"Backup   backup set {written.name} written")
-    say(progress(profile))
-    say("")
