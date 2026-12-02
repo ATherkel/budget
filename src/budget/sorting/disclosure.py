@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """What `sort` says about an answer's impact before it is saved."""
 
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -102,14 +103,24 @@ def _outcome(outcome: Outcome, impact: Impact) -> str:
 
 
 def _future(rule: Rule, impact: Impact) -> str:
-    """Say which future transactions a rule matches, and what it makes them."""
-    texts = " or ".join(f'"{text}"' for text in rule.when.description_normalised)
+    """Say which future transactions a rule matches, and what it makes them.
+
+    `sort` writes an exact text as the anchored, escaped regex `^...$`, so
+    removing the anchors and escapes gives the text back.
+    """
+    if rule.when.description_regex:
+        exact = (
+            re.sub(r"\\(.)", r"\1", pattern[1:-1])
+            for pattern in rule.when.description_regex
+        )
+        texts = " or ".join(f'"{text}"' for text in exact)
+        matched = f"description is exactly {texts}"
+    else:
+        texts = " or ".join(f'"{text}"' for text in rule.when.description_normalised)
+        matched = f"normalised description is {texts}"
     match rule.then:
         case AssignCategory(category_id=category_id):
             outcome = f"sorted as {impact.names.get(category_id, category_id)}"
         case _:
             outcome = "marked as transfer"
-    return (
-        f"Future transactions whose normalised description is {texts} "
-        f"are {outcome} too."
-    )
+    return f"Future transactions whose {matched} are {outcome} too."
