@@ -6,13 +6,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from budget import checking
-from budget.backups import back_up
+from budget.backups import BACKUP_FAILURES, back_up
 from budget.locking import writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.rebuilding import rebuild_from_gold
 from budget.sorting.reports import progress, say
 
 type Replacements = Mapping[Path, str]
+
+
+class SortedWithoutBackupError(Exception):
+    """The answer is published, but no backup set followed it."""
+
+    def __init__(self, reason: Exception) -> None:
+        """Say what was done, what was not, and what to run."""
+        super().__init__(
+            "the answer was published, but no backup set could be written after "
+            f"it: {reason}. Put that right, then run `budget backup`"
+        )
 
 
 def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
@@ -41,7 +52,10 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         # Every production write is followed by a set covering it, as for
         # `budget rebuild`.
         if profile.name == PRODUCTION_PROFILE_NAME and rebuilt.published:
-            written = back_up(lock, now=datetime.now(UTC))
+            try:
+                written = back_up(lock, now=datetime.now(UTC))
+            except BACKUP_FAILURES as error:
+                raise SortedWithoutBackupError(error) from None
             say(f"Backup   backup set {written.name} written")
     say(progress(profile))
     say("")
