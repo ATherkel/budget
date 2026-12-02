@@ -17,23 +17,32 @@ from budget.profiles import Profile
 
 @dataclass(frozen=True)
 class UnknownGroup:
-    """The unknown transactions that share one normalised description."""
+    """The unknown transactions that share one normalised description.
+
+    A description that normalises to nothing, such as a bare reference number
+    or date, would share that empty text with every other one; its group is
+    instead the transactions with exactly its text, and `exact` says so.
+    """
 
     key: str
     # In date order.
     transactions: tuple[GoldTransaction, ...]
     # The signed sum in each currency, never added across currencies.
     sums: Mapping[str, Decimal]
+    exact: bool = False
 
 
 def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     """Return the current publication's unknowns by group, the biggest first."""
     transactions, currencies = published(profile)
-    grouped: defaultdict[str, list[GoldTransaction]] = defaultdict(list)
+    grouped: defaultdict[tuple[str, bool], list[GoldTransaction]] = defaultdict(list)
     for transaction in transactions:
         if transaction.transaction_type == "unknown":
-            grouped[normalise(transaction.description)].append(transaction)
-    groups = [_group(key, members, currencies) for key, members in grouped.items()]
+            grouped[group_key(transaction.description)].append(transaction)
+    groups = [
+        _group(key, members, currencies, exact=exact)
+        for (key, exact), members in grouped.items()
+    ]
     return tuple(
         sorted(groups, key=lambda group: (-len(group.transactions), group.key))
     )
@@ -96,8 +105,18 @@ def published(
     return tuple(transactions), currencies
 
 
+def group_key(description: str) -> tuple[str, bool]:
+    """Return a description's group text, and whether it is the exact text."""
+    normalised = normalise(description)
+    return (normalised, False) if normalised else (description, True)
+
+
 def _group(
-    key: str, members: list[GoldTransaction], currencies: Mapping[str, str]
+    key: str,
+    members: list[GoldTransaction],
+    currencies: Mapping[str, str],
+    *,
+    exact: bool,
 ) -> UnknownGroup:
     """Build one group: its members in date order and its sum per currency."""
     sums: defaultdict[str, Decimal] = defaultdict(Decimal)
@@ -107,4 +126,6 @@ def _group(
         members,
         key=lambda t: (t.transaction_date, t.account_id, t.account_sequence),
     )
-    return UnknownGroup(key=key, transactions=tuple(ordered), sums=dict(sums))
+    return UnknownGroup(
+        key=key, transactions=tuple(ordered), sums=dict(sums), exact=exact
+    )

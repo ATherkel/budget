@@ -133,7 +133,8 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
             f"Unknown because rules {listed(held)} match them at the same "
             "priority and disagree."
         )
-    say(f"Your answer applies to {covers}, and to future ones with this text.")
+    text = "exactly this text" if group.exact else "this text"
+    say(f"Your answer applies to {covers}, and to future ones with {text}.")
     say("For example:")
     for example in group.transactions[:_EXAMPLES]:
         say(
