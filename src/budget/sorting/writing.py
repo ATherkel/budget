@@ -13,8 +13,10 @@ from typing import Any
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
+from budget.sorting.disclosure import impact_lines
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.reports import INDENT
+from budget.sorting.impact import assess
+from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
@@ -35,6 +37,10 @@ class NewCategory:
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
+    impact = assess(profile, _replacements(profile, group, answer, new))
+    if impact is not None:
+        for line in impact_lines(impact):
+            say(line)
     save(profile, lambda: _replacements(profile, group, answer, new))
 
 
