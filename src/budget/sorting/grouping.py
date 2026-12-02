@@ -106,9 +106,15 @@ def published(
 
 
 def group_key(description: str) -> tuple[str, bool]:
-    """Return a description's group text, and whether it is the exact text."""
+    """Return a description's group text, and whether it is the exact text.
+
+    A normalised text with no letters, such as "" or the "," an amount leaves,
+    tells unrelated references apart no better than nothing does.
+    """
     normalised = normalise(description)
-    return (normalised, False) if normalised else (description, True)
+    if any(character.isalpha() for character in normalised):
+        return normalised, False
+    return description, True
 
 
 def _group(
