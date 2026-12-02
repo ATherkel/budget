@@ -993,6 +993,38 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
 
+    def test_an_impact_changed_since_it_was_confirmed_writes_nothing_and_asks_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+            publication = _saved(profile_file)[2]
+            # By hand, while `y` is typed: the adjustment now covers every grocery.
+            widened = _ADJUSTMENT_RULE.replace('"netto 2 kbh"', '"netto"')
+            typed: list[None] = []
+
+            def widen_the_rule() -> None:
+                typed.append(None)
+                if len(typed) == 2:
+                    _write_input(profile_file, "rules.toml", widened)
+
+            status, stdout, stderr = sort(
+                profile_file, "groceries\ny\nq\n", each_line=widen_the_rule
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            answered = stdout.split("\n\n")[1].splitlines()
+            assert answered[-1] == (
+                _CONFIRM + "What this answer changes has changed since it was "
+                "shown: nothing was written, and it is asked again."
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert rules.read_text(encoding="utf-8") == widened
+            assert _saved(profile_file)[2] == publication
+
     def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
