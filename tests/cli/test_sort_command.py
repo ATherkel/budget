@@ -1158,3 +1158,40 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             types = _types(profile_file)
             assert (types["123456"], types["789012"]) == ("expense", "unknown")
+
+    def test_a_repeated_reference_is_one_group_sorted_by_one_answer(self) -> None:
+        repeated = (*_REFERENCES, ("04.03.2026", "123456", "-30,00"))
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=repeated)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.startswith('"123456": 2 transactions, -40.00 DKK in total')
+            profile = load_profile_file(profile_file)
+            with GoldStore(profile, read_only=True) as store:
+                current = store.current()
+                assert current is not None
+                transactions = store.open(current.publication_id).transactions(
+                    start_date=date.min, end_date=date.max, account_ids=None
+                )
+            assert sorted(
+                (t.description, t.transaction_type)
+                for t in transactions
+                if t.account_id == "joint-current"
+            ) == [("123456", "expense"), ("123456", "expense"), ("789012", "unknown")]
+
+    def test_a_date_only_description_is_sorted_by_its_exact_text_alone(self) -> None:
+        dates = (
+            ("02.03.2026", "01-03-2026", "-10,00"),
+            ("03.03.2026", "02-03-2026", "-20,00"),
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=dates)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.startswith('"01-03-2026": 1 transaction, -10.00 DKK')
+            types = _types(profile_file)
+            assert (types["01-03-2026"], types["02-03-2026"]) == ("expense", "unknown")
