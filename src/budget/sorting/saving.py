@@ -1,7 +1,7 @@
 # Copyright 2026 Therkel
 """Save an answer's input files under the writer lock, checked, then publish them."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,7 +32,20 @@ class InputNotWrittenError(Exception):
     def __init__(self, path: Path, error: OSError) -> None:
         """Name the file and the operating system's reason."""
         reason = error.strerror or type(error).__name__
-        super().__init__(f"{path} could not be written: {reason}; nothing was written")
+        self.failure = f"{path} could not be written: {reason}"
+        super().__init__(f"{self.failure}; nothing was written")
+
+
+class PartlyWrittenError(Exception):
+    """An answer was not published, and a file it changed could not be put back."""
+
+    def __init__(self, left: Sequence[Path], failure: str) -> None:
+        """Say why the answer stopped, which files may hold part of it, and how."""
+        super().__init__(
+            f"{failure}; {', '.join(map(str, left))} could not be put back, so it "
+            "may hold part of the answer, though nothing was published: undo that "
+            "part by hand, then run `budget check`"
+        )
 
 
 def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
@@ -54,12 +67,15 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         before: dict[Path, bytes | None] = {}
         try:
             rebuilt = _publish_checked(lock, writes, before)
-        except BaseException:
-            _put_back(before)
+        except BaseException as error:
+            failure = (
+                error.failure if isinstance(error, InputNotWrittenError) else str(error)
+            )
+            _put_back(before, failure)
             say("Nothing was written.")
             raise
         if rebuilt is None:
-            _put_back(before)
+            _put_back(before, "check refused the answer")
             say("Nothing was written.")
             say("")
             return
@@ -98,15 +114,23 @@ def _publish_checked(
     return rebuild_from_gold(lock, now=datetime.now(UTC))
 
 
-def _put_back(before: Mapping[Path, bytes | None]) -> None:
+def _put_back(before: Mapping[Path, bytes | None], failure: str) -> None:
     """Return each file to what it held, removing one that did not exist.
 
     A file that still holds it, as one whose write was refused does, is left.
+    Every file that cannot be put back is named, with `failure`, the reason
+    the answer stopped.
     """
+    left: list[Path] = []
     for path, content in before.items():
-        if (path.read_bytes() if path.exists() else None) == content:
-            continue
-        if content is None:
-            path.unlink()
-        else:
-            path.write_bytes(content)
+        try:
+            if (path.read_bytes() if path.exists() else None) == content:
+                continue
+            if content is None:
+                path.unlink()
+            else:
+                path.write_bytes(content)
+        except OSError:
+            left.append(path)
+    if left:
+        raise PartlyWrittenError(left, failure)
