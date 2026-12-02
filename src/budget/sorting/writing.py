@@ -56,7 +56,20 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
         say("Nothing was written.")
         say("")
         return
-    save(profile, lambda: _replacements(profile, group, answer, new))
+
+    def confirmed() -> Replacements | None:
+        """Make the files' new text under the lock, if its impact is the one shown."""
+        writes = _replacements(profile, group, answer, new)
+        if impact is not None and assess(profile, writes) != impact:
+            say(
+                "What this answer changes has changed since it was shown: nothing "
+                "was written, and it is asked again."
+            )
+            say("")
+            return None
+        return writes
+
+    save(profile, confirmed)
 
 
 def _confirmed(impact: Impact) -> bool:
