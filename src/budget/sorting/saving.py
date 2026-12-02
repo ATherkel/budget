@@ -7,6 +7,7 @@ from pathlib import Path
 
 from budget import checking
 from budget.backups import BACKUP_FAILURES, back_up, require_backup_allowed
+from budget.codeversion import require_committed_code
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.rebuilding import GoldRebuild, rebuild_from_gold
@@ -60,8 +61,10 @@ def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> N
     """
     production = profile.name == PRODUCTION_PROFILE_NAME
     with writer_lock(profile) as lock:
-        # What `back_up` would refuse after the writes is refused before them.
+        # What `back_up` would refuse after the writes is refused before them,
+        # and so is code changed while the answer was typed.
         if production:
+            require_committed_code(profile)
             require_backup_allowed(profile)
         writes = replacements()
         if writes is None:
