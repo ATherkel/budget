@@ -10,6 +10,7 @@ from typing import Protocol
 
 from budget.analytics import MonthlyOverview, MovementGroup, MovementRow, SummaryGroup
 from budget.dashboard.display.amounts import amount, signed_amount
+from budget.dashboard.display.classification import texts
 from budget.dashboard.display.months import danish_date
 from budget.dashboard.features.report.card import (
     NO_DATA,
@@ -19,6 +20,7 @@ from budget.dashboard.features.report.card import (
     Figure,
     Table,
 )
+from budget.dashboard.features.report.classification_columns import COLUMNS
 
 
 class CardSpec(Protocol):
@@ -47,6 +49,15 @@ CONTRIBUTION = Field(
     Column("Bidrag", numeric=True),
     lambda row, currency: signed_amount(row.contribution, currency),
 )
+
+
+def _why(index: int) -> Callable[[MovementRow, str], str]:
+    """Return the text of the row's classification cell at `index`."""
+    return lambda row, _: texts(row.classification)[index]
+
+
+# Why each row is there: what classified it, its Category and its group.
+WHY = tuple(Field(column, _why(index)) for index, column in enumerate(COLUMNS))
 ACCOUNT = Field(Column("Konto"), lambda row, _: row.account_display_name)
 DIRECTION = Field(Column("Retning"), lambda row, _: "Ind" if row.amount > 0 else "Ud")
 
@@ -102,7 +113,7 @@ class GroupCard:
     label: str
     empty: str
     figures: Figures = total
-    fields: tuple[Field, ...] = (DATE, TEXT, BANK_AMOUNT, CONTRIBUTION)
+    fields: tuple[Field, ...] = (DATE, TEXT, *WHY, BANK_AMOUNT, CONTRIBUTION)
     order: Callable[[tuple[MovementRow, ...]], tuple[MovementRow, ...]] = as_given
 
     def card(self, overview: MonthlyOverview) -> Card:
@@ -155,7 +166,7 @@ CARDS: tuple[CardSpec, ...] = (
         "Ukategoriseret",
         "Ingen ukategoriserede posteringer i måneden.",
         in_and_out,
-        (DATE, TEXT, ACCOUNT, DIRECTION, BANK_AMOUNT, CONTRIBUTION),
+        (DATE, TEXT, *WHY, ACCOUNT, DIRECTION, BANK_AMOUNT, CONTRIBUTION),
         money_in_first,
     ),
 )

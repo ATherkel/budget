@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app
-from budget.gold import GoldRecords, GoldResult
+from budget.gold import Classification, GoldRecords, GoldResult
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.dashboard.pages import Page, read
@@ -107,10 +107,38 @@ def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
         "Groceries, februar 2026",
         "520,00 kr.",
         (
-            "Dato Tekst Konto Beløb"
-            " 12.02.2026 GROCERIES Joint current \N{MINUS SIGN}120,00 kr."
-            " 02.02.2026 GROCERIES Joint current 640,00 kr."
+            "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+            " 12.02.2026 GROCERIES r-groceries Groceries Food Joint current"
+            " \N{MINUS SIGN}120,00 kr."
+            " 02.02.2026 GROCERIES r-groceries Groceries Food Joint current"
+            " 640,00 kr."
         ),
+    )
+
+
+def test_a_detail_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
+    # February's groceries, current-05, decided by the rule r-netto rather
+    # than its Category's own rule, which still decides the refund, current-06.
+    by_rule = Classification("rule", rule_ids=("r-netto",))
+    records = replace(
+        RECORDS,
+        transactions=tuple(
+            replace(t, classification=by_rule)
+            if t.transaction_id == "current-05"
+            else t
+            for t in RECORDS.transactions
+        ),
+    )
+
+    groceries = detail(
+        logged_in(tmp_path, records=records), "2026-02", "category=groceries"
+    )
+
+    assert groceries.text_of("detail-rows") == (
+        "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+        " 12.02.2026 GROCERIES r-groceries Groceries Food Joint current"
+        " \N{MINUS SIGN}120,00 kr."
+        " 02.02.2026 GROCERIES r-netto Groceries Food Joint current 640,00 kr."
     )
 
 
@@ -168,10 +196,13 @@ def test_a_group_detail_names_each_rows_category_and_adds_up_the_group(
         "Housing, januar\N{EN DASH}april 2026",
         "18.000,00 kr.",
         (
-            "Dato Tekst Konto Kategori Beløb"
-            " 01.04.2026 RENT Joint current Rent 8.500,00 kr."
-            " 20.03.2026 UTILITIES Joint current Utilities 1.000,00 kr."
-            " 02.02.2026 RENT Joint current Rent 8.500,00 kr."
+            "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb"
+            " 01.04.2026 RENT r-rent Rent Housing Joint current"
+            " 8.500,00 kr."
+            " 20.03.2026 UTILITIES r-utilities Utilities Housing Joint current"
+            " 1.000,00 kr."
+            " 02.02.2026 RENT r-rent Rent Housing Joint current"
+            " 8.500,00 kr."
         ),
         None,
     )
@@ -273,7 +304,7 @@ def test_a_detail_without_data_shows_its_figure_as_unknown_and_no_rows(
 
     assert (june.text_of("detail-spending"), june.text_of("detail-rows")) == (
         "Ingen data endnu",
-        "Dato Tekst Konto Beløb",
+        "Dato Tekst Klassificeret af Kategori Gruppe Konto Beløb",
     )
 
 
