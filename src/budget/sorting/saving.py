@@ -52,15 +52,30 @@ class PartlyWrittenError(Exception):
 class PublishedThenFailedError(Exception):
     """Gold published the answer, then something after the commit failed."""
 
-    def __init__(self, publication_id: int, error: BaseException) -> None:
-        """Say the answer stands, what failed after it, and its notes."""
+    def __init__(
+        self,
+        publication_id: int,
+        error: BaseException,
+        backup_failure: Exception | None = None,
+    ) -> None:
+        """Say the answer stands, what failed after it, and any backup it lacks.
+
+        A backup that failed too is named last, with the command that writes
+        the set, so neither failure hides the other.
+        """
         said = "interrupted" if isinstance(error, KeyboardInterrupt) else str(error)
         reason = "; ".join([said, *getattr(error, "__notes__", ())])
-        super().__init__(
+        message = (
             f"the answer was published as publication {publication_id}, and its "
             f"rule is kept, but then: {reason}. Put that right before the next "
             "command"
         )
+        if backup_failure is not None:
+            message += (
+                f". No backup set could be written either: {backup_failure}. "
+                "Put that right, then run `budget backup`"
+            )
+        super().__init__(message)
 
 
 def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
@@ -71,6 +86,8 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     `check` is shown with every problem it names, and the files are put back,
     so the same group is asked again. Any other refusal before Gold is
     published puts the files back too, then ends the conversation with it.
+    A failure or interrupt after Gold published keeps the files, which match
+    the publication, backs them up in production and says what failed.
     """
     production = profile.name == PRODUCTION_PROFILE_NAME
     with writer_lock(profile) as lock:
@@ -90,9 +107,10 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
             if published is not None and published != current:
                 # The files now match the current publication: they stay,
                 # and production backs them up as after any publication.
-                if production:
-                    _back_up(lock)
-                raise PublishedThenFailedError(published, error) from error
+                backup_failure = _back_up(lock) if production else None
+                raise PublishedThenFailedError(
+                    published, error, backup_failure
+                ) from error
             failure = (
                 error.failure if isinstance(error, InputNotWrittenError) else str(error)
             )
@@ -107,18 +125,21 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         # Every production write is followed by a set covering it, as for
         # `budget rebuild`.
         if production and rebuilt.published:
-            _back_up(lock)
+            failure = _back_up(lock)
+            if failure is not None:
+                raise SortedWithoutBackupError(failure)
     say(progress(profile))
     say("")
 
 
-def _back_up(lock: WriterLock) -> None:
-    """Write production's backup set and say so, or say the answer has none."""
+def _back_up(lock: WriterLock) -> Exception | None:
+    """Write production's backup set and say so, or return why it could not be."""
     try:
         written = back_up(lock, now=datetime.now(UTC))
     except BACKUP_FAILURES as error:
-        raise SortedWithoutBackupError(error) from None
+        return error
     say(f"Backup   backup set {written.name} written")
+    return None
 
 
 def _current_publication(profile: Profile) -> int | None:
