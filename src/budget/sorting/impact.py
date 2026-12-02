@@ -12,7 +12,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 from budget.decision_log import read_decision_log
 from budget.gold.classification import classify
@@ -56,18 +56,27 @@ class Change:
     after: Outcome
 
 
-type Kind = Literal["newly sorted", "sorted differently", "made unknown"]
+type Kind = Literal["newly sorted", "sorted differently", "made unknown", "waiting"]
+
+# The review kinds of a transaction claimed as a transfer but not paired yet.
+_WAITING: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
 
 
 def kind(change: Change) -> Kind | None:
-    """Name what a change does to its transaction; `None` leaves its type unknown."""
+    """Name what a change does to its transaction, or `None` for nothing that counts.
+
+    A claim left waiting for its other leg stays unknown, but is answered.
+    """
     was = change.before.transaction_type != "unknown"
     now = change.after.transaction_type != "unknown"
     if was and now:
         return "sorted differently"
     if was:
         return "made unknown"
-    return "newly sorted" if now else None
+    if now:
+        return "newly sorted"
+    waiting = change.after.review_kind in _WAITING
+    return "waiting" if waiting and change.before.review_kind not in _WAITING else None
 
 
 @dataclass(frozen=True)
