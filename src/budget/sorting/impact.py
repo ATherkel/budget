@@ -37,10 +37,11 @@ _CONFIGURATION_FILES = (ACCOUNTS_FILE_NAME, TAXONOMY_FILE_NAME, RULES_FILE_NAME)
 
 @dataclass(frozen=True)
 class Outcome:
-    """How one transaction is classified: its type and its category, if any."""
+    """How one transaction is classified, and the rules that decided it."""
 
     transaction_type: str
     category_id: str | None
+    rule_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,11 @@ class Impact:
     def of(self, wanted: Kind) -> tuple[Change, ...]:
         """Return the changes of one kind."""
         return tuple(c for c in self.changes if kind(c) == wanted)
+
+    @property
+    def of_sorted(self) -> tuple[Change, ...]:
+        """Return the changes to transactions already sorted, in date order."""
+        return tuple(c for c in self.changes if c.before.transaction_type != "unknown")
 
     @property
     def unchanged(self) -> int:
@@ -135,8 +141,13 @@ def _outcomes(
         decisions,
     )
     categories = {a.transaction_id: a.category_id for a in classified.allocations}
+    rules = {line.transaction_id: line.rule_ids for line in classified.lineage}
     return classified.transactions, {
-        t.transaction_id: Outcome(t.transaction_type, categories.get(t.transaction_id))
+        t.transaction_id: Outcome(
+            t.transaction_type,
+            categories.get(t.transaction_id),
+            rules[t.transaction_id],
+        )
         for t in classified.transactions
     }
 

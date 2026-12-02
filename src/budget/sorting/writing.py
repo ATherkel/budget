@@ -13,9 +13,9 @@ from typing import Any
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
-from budget.sorting.disclosure import impact_lines
+from budget.sorting.disclosure import impact_lines, sorted_lines
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.impact import assess
+from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import table_name
@@ -38,10 +38,25 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
     impact = assess(profile, _replacements(profile, group, answer, new))
-    if impact is not None:
-        for line in impact_lines(impact):
-            say(line)
+    if impact is not None and not _confirmed(impact):
+        say("Nothing was written.")
+        say("")
+        return
     save(profile, lambda: _replacements(profile, group, answer, new))
+
+
+def _confirmed(impact: Impact) -> bool:
+    """Show the impact; ask only when it changes transactions already sorted.
+
+    Anything but `y` declines, so an answer never re-sorts by default.
+    """
+    for line in impact_lines(impact):
+        say(line)
+    if not impact.of_sorted:
+        return True
+    for line in sorted_lines(impact):
+        say(line)
+    return input("[y] save  [n] cancel: ").strip().lower() == "y"
 
 
 def _replacements(
