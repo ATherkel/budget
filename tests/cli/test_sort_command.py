@@ -882,6 +882,8 @@ _ADJUSTMENT_RULE = (
     'format = 1\n\n[[rule]]\nid = "r-hand-netto-2"\npriority = -1\n'
     'when.description_contains = "netto 2 kbh"\nthen.adjustment = "store credit"\n'
 )
+# The question an answer that changes sorted transactions asks before saving.
+_CONFIRM = "[y] save  [l] list every change  [n] cancel: "
 
 
 def _republish(profile_file: Path) -> None:
@@ -910,9 +912,11 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
                 "It also changes 1 transaction already sorted:",
-                "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
-                "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh",
-                "[y] save  [n] cancel: Nothing was written.",
+                (
+                    "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
+                    "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh"
+                ),
+                _CONFIRM + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
@@ -928,3 +932,30 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+
+    def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nl\nn\nq\n")
+
+            # The list follows the first question, and the question comes again.
+            listed = stdout.split("\n\n")[1].splitlines()[-6:]
+            changes = (
+                ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
+                ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
+                ("2026-03-09", "-60.00", "Netto 91 KBH", "unknown"),
+                ("2026-03-12", "-40.00", "NETTO 2 KBH", "adjustment by r-hand-netto-2"),
+            )
+            assert listed == [
+                _CONFIRM + "Every change:",
+                *(
+                    f"  {day}  joint-current  {amount}  {text}: was {was}, "
+                    "now expense Groceries by r-sort-netto-kbh"
+                    for day, amount, text, was in changes
+                ),
+                _CONFIRM + "Nothing was written.",
+            ]
