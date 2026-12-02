@@ -875,6 +875,30 @@ class ImpactTests(unittest.TestCase):
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
             ]
 
+    def test_inputs_changed_since_publishing_refuse_the_answer_and_name_rebuild(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-savings"\n'
+                'when.description_contains = "til opsparing"\n'
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+            # By hand, with no rebuild: the published expense has lost its rule.
+            _write_input(profile_file, "rules.toml", "format = 1\n")
+            before = _saved(profile_file)
+
+            status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "run `budget rebuild`" in stderr
+            assert _saved(profile_file) == before
+
     def test_a_claim_left_waiting_for_its_other_leg_is_counted_as_waiting(
         self,
     ) -> None:
@@ -1066,7 +1090,8 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
             _republish(profile_file)
             publication = _saved(profile_file)[2]
-            # By hand, while `y` is typed: the adjustment now covers every grocery.
+            # While `y` is typed, the adjustment is widened to every grocery
+            # and published, as an edit and `budget rebuild` would.
             widened = _ADJUSTMENT_RULE.replace('"netto 2 kbh"', '"netto"')
             typed: list[None] = []
 
@@ -1074,6 +1099,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 typed.append(None)
                 if len(typed) == 2:
                     _write_input(profile_file, "rules.toml", widened)
+                    _republish(profile_file)
 
             status, stdout, stderr = sort(
                 profile_file, "groceries\ny\nq\n", each_line=widen_the_rule
@@ -1087,7 +1113,8 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             )
             rules = load_profile_file(profile_file).input_file("rules.toml")
             assert rules.read_text(encoding="utf-8") == widened
-            assert _saved(profile_file)[2] == publication
+            # Only the widened rule's own rebuild published.
+            assert _saved(profile_file)[2] == publication + 1
 
     def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
