@@ -1147,3 +1147,14 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
                     "exactly this text.",
                 ],
             ]
+
+    def test_answering_one_reference_leaves_another_reference_unknown(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            types = _types(profile_file)
+            assert (types["123456"], types["789012"]) == ("expense", "unknown")
