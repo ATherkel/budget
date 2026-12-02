@@ -24,6 +24,7 @@ from budget.inputs.fields import (
     one_of,
     optional,
 )
+from budget.inputs.texts import normalise
 from budget.profiles import ACCOUNTS_FILE_NAME, RULES_FILE_NAME, TAXONOMY_FILE_NAME
 
 
@@ -58,6 +59,29 @@ _PATTERNS = FieldRule(
     _is_patterns, "must be a non-empty string or a list of them", required=False
 )
 
+
+def _keeps_a_letter(value: object) -> bool:
+    """Accept patterns that each keep a letter once normalised.
+
+    One that keeps none, such as "123456", normalises to a text every
+    reference shares, so it would match them all.
+    """
+    return _is_patterns(value) and all(
+        any(character.isalpha() for character in normalise(str(pattern)))
+        for pattern in _pattern_list(value) or ()
+    )
+
+
+def _normalised_refusal(value: object) -> str:
+    """Say which of the two things a `description_normalised` value breaks."""
+    if not _is_patterns(value):
+        return _PATTERNS.rule
+    return (
+        "must keep a letter once normalised; match a text of numbers with "
+        "description_regex"
+    )
+
+
 # Every condition a rule's `when` table may hold; each is optional.
 _WHEN_FIELDS: Mapping[str, FieldRule] = MappingProxyType(
     {
@@ -67,7 +91,9 @@ _WHEN_FIELDS: Mapping[str, FieldRule] = MappingProxyType(
         "description_regex": FieldRule(
             _is_regexes, "must hold valid regular expressions", required=False
         ),
-        "description_normalised": _PATTERNS,
+        "description_normalised": FieldRule(
+            _keeps_a_letter, _PATTERNS.rule, required=False, explain=_normalised_refusal
+        ),
         "amount_sign": optional(one_of("negative", "positive")),
         "amount_min": optional(AMOUNT),
         "amount_max": optional(AMOUNT),

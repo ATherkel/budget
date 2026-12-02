@@ -62,6 +62,9 @@ other leg and unchanged, with the money in and out per currency.
   saves only on `y`; `l` lists every change.
 - An answer that sorts none of its group writes nothing and names the rules
   holding it.
+- Inputs that no longer classify as the current publication does, as after a
+  hand edit, refuse every answer until `budget rebuild` publishes them, since
+  the impact would compare against what is not published.
 
 ## Locking and Recovery
 
@@ -69,12 +72,14 @@ Each answer is asked with no lock held. Saving then takes the writer lock,
 reads the inputs again and measures the impact again; if it differs from the
 one shown, nothing is written. Under the lock, in order:
 
-1. In production, what `budget backup` would refuse is refused first.
+1. In production, uncommitted code and what `budget backup` would refuse are
+   refused first.
 2. The files are written and `check` must accept them; a refusal puts them
    back and asks the group again.
 3. Gold is published. Any failure before this puts the files back and ends
    the session. A file that cannot be put back is named, to undo by hand
-   before `budget check`.
+   before `budget check`. A failure or interrupt after Gold published keeps
+   the files, which match the publication, and names that publication.
 4. In production, a backup set is written. If it fails, the answer stays
    published and `budget backup` is the next step.
 

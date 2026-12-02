@@ -11,13 +11,16 @@ import tempfile
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Final, Literal
 
+from budget.analytics import NothingPublishedError
 from budget.decision_log import read_decision_log
 from budget.gold.classification import classify
 from budget.gold.decisions import GoldDecision
 from budget.gold.models import GoldTransaction
+from budget.gold.store import GoldStore
 from budget.gold.transactions import gold_transactions
 from budget.inputs import ConfigurationError, ConfigurationSnapshot, load_configuration
 from budget.inputs.rules import Rule
@@ -33,6 +36,18 @@ from budget.sorting.saving import Replacements
 
 # The input files the configuration is loaded from.
 _CONFIGURATION_FILES = (ACCOUNTS_FILE_NAME, TAXONOMY_FILE_NAME, RULES_FILE_NAME)
+
+
+class UnpublishedInputsError(Exception):
+    """The input files no longer classify as the current publication does."""
+
+    def __init__(self) -> None:
+        """Say why no answer's impact can be shown, and what to run."""
+        super().__init__(
+            "the input files no longer classify the transactions as the current "
+            "publication does, so an answer's impact cannot be shown truly; run "
+            "`budget rebuild`, then sort again; nothing was written"
+        )
 
 
 @dataclass(frozen=True)
@@ -145,6 +160,10 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
     except ConfigurationError:
         return None
     transactions, old = _outcomes(silver, before, decisions)
+    if _published(profile) != {
+        tid: (o.transaction_type, o.category_id) for tid, o in old.items()
+    }:
+        raise UnpublishedInputsError
     _, new = _outcomes(silver, after, decisions)
     return Impact(
         changes=tuple(
@@ -162,6 +181,22 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
         after=new,
         priorities={i: r.priority for i, r in after.rules.items()},
     )
+
+
+def _published(profile: Profile) -> dict[str, tuple[str, str | None]]:
+    """Return each published transaction's type and category, by ID."""
+    with GoldStore(profile, read_only=True) as store:
+        current = store.current()
+        if current is None:
+            raise NothingPublishedError
+        gold = store.open(current.publication_id)
+        transactions = gold.transactions(start_date=date.min, end_date=date.max)
+        allocations = gold.category_allocations(start_date=date.min, end_date=date.max)
+    categories = {a.transaction_id: a.category_id for a in allocations}
+    return {
+        t.transaction_id: (t.transaction_type, categories.get(t.transaction_id))
+        for t in transactions
+    }
 
 
 def _outcomes(
