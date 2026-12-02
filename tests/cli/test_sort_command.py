@@ -283,6 +283,22 @@ class ProductionTests(unittest.TestCase):
             assert "extra.db" in stderr
             assert _saved(profile_file) == before
 
+    def test_a_store_no_backup_covers_is_refused_before_anything_is_asked(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            stray = load_profile_file(profile_file).stores / "extra.db"
+            stray.write_bytes(b"SQLite format 3\x00")
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+            assert "extra.db" in stderr
+
 
 class QuittingTests(unittest.TestCase):
     def test_input_ending_quits_and_keeps_every_rule_written(self) -> None:
