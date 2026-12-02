@@ -53,7 +53,7 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             say(line)
         say("")
         return
-    if impact is not None and not _confirmed(impact):
+    if impact is not None and not _confirmed(impact, _matched(group)):
         say("Nothing was written.")
         say("")
         return
@@ -73,13 +73,20 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     save(profile, confirmed)
 
 
-def _confirmed(impact: Impact) -> bool:
+def _matched(group: UnknownGroup) -> str:
+    """Say which descriptions the group's rule matches, from the group's own text."""
+    if group.exact:
+        return f'description is exactly "{group.key}"'
+    return f'normalised description is "{group.key}"'
+
+
+def _confirmed(impact: Impact, matched: str) -> bool:
     """Show the impact; ask only when it changes transactions already sorted.
 
     `l` lists every change and asks again; anything but `y` or `l` declines,
     so an answer never re-sorts by default.
     """
-    for line in impact_lines(impact):
+    for line in impact_lines(impact, matched):
         say(line)
     if not impact.of_sorted:
         return True
@@ -186,10 +193,11 @@ def _condition(group: UnknownGroup) -> str:
     """Return the rule's `when` line: the group's normalised text, or its exact one.
 
     An exact group's text holds no letters, so the regex ignoring case cannot
-    widen it.
+    widen it. It is anchored at the very start and end of the text, since `$`
+    would also match before a final newline.
     """
     if group.exact:
-        pattern = f"^{re.escape(group.key)}$"
+        pattern = rf"\A{re.escape(group.key)}\Z"
         return f"when.description_regex = {toml_string(pattern)}"
     return f"when.description_normalised = {toml_string(group.key)}"
 
