@@ -1,0 +1,158 @@
+# Copyright 2026 Therkel
+"""What an answer changes: every transaction's classification before and after.
+
+Both sides come from Gold's own classifier, over Silver as stored and the
+decisions in force: before from the input files as they are, after from the
+same files with the answer's new text. No second rule engine guesses.
+"""
+
+import shutil
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Literal
+
+from budget.decision_log import read_decision_log
+from budget.gold.classification import classify
+from budget.gold.decisions import GoldDecision
+from budget.gold.models import GoldTransaction
+from budget.gold.transactions import gold_transactions
+from budget.inputs import ConfigurationError, ConfigurationSnapshot, load_configuration
+from budget.inputs.rules import Rule
+from budget.profiles import (
+    ACCOUNTS_FILE_NAME,
+    RULES_FILE_NAME,
+    TAXONOMY_FILE_NAME,
+    Profile,
+)
+from budget.silver import SilverStore
+from budget.silver.models import SilverResult
+from budget.sorting.saving import Replacements
+
+# The input files the configuration is loaded from.
+_CONFIGURATION_FILES = (ACCOUNTS_FILE_NAME, TAXONOMY_FILE_NAME, RULES_FILE_NAME)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """How one transaction is classified: its type and its category, if any."""
+
+    transaction_type: str
+    category_id: str | None
+
+
+@dataclass(frozen=True)
+class Change:
+    """One transaction whose classification the answer changes."""
+
+    transaction: GoldTransaction
+    currency: str
+    before: Outcome
+    after: Outcome
+
+
+type Kind = Literal["newly sorted", "sorted differently", "made unknown"]
+
+
+def kind(change: Change) -> Kind | None:
+    """Name what a change does to its transaction; `None` leaves its type unknown."""
+    was = change.before.transaction_type != "unknown"
+    now = change.after.transaction_type != "unknown"
+    if was and now:
+        return "sorted differently"
+    if was:
+        return "made unknown"
+    return "newly sorted" if now else None
+
+
+@dataclass(frozen=True)
+class Impact:
+    """Every change an answer makes, the rules it adds and what it leaves alone."""
+
+    changes: tuple[Change, ...]
+    added: tuple[Rule, ...]
+    # Each category's name by ID, as the answered taxonomy names it.
+    names: Mapping[str, str]
+    # How many transactions there are, changed or not.
+    total: int
+
+    def of(self, wanted: Kind) -> tuple[Change, ...]:
+        """Return the changes of one kind."""
+        return tuple(c for c in self.changes if kind(c) == wanted)
+
+    @property
+    def unchanged(self) -> int:
+        """How many transactions keep their type and category."""
+        return self.total - sum(kind(c) is not None for c in self.changes)
+
+
+def assess(profile: Profile, writes: Replacements) -> Impact | None:
+    """Classify every transaction with and without the answer's files.
+
+    Returns `None` when either side's files do not load: `check` names why
+    when the answer is saved.
+    """
+    with SilverStore(profile, read_only=True) as store:
+        silver = store.read()
+    try:
+        decisions = read_decision_log(profile).gold
+        before = load_configuration(profile)
+        with _answered(profile, writes) as answered:
+            after = load_configuration(answered)
+    except ConfigurationError:
+        return None
+    transactions, old = _outcomes(silver, before, decisions)
+    _, new = _outcomes(silver, after, decisions)
+    return Impact(
+        changes=tuple(
+            Change(
+                t,
+                after.accounts[t.account_id].currency,
+                old[t.transaction_id],
+                new[t.transaction_id],
+            )
+            for t in transactions
+            if old[t.transaction_id] != new[t.transaction_id]
+        ),
+        added=tuple(r for i, r in after.rules.items() if i not in before.rules),
+        names={i: c.name for i, c in after.taxonomy.categories.items()},
+        total=len(transactions),
+    )
+
+
+def _outcomes(
+    silver: SilverResult,
+    configuration: ConfigurationSnapshot,
+    decisions: Sequence[GoldDecision],
+) -> tuple[tuple[GoldTransaction, ...], dict[str, Outcome]]:
+    """Classify every booked transaction; return them and each one's outcome."""
+    classified = classify(
+        gold_transactions(silver.transactions),
+        silver.transactions,
+        configuration,
+        decisions,
+    )
+    categories = {a.transaction_id: a.category_id for a in classified.allocations}
+    return classified.transactions, {
+        t.transaction_id: Outcome(t.transaction_type, categories.get(t.transaction_id))
+        for t in classified.transactions
+    }
+
+
+@contextmanager
+def _answered(profile: Profile, writes: Replacements) -> Iterator[Profile]:
+    """Yield the profile reading its configuration from a copy holding `writes`.
+
+    The copy sits in the test root for a test profile, else in the system's
+    temporary folder, and is removed afterwards.
+    """
+    with tempfile.TemporaryDirectory(dir=profile.root) as folder:
+        for name in _CONFIGURATION_FILES:
+            source = profile.input_file(name)
+            if source.exists():
+                shutil.copyfile(source, Path(folder) / name)
+        for path, text in writes.items():
+            (Path(folder) / path.name).write_text(text, encoding="utf-8", newline="\n")
+        yield replace(profile, inputs=Path(folder))
