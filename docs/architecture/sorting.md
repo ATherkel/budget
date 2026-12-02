@@ -44,11 +44,12 @@ type: architecture
 ## Groups and Rule Scope
 
 A group is the unknowns that share a normalised description, and its rule
-tests `description_normalised`. A description that normalises to nothing,
-such as a bare reference number or date, is grouped by its exact text
-instead, and its rule is `description_regex` anchored as `^…$`. Such a text
-holds no letters, so ignoring case cannot widen the match. The group and the
-impact say which of the two the rule matches.
+tests `description_normalised`. A description whose normalised text holds
+no letters, such as a reference number, a date or an amount like "250,00", is
+grouped by its exact text instead. Its rule is `description_regex` with that
+text escaped and anchored at both ends (`\A…\Z`), so ignoring case cannot
+widen the match. The group and the impact say which of the two the rule
+matches.
 
 ## Impact and Confirmation
 
