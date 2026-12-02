@@ -47,9 +47,12 @@ def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
     """
     outcome = impact.after[transaction_id]
     if outcome.review_kind == "rule-conflict":
-        priority = max(rule.priority for rule in impact.added)
+        # Rules in a conflict tie, so they share one priority.
+        priority = impact.priorities[outcome.rule_ids[0]]
+        joins = any(rule.rule_id in outcome.rule_ids for rule in impact.added)
+        match = "would match" if joins else "match"
         why = (
-            f"rules {listed(outcome.rule_ids)} would match them at priority "
+            f"rules {listed(outcome.rule_ids)} {match} them at priority "
             f"{priority} and disagree"
         )
     else:

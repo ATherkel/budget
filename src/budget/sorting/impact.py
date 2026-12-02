@@ -93,6 +93,8 @@ class Impact:
     names: Mapping[str, str]
     # Every transaction's outcome with the answer, by ID.
     after: Mapping[str, Outcome]
+    # Each rule's priority by ID, as the answered rules give it.
+    priorities: Mapping[str, int]
 
     def answers(self, transaction_ids: Collection[str]) -> bool:
         """Say whether it classifies any of them otherwise, not only by more rules.
@@ -158,6 +160,7 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
         added=tuple(r for i, r in after.rules.items() if i not in before.rules),
         names={i: c.name for i, c in after.taxonomy.categories.items()},
         after=new,
+        priorities={i: r.priority for i, r in after.rules.items()},
     )
 
 
