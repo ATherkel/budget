@@ -26,6 +26,15 @@ class SortedWithoutBackupError(Exception):
         )
 
 
+class InputNotWrittenError(Exception):
+    """An input file could not be written; the files written before it are put back."""
+
+    def __init__(self, path: Path, error: OSError) -> None:
+        """Name the file and the operating system's reason."""
+        reason = error.strerror or type(error).__name__
+        super().__init__(f"{path} could not be written: {reason}; nothing was written")
+
+
 def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     """Write the files `replacements` returns, then publish them, all under the lock.
 
@@ -41,9 +50,10 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         if production:
             require_backup_allowed(profile)
         writes = replacements()
-        before = {path: path.read_bytes() if path.exists() else None for path in writes}
+        # Each file about to be written, with what it held.
+        before: dict[Path, bytes | None] = {}
         try:
-            rebuilt = _publish_checked(lock, writes)
+            rebuilt = _publish_checked(lock, writes, before)
         except BaseException:
             _put_back(before)
             say("Nothing was written.")
@@ -65,13 +75,20 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     say("")
 
 
-def _publish_checked(lock: WriterLock, writes: Replacements) -> GoldRebuild | None:
+def _publish_checked(
+    lock: WriterLock, writes: Replacements, before: dict[Path, bytes | None]
+) -> GoldRebuild | None:
     """Write the files and publish Gold from them, or name what `check` refuses.
 
-    Returns `None` after a refusal, which leaves the files written.
+    Each file is added to `before`, with what it held, as it is about to be
+    written. Returns `None` after a refusal, which leaves the files written.
     """
     for path, text in writes.items():
-        path.write_text(text, encoding="utf-8", newline="\n")
+        before[path] = path.read_bytes() if path.exists() else None
+        try:
+            path.write_text(text, encoding="utf-8", newline="\n")
+        except OSError as error:
+            raise InputNotWrittenError(path, error) from None
     found = checking.check(lock.profile)
     problems = (*found.problems, *found.mismatches)
     for problem in problems:
@@ -82,8 +99,13 @@ def _publish_checked(lock: WriterLock, writes: Replacements) -> GoldRebuild | No
 
 
 def _put_back(before: Mapping[Path, bytes | None]) -> None:
-    """Return each file to what it held, removing one that did not exist."""
+    """Return each file to what it held, removing one that did not exist.
+
+    A file that still holds it, as one whose write was refused does, is left.
+    """
     for path, content in before.items():
+        if (path.read_bytes() if path.exists() else None) == content:
+            continue
         if content is None:
             path.unlink()
         else:

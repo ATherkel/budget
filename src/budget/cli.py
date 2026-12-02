@@ -145,7 +145,7 @@ from budget.reviewing import (
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sorting import sort_unknowns
-from budget.sorting.saving import SortedWithoutBackupError
+from budget.sorting.saving import InputNotWrittenError, SortedWithoutBackupError
 from budget.suggesting import (
     RULES_DRAFT_NAME,
     TAXONOMY_DRAFT_NAME,
@@ -1209,6 +1209,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         RebuiltWithoutBackupError,
         UndoneWithoutBackupError,
         SortedWithoutBackupError,
+        InputNotWrittenError,
         UndoUnavailableError,
         BackupWriteError,
         UnsupportedStoresError,
