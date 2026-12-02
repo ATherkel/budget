@@ -235,6 +235,34 @@ class ProductionTests(unittest.TestCase):
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "uncommitted" in stderr
 
+    def test_code_changed_while_an_answer_is_typed_is_refused_before_saving(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            with mock.patch("subprocess.run", side_effect=clean_checkout):
+                profile_file = _sortable(Path(directory), name="production")
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+            edited: list[bool] = []
+
+            def git(arguments: list[str], **options: object) -> mock.Mock:
+                # Clean when sort starts; edited once the answer is typed.
+                completed = clean_checkout(arguments, **options)
+                if edited:
+                    completed.stdout = " M src/budget/sorting/writing.py\n"
+                return completed
+
+            with mock.patch("subprocess.run", side_effect=git):
+                status, _, stderr = sort(
+                    profile_file,
+                    "groceries\nq\n",
+                    each_line=lambda: edited.append(True),
+                )
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "uncommitted" in stderr
+            assert _saved(profile_file) == before
+
     def test_a_backup_that_fails_after_publishing_says_the_answer_was_published(
         self,
     ) -> None:
