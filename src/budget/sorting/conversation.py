@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -12,7 +13,13 @@ from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
-from budget.sorting.grouping import UnknownGroup, unknown_groups, unpaired_claims
+from budget.sorting.disclosure import listed
+from budget.sorting.grouping import (
+    UnknownGroup,
+    conflicts,
+    unknown_groups,
+    unpaired_claims,
+)
 from budget.sorting.reports import INDENT, month_table, say
 from budget.sorting.suggestion import (
     Listed,
@@ -93,7 +100,7 @@ def _converse(profile: Profile) -> None:
             say("No group is left to sort.")
             return
         listed = categories(taxonomy(profile))
-        _show(group)
+        _show(group, conflicts(profile))
         answer = _ask(suggest(group, labels, listed), listed, picks)
         if answer is None:
             say("")
@@ -106,11 +113,12 @@ def _converse(profile: Profile) -> None:
             _answer(profile, group, answer, listed)
 
 
-def _show(group: UnknownGroup) -> None:
+def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None:
     """Show a group: its text, size and sum, what an answer covers, and examples.
 
     The answer becomes a rule, so it also covers later transactions that
-    normalise to the same text.
+    normalise to the same text. A group that rules disagree about says so,
+    since it is unknown for another reason than having no rule.
     """
     count = len(group.transactions)
     noun = "transaction" if count == 1 else "transactions"
@@ -119,6 +127,12 @@ def _show(group: UnknownGroup) -> None:
     )
     covers = "this one" if count == 1 else f"all {count}"
     say(f'"{group.key}": {count} {noun}, {sums} in total')
+    held = conflicts.get(group.transactions[0].transaction_id)
+    if held:
+        say(
+            f"Unknown because rules {listed(held)} match them at the same "
+            "priority and disagree."
+        )
     say(f"Your answer applies to {covers}, and to future ones with this text.")
     say("For example:")
     for example in group.transactions[:_EXAMPLES]:
