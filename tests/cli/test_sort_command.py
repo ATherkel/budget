@@ -1115,3 +1115,35 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 ),
                 _CONFIRM + "Nothing was written.",
             ]
+
+
+# Two references that hold only numbers: each normalises to nothing.
+_REFERENCES: tuple[Row, ...] = (
+    ("02.03.2026", "123456", "-10,00"),
+    ("03.03.2026", "789012", "-20,00"),
+)
+
+
+class NumbersOnlyDescriptionTests(unittest.TestCase):
+    def test_each_numbers_only_description_is_its_own_group_by_its_exact_text(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_REFERENCES)
+
+            status, stdout, stderr = sort(profile_file, "s\ns\ns\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            blocks = [block.splitlines() for block in stdout.split("\n\n")]
+            assert [block[:2] for block in blocks[:2]] == [
+                [
+                    '"123456": 1 transaction, -10.00 DKK in total',
+                    "Your answer applies to this one, and to future ones with "
+                    "exactly this text.",
+                ],
+                [
+                    _ASKED + '"789012": 1 transaction, -20.00 DKK in total',
+                    "Your answer applies to this one, and to future ones with "
+                    "exactly this text.",
+                ],
+            ]
