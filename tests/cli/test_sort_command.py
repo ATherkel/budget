@@ -932,6 +932,25 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert blocks[3] == [_ASKED + explained[0], explained[1]]
             assert _saved(profile_file) == before
 
+    def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[:2] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                (
+                    "Unknown because rules r-hand-a and r-hand-b match them at the "
+                    "same priority and disagree."
+                ),
+            ]
+
 
 class ChangingSortedTransactionsTests(unittest.TestCase):
     def test_a_change_to_a_sorted_transaction_is_shown_and_declining_writes_nothing(
