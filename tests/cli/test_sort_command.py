@@ -916,3 +916,15 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             ]
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
+
+    def test_confirming_the_change_publishes_it(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            status, _, stderr = sort(profile_file, "groceries\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
