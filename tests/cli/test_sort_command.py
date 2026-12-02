@@ -875,6 +875,21 @@ class ImpactTests(unittest.TestCase):
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
             ]
 
+    def test_a_claim_left_waiting_for_its_other_leg_is_counted_as_waiting(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # No other account holds a leg the groceries could pair with.
+            _, stdout, _ = sort(profile_file, "t\nq\n")
+
+            impact = stdout.split("\n\n")[1].splitlines()[1:3]
+            assert impact == [
+                "Newly sorted 0, sorted differently 0, made unknown 0, unchanged 3",
+                "Marked as transfer, waiting for the other leg: 4",
+            ]
+
 
 # A hand-written rule that already sorts one grocery as an adjustment, below
 # the priority a sorted answer's rule takes.
