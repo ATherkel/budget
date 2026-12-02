@@ -45,7 +45,7 @@ def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
     if outcome.review_kind == "rule-conflict":
         priority = max(rule.priority for rule in impact.added)
         why = (
-            f"rules {_listed(outcome.rule_ids)} would match them at priority "
+            f"rules {listed(outcome.rule_ids)} would match them at priority "
             f"{priority} and disagree"
         )
     else:
@@ -59,7 +59,7 @@ def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
     )
 
 
-def _listed(names: tuple[str, ...]) -> str:
+def listed(names: tuple[str, ...]) -> str:
     """Join names as a sentence does: `a, b and c`."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 

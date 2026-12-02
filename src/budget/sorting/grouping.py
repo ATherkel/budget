@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Final
 
 from budget.analytics import NothingPublishedError
-from budget.gold.models import GoldTransaction
+from budget.gold.models import ClassificationReviewItem, GoldTransaction
 from budget.gold.store import GoldStore
 from budget.inputs.rules import normalise
 from budget.profiles import Profile
@@ -49,16 +49,31 @@ def unpaired_claims(profile: Profile) -> frozenset[str]:
 
     Answering them again changes nothing: only the other leg can pair them.
     """
+    return frozenset(
+        transaction_id
+        for item in _review_items(profile)
+        if item.kind in _UNPAIRED
+        for transaction_id in item.transaction_ids
+    )
+
+
+def conflicts(profile: Profile) -> Mapping[str, tuple[str, ...]]:
+    """Return the rules that disagree about each transaction a conflict holds."""
+    return {
+        transaction_id: item.rule_ids
+        for item in _review_items(profile)
+        if item.kind == "rule-conflict"
+        for transaction_id in item.transaction_ids
+    }
+
+
+def _review_items(profile: Profile) -> tuple[ClassificationReviewItem, ...]:
+    """Return the current publication's classification review items."""
     with GoldStore(profile, read_only=True) as store:
         reviews = store.classification_reviews()
     if reviews is None:
         raise NothingPublishedError
-    return frozenset(
-        transaction_id
-        for item in reviews.items
-        if item.kind in _UNPAIRED
-        for transaction_id in item.transaction_ids
-    )
+    return tuple(reviews.items)
 
 
 def published(
