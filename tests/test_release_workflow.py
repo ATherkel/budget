@@ -19,7 +19,37 @@ WORKFLOW = (
 )
 REPORT_STEP = "Report what a release would create"
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+
+def _runs(bash: Path) -> bool:
+    """Whether `bash -c true` succeeds with this executable."""
+    try:
+        done = subprocess.run(
+            [str(bash), "-c", "true"], capture_output=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def _working_bash() -> str | None:
+    """The first bash that runs: Git Bash on Windows, then the one on PATH.
+
+    On Windows the first bash on PATH is often the WSL launcher in System32,
+    which fails when no Linux distribution is installed.
+    """
+    candidates: list[Path] = []
+    git = shutil.which("git")
+    if os.name == "nt" and git:
+        candidates.append(Path(git).resolve().parent.parent / "bin" / "bash.exe")
+    on_path = shutil.which("bash")
+    if on_path:
+        candidates.append(Path(on_path))
+    return next((str(c) for c in candidates if c.is_file() and _runs(c)), None)
+
+
+BASH = _working_bash()
+
+pytestmark = pytest.mark.skipif(BASH is None, reason="needs a bash that runs")
 
 
 def _step_script(step_name: str) -> str:
@@ -55,8 +85,8 @@ def _dry_run_summary(tmp_path: Path, **outcomes: str) -> str:
         **outcomes,
     }
     script = _step_script(REPORT_STEP)
-    bash = shutil.which("bash") or "bash"
-    subprocess.run([bash, "-e", "-c", script], env=env, check=True)
+    assert BASH is not None
+    subprocess.run([BASH, "-e", "-c", script], env=env, check=True)
     return summary.read_text(encoding="utf-8")
 
 
