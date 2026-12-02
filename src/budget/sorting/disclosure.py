@@ -36,6 +36,34 @@ def impact_lines(impact: Impact) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
+    """Say why an answer sorts none of a group, from one member's outcome.
+
+    The group shares its text, so the rules that hold one hold them all.
+    """
+    outcome = impact.after[transaction_id]
+    if outcome.review_kind == "rule-conflict":
+        priority = max(rule.priority for rule in impact.added)
+        why = (
+            f"rules {_listed(outcome.rule_ids)} would match them at priority "
+            f"{priority} and disagree"
+        )
+    else:
+        why = f"they would stay unknown ({outcome.review_kind})"
+    return (
+        f"This answer sorts none of them: {why}.",
+        (
+            "Nothing was written. Change or remove one of those rules in "
+            "rules.toml, or type s to skip."
+        ),
+    )
+
+
+def _listed(names: tuple[str, ...]) -> str:
+    """Join names as a sentence does: `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def sorted_lines(impact: Impact) -> tuple[str, ...]:
     """List the changes to transactions already sorted, apart from the rest."""
     changed = impact.of_sorted
