@@ -5,7 +5,8 @@ from collections import defaultdict
 from decimal import Decimal
 
 from budget.inputs.rules import AssignCategory, Rule
-from budget.sorting.impact import Impact, kind
+from budget.sorting.impact import Change, Impact, Outcome, kind
+from budget.sorting.reports import INDENT
 
 
 def impact_lines(impact: Impact) -> tuple[str, ...]:
@@ -33,6 +34,36 @@ def impact_lines(impact: Impact) -> tuple[str, ...]:
     if sides:
         lines.append(f"Money affected: {sides}")
     return tuple(lines)
+
+
+def sorted_lines(impact: Impact) -> tuple[str, ...]:
+    """List the changes to transactions already sorted, apart from the rest."""
+    changed = impact.of_sorted
+    noun = "transaction" if len(changed) == 1 else "transactions"
+    return (
+        f"It also changes {len(changed)} {noun} already sorted:",
+        *(change_line(change, impact) for change in changed),
+    )
+
+
+def change_line(change: Change, impact: Impact) -> str:
+    """Show one changed transaction: what it was and becomes, and by which rules."""
+    t = change.transaction
+    return (
+        f"{INDENT}{t.transaction_date}  {t.account_id}  {t.amount}  "
+        f"{t.description}: was {_outcome(change.before, impact)}, "
+        f"now {_outcome(change.after, impact)}"
+    )
+
+
+def _outcome(outcome: Outcome, impact: Impact) -> str:
+    """Name a classification: its type, its category and the rules behind it."""
+    words = [outcome.transaction_type]
+    if outcome.category_id is not None:
+        words.append(impact.names.get(outcome.category_id, outcome.category_id))
+    if outcome.rule_ids:
+        words.append("by " + ", ".join(outcome.rule_ids))
+    return " ".join(words)
 
 
 def _future(rule: Rule, impact: Impact) -> str:
