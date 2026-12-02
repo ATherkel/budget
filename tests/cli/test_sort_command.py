@@ -890,6 +890,19 @@ class ImpactTests(unittest.TestCase):
                 "Marked as transfer, waiting for the other leg: 4",
             ]
 
+    def test_claiming_the_second_leg_newly_sorts_both_without_asking(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # Claim "fra lønkonto", then "til opsparing", its other leg.
+            _, stdout, _ = sort(profile_file, "s\nt\ns\nt\nq\n")
+
+            counts = [line for line in stdout.splitlines() if "Newly sorted" in line]
+            assert counts[-1].endswith(
+                "Newly sorted 2, sorted differently 0, made unknown 0, unchanged 5"
+            )
+            assert _CONFIRM not in stdout
+
 
 # A hand-written rule that already sorts one grocery as an adjustment, below
 # the priority a sorted answer's rule takes.
