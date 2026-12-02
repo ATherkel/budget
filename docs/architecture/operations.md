@@ -52,7 +52,8 @@ Rules for every store:
   previous publication current.
 - **One writing command at a time.** A writing command holds `budget.lock` in
   the stores folder for its whole run, its backup set included. A second one
-  exits 4 at once with "another command is running". `status`, `review`,
+  exits 4 at once with "another command is running". `sort` waits on a
+  person between answers, so it holds the lock for each answer only. `status`, `review`,
   `check`, `serve` and `suggest-rules` only read and take no lock.
 
 ### Publishing a Gold build
@@ -377,7 +378,9 @@ then.adjustment = "Bank's interest correction"
 ```
 
 `when` keys: `account`, `description_contains`, `description_starts_with`,
-`description_regex` (all case-insensitive; a list means any of them),
+`description_regex`, `description_normalised` (the text without numbers and
+dates, as [classification](classification.md#what-a-rule-may-test) defines it)
+(all case-insensitive; a list means any of them),
 `amount_sign` (`"negative"` or `"positive"`), `amount_min`, `amount_max`,
 `date_from`, `date_to` (inclusive), `bank_category`, `bank_subcategory`.
 `priority` defaults to 0. How rules apply is in
@@ -510,6 +513,7 @@ application layer; the dashboard has no route to it.
 | `rebuild [--from bronze\|silver\|gold]` | Rebuilds from a stage; `gold` by default. Never creates an import run or log entry. | Stages from `--from` on | Yes, if the recipe changed |
 | `review [--kind <kind>] [--account <id>]` | Lists open review items, Silver's and Gold's, then quarantined import runs no item shows. | Nothing | No |
 | `suggest-rules [--out <folder>]` | Lists Silver's bank category pairs with count, sum and any rule covering it. `--out` also writes `taxonomy-draft.toml` and `rules-draft.toml` to edit and copy into `inputs`. | The two drafts, none when Silver has no pair | No |
+| `sort` | Asks about the current publication's unknowns one `description_normalised` group at a time, biggest first, offering the category the group's commonest bank label names; the prompt lists the other keys. Each answer appends one rule that `check` must accept, then publishes under the writer lock for that answer only. | `rules.toml`, `taxonomy.toml` for `n`, Gold | After each answer |
 | `decide <kind> <targets…> [options] --reason <text>` | Proposes a manual decision to the boundary, then rebuilds from the stage it affects. | The decision log, then stores | Yes |
 | `status` | Shows [completeness](#completeness-outputs). | Nothing | No |
 | `find <text> [--month YYYY-MM] [--account <id>]` | Searches the current publication's transactions, ignoring case, printing each one's handle and category or `category unclassified`. Refused whole when a match is absent from current Silver, as after an `undo`; `rebuild` fixes that. | Nothing | No |
