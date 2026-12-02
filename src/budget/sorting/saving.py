@@ -1,0 +1,56 @@
+# Copyright 2026 Therkel
+"""Save an answer's input files under the writer lock, checked, then publish them."""
+
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+
+from budget import checking
+from budget.backups import back_up
+from budget.locking import writer_lock
+from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
+from budget.rebuilding import rebuild_from_gold
+from budget.sorting.reports import progress, say
+
+type Replacements = Mapping[Path, str]
+
+
+def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
+    """Write the files `replacements` returns, then publish them, all under the lock.
+
+    `replacements` is called once the lock is held, so it reads the inputs
+    no other command can change before they are replaced. A refusal from
+    `check` is shown with every problem it names, and the files are put back,
+    so the same group is asked again.
+    """
+    with writer_lock(profile) as lock:
+        writes = replacements()
+        before = {path: path.read_bytes() if path.exists() else None for path in writes}
+        for path, text in writes.items():
+            path.write_text(text, encoding="utf-8", newline="\n")
+        found = checking.check(profile)
+        problems = (*found.problems, *found.mismatches)
+        if problems:
+            _put_back(before)
+            for problem in problems:
+                say(problem)
+            say("Nothing was written.")
+            say("")
+            return
+        rebuilt = rebuild_from_gold(lock, now=datetime.now(UTC))
+        # Every production write is followed by a set covering it, as for
+        # `budget rebuild`.
+        if profile.name == PRODUCTION_PROFILE_NAME and rebuilt.published:
+            written = back_up(lock, now=datetime.now(UTC))
+            say(f"Backup   backup set {written.name} written")
+    say(progress(profile))
+    say("")
+
+
+def _put_back(before: Mapping[Path, bytes | None]) -> None:
+    """Return each file to what it held, removing one that did not exist."""
+    for path, content in before.items():
+        if content is None:
+            path.unlink()
+        else:
+            path.write_bytes(content)
