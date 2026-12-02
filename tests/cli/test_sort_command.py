@@ -7,6 +7,7 @@ account, text and amount is invented.
 """
 
 import errno
+import sqlite3
 import stat
 import tempfile
 import tomllib
@@ -118,6 +119,23 @@ def _types(profile_file: Path) -> dict[str, str]:
 def _write_input(profile_file: Path, name: str, text: str) -> None:
     """Replace one of the household's input files."""
     load_profile_file(profile_file).input_file(name).write_text(text, encoding="utf-8")
+
+
+def _refuse_deleting_gold_results(profile_file: Path) -> None:
+    """Make Gold's store refuse every delete of a stored result's transactions.
+
+    A publish commits before it deletes the results no longer retained, so
+    the next publish fails only after its publication is current.
+    """
+    gold = sqlite3.connect(load_profile_file(profile_file).gold_store)
+    try:
+        with gold:
+            gold.execute(
+                "CREATE TRIGGER refuse_deletes BEFORE DELETE ON transactions "
+                "BEGIN SELECT RAISE(ABORT, 'deleting is refused'); END"
+            )
+    finally:
+        gold.close()
 
 
 def _saved(profile_file: Path) -> tuple[bytes | None, bytes | None, int]:
@@ -684,6 +702,33 @@ class SafeSavingTests(unittest.TestCase):
             assert "budget rebuild --from silver" in stderr
             assert stdout.endswith("Nothing was written.\n")
             assert _saved(profile_file) == before
+
+    def test_a_failure_after_gold_published_keeps_the_answer_and_says_so(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            rules_before, _, publication = _saved(profile_file)
+
+            # The next group is the savings leg; Gold commits it, then fails
+            # deleting the results it no longer retains.
+            status, stdout, stderr = sort(profile_file, "t\nq\n")
+
+            rules_after, _, current = _saved(profile_file)
+            assert current == publication + 1
+            assert rules_before is not None
+            assert rules_after is not None
+            assert rules_after.startswith(rules_before)
+            assert b"then.transfer_claim = true" in rules_after[len(rules_before) :]
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "Nothing was written." not in stdout
+            assert stderr.startswith(
+                f"budget: the answer was published as publication {current}, "
+                "and its rule is kept, but then: "
+            ), stderr
 
     def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
         self,
