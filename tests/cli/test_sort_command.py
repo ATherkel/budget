@@ -239,6 +239,28 @@ class ProductionTests(unittest.TestCase):
             assert totals[0].startswith(_ASKED + "Backup   backup set ")
             assert totals[0].endswith(" written")
 
+    def test_a_failure_after_gold_published_is_still_followed_by_a_backup_set(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            sets = set(load_profile_file(profile_file).backup_path(".").iterdir())
+
+            status, stdout, stderr = sort(profile_file, "t\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "the answer was published as publication" in stderr
+            written = set(load_profile_file(profile_file).backup_path(".").iterdir())
+            assert len(written - sets) == 1, "no backup set followed the publication"
+            new = (written - sets).pop()
+            assert f"Backup   backup set {new.name} written" in stdout
+
     def test_uncommitted_code_is_refused_before_anything_is_asked(self) -> None:
         with TemporaryDirectory() as directory:
             with mock.patch("subprocess.run", side_effect=clean_checkout):
