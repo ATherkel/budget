@@ -1009,6 +1009,26 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
 
+    def test_a_sorted_row_that_only_gains_an_agreeing_rule_is_not_asked_about(
+        self,
+    ) -> None:
+        # A hand-written rule already sorts one grocery as the answer will.
+        agreeing = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-netto-2"\n'
+            'when.description_contains = "netto 2 kbh"\nthen.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", agreeing)
+            _republish(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _CONFIRM not in stdout
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
     def test_confirming_the_change_publishes_it(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
