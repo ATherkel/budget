@@ -217,9 +217,10 @@ class ProductionTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "groceries\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            totals = stdout.split("\n\n")[1].splitlines()
-            assert totals[0].startswith(_ASKED + "Backup   backup set ")
-            assert totals[0].endswith(" written")
+            # The answer's impact, the backup line, then the progress line.
+            backup = stdout.split("\n\n")[1].splitlines()[-2]
+            assert backup.startswith("Backup   backup set ")
+            assert backup.endswith(" written")
 
     def test_uncommitted_code_is_refused_before_anything_is_asked(self) -> None:
         with TemporaryDirectory() as directory:
@@ -848,8 +849,28 @@ class AnsweringACategoryTests(unittest.TestCase):
 
             # 4 of the 7 are groceries; the salary and both transfer legs are
             # left, 20000.00 + 500.00 in and 500.00 out, never netted.
-            progress = stdout.split("\n\n")[1].splitlines()
-            assert progress == [
-                _ASKED + "Sorted 4 of 7 (57%), 3 unknown left: "
-                "in 20500.00 DKK, out -500.00 DKK",
+            # The answer's impact comes first, then the one progress line.
+            progress = stdout.split("\n\n")[1].splitlines()[-1]
+            assert progress == (
+                "Sorted 4 of 7 (57%), 3 unknown left: in 20500.00 DKK, out -500.00 DKK"
+            )
+
+
+class ImpactTests(unittest.TestCase):
+    def test_an_answer_shows_what_it_sorts_now_and_in_future_before_saving(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            # The 4 groceries were unknown; the other 3 stay as they were.
+            impact = stdout.split("\n\n")[1].splitlines()[:3]
+            assert impact == [
+                _ASKED + "Future transactions whose normalised description is "
+                '"netto kbh" are sorted as Groceries too.',
+                "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
+                "Money affected: in 0.00 DKK, out -200.00 DKK",
             ]
