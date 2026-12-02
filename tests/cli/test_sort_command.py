@@ -232,6 +232,33 @@ class ProductionTests(unittest.TestCase):
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "uncommitted" in stderr
 
+    def test_a_backup_that_fails_after_publishing_says_the_answer_was_published(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # The clock names the set after a folder that already exists, and
+            # a set never replaces another, so it cannot be written.
+            profile = load_profile_file(profile_file)
+            profile.backup_path(_NOW.strftime("%Y-%m-%dT%H-%M-%S.%fZ")).mkdir()
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = _NOW
+
+            with mock.patch("budget.sorting.saving.datetime", clock):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(
+                "budget: the answer was published, but no backup set could be "
+                "written after it: "
+            )
+            assert stderr.rstrip().endswith("Put that right, then run `budget backup`")
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
 
 class QuittingTests(unittest.TestCase):
     def test_input_ending_quits_and_keeps_every_rule_written(self) -> None:
