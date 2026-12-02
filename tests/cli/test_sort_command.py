@@ -6,6 +6,7 @@ Silver and published to Gold, with an empty taxonomy and no rules. Every
 account, text and amount is invented.
 """
 
+import errno
 import stat
 import tempfile
 import tomllib
@@ -701,6 +702,33 @@ class SafeSavingTests(unittest.TestCase):
             assert stderr.startswith(f"budget: {rules} could not be written: "), stderr
             assert stderr.rstrip().endswith("nothing was written")
             assert _saved(profile_file) == before
+
+    def test_a_file_that_cannot_be_put_back_is_named_with_how_to_recover(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            profile = load_profile_file(profile_file)
+            rules = profile.input_file("rules.toml")
+            rules.write_text("format = 1\n", encoding="utf-8")
+            publication = _saved(profile_file)[2]
+            rules.chmod(stat.S_IREAD)
+            # The disk refuses the taxonomy's old bytes too.
+            refused = OSError(errno.EIO, "Input/output error")
+            try:
+                with mock.patch.object(Path, "write_bytes", side_effect=refused):
+                    status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+            finally:
+                rules.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr == (
+                f"budget: {rules} could not be written: Permission denied; "
+                f"{profile.input_file('taxonomy.toml')} could not be put back, so "
+                "it may hold part of the answer, though nothing was published: "
+                "undo that part by hand, then run `budget check`\n"
+            )
+            assert _saved(profile_file)[2] == publication
 
 
 class AnsweringANewCategoryTests(unittest.TestCase):
