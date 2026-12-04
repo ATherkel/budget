@@ -1,0 +1,69 @@
+# Copyright 2026 Therkel
+"""The draft's menus: a numbered list ending in Back, or a long list by pages."""
+
+from collections.abc import Callable, Sequence
+from typing import Final
+
+from budget.sorting.reports import say
+
+# How many choices one page of a long list offers.
+PAGE: Final = 6
+
+
+def choose(
+    labels: Sequence[str],
+    prompt: str,
+    *,
+    back: str = "Back",
+    refused: Callable[[int], str | None] = lambda _: None,
+) -> int | None:
+    """Offer numbered labels and Back after them; return the index chosen.
+
+    `None` is Back. `refused` says why a choice cannot be taken, if it cannot;
+    it is asked again.
+    """
+    for number, label in enumerate(labels, start=1):
+        say(f"[{number}] {label}")
+    last = len(labels) + 1
+    say(f"[{last}] {back}")
+    while True:
+        typed = input(prompt).strip()
+        if not _numbered(typed, last):
+            say(f"Enter 1-{last}.")
+        elif int(typed) == last:
+            return None
+        elif (why := refused(int(typed) - 1)) is not None:
+            say(why)
+        else:
+            return int(typed) - 1
+
+
+def paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
+    """Offer labels a page at a time; return the index chosen, or `None` for back.
+
+    Next on the last page and previous on the first stay where they are.
+    """
+    pages = max(1, -(-len(labels) // PAGE))
+    page = 0
+    while True:
+        shown = labels[page * PAGE : (page + 1) * PAGE]
+        say("")
+        say(f"{heading} · page {page + 1}/{pages}")
+        for number, label in enumerate(shown, start=1):
+            say(f"[{number}] {label}")
+        say("Navigation: a number; n next; p previous; b back")
+        while (typed := input(prompt).strip().lower()) not in {"n", "p", "b"} and not (
+            _numbered(typed, len(shown))
+        ):
+            say(f"Enter 1-{len(shown)}, n, p or b.")
+        if typed == "b":
+            return None
+        if typed in {"n", "p"}:
+            page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
+            continue
+        return page * PAGE + int(typed) - 1
+
+
+def _numbered(typed: str, count: int) -> bool:
+    """Say whether the typed text is one of the numbers 1 to `count`."""
+    return typed.isdecimal() and 1 <= int(typed) <= count

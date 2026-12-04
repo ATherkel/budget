@@ -5,10 +5,11 @@ Nothing is written until Save is chosen; `writing` makes the files' new text
 and `saving` writes it under the lock.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import Any, Final, Literal
+from enum import StrEnum
+from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
@@ -19,6 +20,7 @@ from budget.sorting.disclosure import (
 )
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
+from budget.sorting.menus import choose, paged
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import categories, taxonomy
@@ -60,8 +62,6 @@ _DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
     ("negative", "outgoing", "Outgoing only"),
     ("positive", "incoming", "Incoming only"),
 )
-# How many choices one page of a long list offers.
-_PAGE: Final = 6
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
@@ -72,6 +72,15 @@ _STRATEGIES: Final = (
     (Strategy.REGEX, "Regular expression"),
     (Strategy.NORMALISED, "Normalised description"),
 )
+
+
+class _Field(StrEnum):
+    """A draft field the criteria mark as chosen once it is set explicitly."""
+
+    TEXT = "text"
+    ACCOUNT = "account"
+    SIGN = "sign"
+    OUTCOME = "outcome"
 
 
 @dataclass(frozen=True)
@@ -86,7 +95,11 @@ class _Draft:
     account: str | None = None
     # The one amount sign it matches, or `None` for both.
     sign: Sign | None = None
-    chosen: frozenset[str] = frozenset()
+    chosen: frozenset[_Field] = frozenset()
+
+    def marked(self, field: _Field) -> "_Draft":
+        """Return the draft with the field marked chosen."""
+        return replace(self, chosen=self.chosen | {field})
 
     @property
     def outcome(self) -> tuple[str, NewCategory | None]:
@@ -117,18 +130,13 @@ def classify(
     saved rule just sorted.
     """
     new = ask_new_category(profile, group) if answer == "n" else None
-    # The outcome was chosen with the answer; the rest are the group's defaults.
-    baseline = _Draft(group_text(group), answer, new, chosen=frozenset({"outcome"}))
-    if remainder:
-        baseline = replace(
-            baseline, account=_shared_account(group), sign=_shared_sign(group)
-        )
+    baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
-    edits: Mapping[str, Callable[[UnknownGroup, _Draft, _Draft], _Draft]] = {
-        _TEXT: _change_text,
-        _ACCOUNT: _change_account,
+    edits: Mapping[str, Callable[[_Draft], _Draft]] = {
+        _TEXT: lambda draft: _change_text(group, draft, baseline),
+        _ACCOUNT: lambda draft: _change_account(group, draft),
         _DIRECTION: _change_direction,
-        _OUTCOME: lambda _, draft, __: _change_outcome(profile, draft, new),
+        _OUTCOME: lambda draft: _change_outcome(profile, draft, new),
     }
 
     def writes() -> Replacements:
@@ -143,7 +151,7 @@ def classify(
         applicable = _shown(impact, group, draft)
         action = _action(applicable=applicable)
         if action in edits:
-            draft = edits[action](group, draft, baseline)
+            draft = edits[action](draft)
             continue
         if action == _CANCEL or not _reclassifying_confirmed(impact):
             say("Nothing was written.")
@@ -151,6 +159,21 @@ def classify(
             return
         if _saved_as_shown(profile, impact, writes):
             return
+
+
+def _baseline(
+    group: UnknownGroup, answer: str, new: NewCategory | None, *, remainder: bool
+) -> _Draft:
+    """Return the group's own draft for the answer: what the criteria start from.
+
+    The outcome was chosen with the answer; the rest are the group's defaults.
+    """
+    baseline = _Draft(
+        group_text(group), answer, new, chosen=frozenset({_Field.OUTCOME})
+    )
+    if not remainder:
+        return baseline
+    return replace(baseline, account=_shared_account(group), sign=_shared_sign(group))
 
 
 def _shared_account(group: UnknownGroup) -> str | None:
@@ -291,16 +314,20 @@ def _outcome(outcome: tuple[str, NewCategory | None], names: Mapping[str, str]) 
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
 
 
-def _marker(
-    field: str, draft: _Draft, baseline: _Draft, shown: Callable[[Any], str] = str
-) -> str:
+def _marker[T](now: T, was: T, *, chosen: bool, shown: Callable[[T], str] = str) -> str:
     """Mark a field as the group's default, chosen as it was, or changed from it.
 
-    `shown` says a value of the field as the criteria do.
+    `was` is the field's value in the group's own draft; `shown` says a value
+    as the criteria do.
     """
-    if getattr(draft, field) != getattr(baseline, field):
-        return f"[changed; was {shown(getattr(baseline, field))}]"
-    return "[chosen]" if field in draft.chosen else "[default]"
+    if now != was:
+        return f"[changed; was {shown(was)}]"
+    return "[chosen]" if chosen else "[default]"
+
+
+def _text_marker(draft: _Draft, baseline: _Draft) -> str:
+    """Mark the draft's text against the group's own."""
+    return _marker(draft.text, baseline.text, chosen=_Field.TEXT in draft.chosen)
 
 
 def _account_shown(account: str | None) -> str:
@@ -320,13 +347,26 @@ def _criteria(
 
     `names` names each category by ID.
     """
-    account = _marker("account", draft, baseline, _account_shown)
-    direction = _marker("sign", draft, baseline, _direction_shown)
-    outcome = _marker("outcome", draft, baseline, lambda o: _outcome(o, names))
+    chosen = draft.chosen
+    account = _marker(
+        draft.account,
+        baseline.account,
+        chosen=_Field.ACCOUNT in chosen,
+        shown=_account_shown,
+    )
+    direction = _marker(
+        draft.sign, baseline.sign, chosen=_Field.SIGN in chosen, shown=_direction_shown
+    )
+    outcome = _marker(
+        draft.outcome,
+        baseline.outcome,
+        chosen=_Field.OUTCOME in chosen,
+        shown=lambda o: _outcome(o, names),
+    )
     return (
         "",
         "FUTURE MATCHING CRITERIA",
-        f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
+        f"{INDENT}Text: {_text_marker(draft, baseline)} {draft.text}",
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
         f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
@@ -358,51 +398,47 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     """Ask how the draft matches text, and the text; return the changed draft."""
     say("")
     say("MATCH TEXT")
-    say(f"{INDENT}Current: {_marker('text', draft, baseline)} {draft.text}")
+    say(f"{INDENT}Current: {_text_marker(draft, baseline)} {draft.text}")
     strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
     if strategy is None:
         return draft
     text = _typed_text(strategy, _suggestion(strategy, group, draft.text))
     if text is None:
         return draft
-    return replace(draft, text=text, chosen=draft.chosen | {"text"})
+    return replace(draft, text=text).marked(_Field.TEXT)
 
 
-def _change_account(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
+def _change_account(group: UnknownGroup, draft: _Draft) -> _Draft:
     """Offer any account or one of the group's; return the draft matching it.
 
     `b` goes back with the draft as it was.
     """
-    del baseline
     accounts = (None, *dict.fromkeys(t.account_id for t in group.transactions))
     labels = [
         f"{account or 'Any account'}{' [current]' if account == draft.account else ''}"
         for account in accounts
     ]
-    index = _paged("ACCOUNT FILTER", labels, "Account: ")
+    index = paged("ACCOUNT FILTER", labels, "Account: ")
     if index is None:
         return draft
-    return replace(draft, account=accounts[index], chosen=draft.chosen | {"account"})
+    return replace(draft, account=accounts[index]).marked(_Field.ACCOUNT)
 
 
-def _change_direction(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
+def _change_direction(draft: _Draft) -> _Draft:
     """Offer both directions, money out or money in; return the draft matching it.
 
-    The last number goes back with the draft as it was.
+    Back keeps the draft as it was.
     """
-    del group, baseline
     say("")
     say("DIRECTION FILTER")
-    for number, (sign, _, label) in enumerate(_DIRECTIONS, start=1):
-        say(f"[{number}] {label}{' [current]' if sign == draft.sign else ''}")
-    back = str(len(_DIRECTIONS) + 1)
-    say(f"[{back}] Back")
-    numbers = {str(n): each[0] for n, each in enumerate(_DIRECTIONS, start=1)}
-    while (typed := input("Direction: ").strip()) not in numbers:
-        if typed == back:
-            return draft
-        say(f"Enter 1-{back}.")
-    return replace(draft, sign=numbers[typed], chosen=draft.chosen | {"sign"})
+    labels = [
+        f"{label}{' [current]' if sign == draft.sign else ''}"
+        for sign, _, label in _DIRECTIONS
+    ]
+    index = choose(labels, "Direction: ")
+    if index is None:
+        return draft
+    return replace(draft, sign=_DIRECTIONS[index][0]).marked(_Field.SIGN)
 
 
 def _change_outcome(
@@ -416,24 +452,24 @@ def _change_outcome(
     say("")
     say("WHAT SHOULD THIS RULE DO?")
     transfer = draft.answer == "t"
-    say(f"[1] Assign a category{'' if transfer else ' [current]'}")
-    say(f"[2] Treat as a transfer between accounts{' [current]' if transfer else ''}")
-    say("[3] Back")
-    while (typed := input("Outcome: ").strip()) not in {"1", "2"}:
-        if typed == "3":
-            return draft
-        say("Enter 1-3.")
-    if typed == "2":
+    labels = [
+        f"Assign a category{'' if transfer else ' [current]'}",
+        f"Treat as a transfer between accounts{' [current]' if transfer else ''}",
+    ]
+    index = choose(labels, "Outcome: ")
+    if index is None:
+        return draft
+    if index == 1:
         say(
             "This creates a transfer claim. It remains unresolved until the "
             "classifier finds the matching transaction on the other account."
         )
-        return replace(draft, answer="t", new=None, chosen=draft.chosen | {"outcome"})
+        return replace(draft, answer="t", new=None).marked(_Field.OUTCOME)
     chosen = _category(profile, draft.answer, pending)
     if chosen is None:
         return draft
     new = pending if chosen == "n" else None
-    return replace(draft, answer=chosen, new=new, chosen=draft.chosen | {"outcome"})
+    return replace(draft, answer=chosen, new=new).marked(_Field.OUTCOME)
 
 
 def _category(
@@ -450,36 +486,8 @@ def _category(
         f"Category: {name}{' [current]' if category_id == current else ''}"
         for category_id, name in offered
     ]
-    index = _paged("OUTCOME", labels, "Outcome: ")
+    index = paged("OUTCOME", labels, "Outcome: ")
     return None if index is None else offered[index][0]
-
-
-def _paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
-    """Offer labels a page at a time; return the index chosen, or `None` for back."""
-    pages = max(1, -(-len(labels) // _PAGE))
-    page = 0
-    while True:
-        shown = labels[page * _PAGE : (page + 1) * _PAGE]
-        say("")
-        say(f"{heading} · page {page + 1}/{pages}")
-        for number, label in enumerate(shown, start=1):
-            say(f"[{number}] {label}")
-        say("Navigation: a number; n next; p previous; b back")
-        while (typed := input(prompt).strip().lower()) not in {"n", "p", "b"} and not (
-            _numbered(typed, len(shown))
-        ):
-            say(f"Enter 1-{len(shown)}, n, p or b.")
-        if typed == "b":
-            return None
-        if typed in {"n", "p"}:
-            page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
-            continue
-        return page * _PAGE + int(typed) - 1
-
-
-def _numbered(typed: str, count: int) -> bool:
-    """Say whether the typed text is one of the numbers 1 to `count`."""
-    return typed.isdecimal() and 1 <= int(typed) <= count
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
@@ -505,26 +513,25 @@ def _strategy(
     current: Strategy, *, unavailable: frozenset[Strategy]
 ) -> Strategy | None:
     """Offer the text strategies until one is chosen; `None` to go back."""
-    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
-    for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
-        mark = " [current]" if strategy is current else ""
-        mark += " [unavailable here]" if strategy in unavailable else ""
-        say(f"[{number}] {label}{mark}")
-    back = str(len(_STRATEGIES) + 1)
-    say(f"[{back}] Back without changing text")
-    while True:
-        typed = input("Text strategy: ").strip()
-        if typed == back:
+    labels = [
+        f"{label}{' [current]' if strategy is current else ''}"
+        f"{' [unavailable here]' if strategy in unavailable else ''}"
+        for strategy, label in _STRATEGIES
+    ]
+
+    def refused(index: int) -> str | None:
+        """Say why a strategy the group cannot use is refused."""
+        if _STRATEGIES[index][0] not in unavailable:
             return None
-        if typed not in numbers:
-            say(f"Enter 1-{back}.")
-        elif numbers[typed] in unavailable:
-            say(
-                "That strategy is unavailable for this draft: normalising "
-                "removes every letter of this description."
-            )
-        else:
-            return numbers[typed]
+        return (
+            "That strategy is unavailable for this draft: normalising removes "
+            "every letter of this description."
+        )
+
+    index = choose(
+        labels, "Text strategy: ", back="Back without changing text", refused=refused
+    )
+    return None if index is None else _STRATEGIES[index][0]
 
 
 def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
