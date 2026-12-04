@@ -62,7 +62,7 @@ other leg and unchanged, with the money in and out per currency.
 - An answer that changes an already-sorted transaction lists that change and
   saves only on `y`; `l` lists every change.
 - An answer must newly sort a member, or leave a transfer claim waiting.
-  One that sorts none of its group writes nothing and says, for each reason
+  One that does neither writes nothing and says, for each reason
   among the members, why they stay unknown, such as a zero amount or rules
   that disagree.
 - Inputs that no longer classify as the current publication does, as after a
