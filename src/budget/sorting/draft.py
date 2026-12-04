@@ -96,10 +96,18 @@ def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
     if impact.of_sorted:
         for line in sorted_lines(impact):
             say(line)
-    if impact.answers({t.transaction_id for t in group.transactions}):
+    members = {t.transaction_id for t in group.transactions}
+    if impact.answers(members):
         return True
-    problem = ineffective_reason(impact, group.transactions[0].transaction_id)
     say("")
+    if not impact.matched & members:
+        say(
+            "CANNOT APPLY: This answer sorts none of them: its text matches none "
+            "of this group. Change it with [1] Change text match, or cancel the "
+            "draft."
+        )
+        return False
+    problem = ineffective_reason(impact, group.transactions[0].transaction_id)
     say(
         f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
         "s or change those rules in rules.toml."
@@ -113,6 +121,7 @@ def _direct(impact: Impact, group: UnknownGroup) -> str:
     A match it does not decide counts too, so text reaching other groups shows.
     """
     inside = len(impact.matched & {t.transaction_id for t in group.transactions})
+    # A rule that matches nothing yet still says so: 0 in this group.
     total = len(impact.matched)
     noun = "transaction" if total == 1 else "transactions"
     return (
