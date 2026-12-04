@@ -1237,6 +1237,26 @@ class TextMatchTests(unittest.TestCase):
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
 
+    def test_each_text_strategy_sorts_the_descriptions_it_matches(self) -> None:
+        # Exact keeps the suggestion, the first example's whole description;
+        # the others type their own text, matched ignoring case.
+        cases = (
+            ("1", "", {"NETTO 1234 KBH"}),
+            ("3", "netto 5", {"NETTO 5678 KBH"}),
+            ("4", "^netto [12]", {"NETTO 1234 KBH", "NETTO 2 KBH"}),
+        )
+        for strategy, typed, expected in cases:
+            with self.subTest(strategy=strategy), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+                sort(profile_file, f"groceries\n1\n{strategy}\n{typed}\n7\nq\n")
+
+                types = _types(profile_file)
+                assert {text for text, kind in types.items() if kind == "expense"} == (
+                    expected
+                )
+
 
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
