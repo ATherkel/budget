@@ -1166,7 +1166,7 @@ class DraftTests(unittest.TestCase):
 
 
 class IneffectiveAnswerTests(unittest.TestCase):
-    def test_an_answer_that_sorts_none_of_the_group_says_why_and_writes_nothing(
+    def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
@@ -1176,23 +1176,21 @@ class IneffectiveAnswerTests(unittest.TestCase):
             _republish(profile_file)
             before = _saved(profile_file)
 
-            # The same answer twice, as one might after the first seemed to fail.
-            status, stdout, stderr = sort(profile_file, "groceries\ngroceries\nq\n")
+            # Save, as one might before reading why, then cancel the draft.
+            status, stdout, stderr = sort(profile_file, "groceries\n7\n8\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            explained = [
-                (
-                    "This answer sorts none of them: rules r-hand-a, r-hand-b and "
-                    "r-sort-netto-kbh would match them at priority 0 and disagree."
-                ),
-                (
-                    "Nothing was written. Change or remove one of those rules in "
-                    "rules.toml, or type s to skip."
-                ),
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: rules r-hand-a, "
+                "r-hand-b and r-sort-netto-kbh would match them at priority 0 and "
+                "disagree. Change the draft; nothing was written."
+            ) in stdout.splitlines()
+            assert _section(stdout, "NEXT ACTIONS") == [
+                "[7] Save",
+                "[8] Cancel draft",
+                _ACTION + "Nothing was written. Change the draft.",
+                _ACTION + "Nothing was written.",
             ]
-            blocks = [block.splitlines() for block in stdout.split("\n\n")]
-            assert blocks[1] == [_ASKED + explained[0], explained[1]]
-            assert blocks[3] == [_ASKED + explained[0], explained[1]]
             assert _saved(profile_file) == before
 
     def test_a_conflict_above_the_answer_is_named_at_its_own_priority(self) -> None:
@@ -1204,12 +1202,13 @@ class IneffectiveAnswerTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", higher)
             _republish(profile_file)
 
-            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
 
-            assert stdout.split("\n\n")[1].splitlines()[0] == (
-                _ASKED + "This answer sorts none of them: rules r-hand-a and "
-                "r-hand-b match them at priority 5 and disagree."
-            )
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: rules r-hand-a and "
+                "r-hand-b match them at priority 5 and disagree. Change the draft; "
+                "nothing was written."
+            ) in stdout.splitlines()
 
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
         self,
