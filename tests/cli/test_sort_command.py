@@ -1294,7 +1294,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
 
-    def test_an_impact_changed_since_it_was_confirmed_writes_nothing_and_asks_again(
+    def test_an_impact_changed_since_it_was_confirmed_shows_the_draft_again(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
@@ -1315,7 +1315,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                     _republish(profile_file)
 
             status, stdout, stderr = sort(
-                profile_file, "groceries\n7\ny\nq\n", each_line=widen_the_rule
+                profile_file, "groceries\n7\ny\n8\nq\n", each_line=widen_the_rule
             )
 
             assert (status, stderr) == (EXIT_OK, "")
@@ -1323,8 +1323,15 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert answered[-1] == (
                 _ACTION
                 + _CONFIRM
-                + "What this answer changes has changed since it was "
-                "shown: nothing was written, and it is asked again."
+                + "What this draft changes has changed since it was shown: "
+                "nothing was written. Here is the draft again."
+            )
+            # The same draft, measured again: all 4 groceries are now sorted.
+            lines = stdout.splitlines()
+            changes = [i for i, line in enumerate(lines) if line == "WHAT WOULD CHANGE"]
+            assert len(changes) == 2, stdout
+            assert lines[changes[1] + 2] == (
+                "Newly sorted 0, sorted differently 4, made unknown 0, unchanged 3"
             )
             rules = load_profile_file(profile_file).input_file("rules.toml")
             assert rules.read_text(encoding="utf-8") == widened
