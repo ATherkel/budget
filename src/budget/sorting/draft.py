@@ -375,18 +375,14 @@ def _change_account(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Dr
     """
     del baseline
     accounts = (None, *dict.fromkeys(t.account_id for t in group.transactions))
-    say("")
-    say("ACCOUNT FILTER")
-    for number, account in enumerate(accounts, start=1):
-        mark = " [current]" if account == draft.account else ""
-        say(f"[{number}] {account or 'Any account'}{mark}")
-    say("[b] Back without changing the account")
-    numbers = {str(n): a for n, a in enumerate(accounts, start=1)}
-    while (typed := input("Account: ").strip().lower()) not in numbers:
-        if typed == "b":
-            return draft
-        say(f"Enter 1-{len(accounts)} or b.")
-    return replace(draft, account=numbers[typed], chosen=draft.chosen | {"account"})
+    labels = [
+        f"{account or 'Any account'}{' [current]' if account == draft.account else ''}"
+        for account in accounts
+    ]
+    index = _paged("ACCOUNT FILTER", labels, "Account: ")
+    if index is None:
+        return draft
+    return replace(draft, account=accounts[index], chosen=draft.chosen | {"account"})
 
 
 def _change_direction(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
