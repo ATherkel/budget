@@ -1145,7 +1145,14 @@ class IneffectiveAnswerTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "groceries\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            assert "This answer sorts none of them" in stdout
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED
+                + (
+                    "This answer sorts none of them: they have a zero amount, which "
+                    "has no direction, so no category sorts them."
+                ),
+                "Nothing was written. Type t for a transfer, or s to skip.",
+            ]
             assert _saved(profile_file) == before
 
     def test_each_reason_a_group_stays_unknown_is_said_in_plain_words(
