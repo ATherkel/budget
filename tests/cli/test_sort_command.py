@@ -1161,6 +1161,19 @@ class DraftTests(unittest.TestCase):
                 _ACTION + "Nothing was written.",
             ]
 
+    def test_a_transfer_drafts_outcome_says_it_waits_for_the_other_leg(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "t\n8\nq\n")
+
+            assert _section(stdout, "FUTURE MATCHING CRITERIA")[3] == (
+                "  Outcome: [chosen] Transfer claim "
+                "(paired only when its other leg is found)"
+            )
+
     def test_a_draft_shows_its_future_matching_criteria_before_its_impact(
         self,
     ) -> None:
