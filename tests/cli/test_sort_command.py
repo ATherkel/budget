@@ -1198,6 +1198,29 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "r-hand-b match them at priority 5 and disagree."
             )
 
+    def test_a_conflict_holding_part_of_a_group_says_how_many_it_holds(
+        self,
+    ) -> None:
+        # The rules start on the 9th: they hold the last two of the groceries.
+        dated = _CONFLICTING_RULES.replace(
+            "\nwhen.", "\nwhen.date_from = 2026-03-09\nwhen."
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", dated)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[:2] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                (
+                    "Unknown because rules r-hand-a and r-hand-b match 2 of them at "
+                    "the same priority and disagree."
+                ),
+            ]
+
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
         self,
     ) -> None:
