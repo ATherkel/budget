@@ -1251,6 +1251,17 @@ class TextMatchTests(unittest.TestCase):
             assert texts == ['  Text: [default] normalised "netto kbh"'] * 3
             assert "[6] Back without changing text" in _section(stdout, "MATCH TEXT")
 
+    def test_text_changed_back_to_the_groups_own_is_marked_chosen(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "n", then normalised again, keeping its suggestion.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nn\n1\n5\n\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts[-1] == '  Text: [chosen] normalised "netto kbh"'
+
     def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
