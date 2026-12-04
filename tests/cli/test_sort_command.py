@@ -1488,6 +1488,29 @@ class FilterTests(unittest.TestCase):
                 "expense",
             )
 
+    def test_going_back_from_any_menu_leaves_the_draft_as_it_was(self) -> None:
+        # Each menu's Back, some after an entry it does not offer.
+        cases = (
+            ("2\nx\nb\n", "Account: Enter 1-2, n, p or b."),
+            ("3\n9\n4\n", "Direction: Enter 1-4."),
+            ("4\n9\n3\n", "Outcome: Enter 1-3."),
+            ("4\n1\nb\n", None),
+        )
+        for typed, refusal in cases:
+            with (
+                self.subTest(typed=typed),
+                TemporaryDirectory() as directory,
+            ):
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+                _, stdout, _ = sort(profile_file, f"groceries\n{typed}8\nq\n")
+
+                shown = _sections(stdout, "FUTURE MATCHING CRITERIA")
+                assert len(shown) == 2
+                assert shown[1] == shown[0]
+                assert refusal is None or refusal in stdout.splitlines()
+
     def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
         self,
     ) -> None:
