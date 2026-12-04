@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from budget.inputs.rules import AssignCategory, fold
+from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.disclosure import (
     change_line,
@@ -32,6 +32,8 @@ _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 # A draft's next actions, numbered as the prototype numbers them.
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
+# A rule's priority when it names none, as `rules.toml` reads it.
+_PRIORITY: Final = 0
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,14 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
 
     while True:
         impact = assess(profile, writes())
-        if impact is not None and not _confirmed(impact, group):
+        names = {} if impact is None else impact.names
+        for line in _criteria(group, _outcome(answer, new, names)):
+            say(line)
+        if impact is None:
+            say("Not measured: the input files do not load. Save shows why.")
+        if not (
+            _saving(applicable=True) if impact is None else _confirmed(impact, group)
+        ):
             say("Nothing was written.")
             say("")
             return
@@ -95,14 +104,16 @@ def _matched(group: UnknownGroup) -> str:
     return f'normalised description is "{group.key}"'
 
 
-def _criteria(group: UnknownGroup, impact: Impact) -> tuple[str, ...]:
+def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> str:
+    """Name the draft's outcome: its category by name, or a transfer claim."""
+    if answer == "t":
+        return "Transfer claim"
+    return f"Category: {new.name if new is not None else names.get(answer, answer)}"
+
+
+def _criteria(group: UnknownGroup, outcome: str) -> tuple[str, ...]:
     """Say what the draft's rule will match in future, and what it makes them."""
     text = "exact" if group.exact else "normalised"
-    match impact.added[0].then:
-        case AssignCategory(category_id=category_id):
-            outcome = f"Category: {impact.names.get(category_id, category_id)}"
-        case _:
-            outcome = "Transfer claim"
     return (
         "",
         "FUTURE MATCHING CRITERIA",
@@ -110,7 +121,7 @@ def _criteria(group: UnknownGroup, impact: Impact) -> tuple[str, ...]:
         f"{INDENT}Account: [default] any account",
         f"{INDENT}Direction: [default] both directions",
         f"{INDENT}Outcome: [chosen] {outcome}",
-        f"{INDENT}Priority: [default] {impact.added[0].priority}",
+        f"{INDENT}Priority: [default] {_PRIORITY}",
         "",
         "WHAT WOULD CHANGE",
     )
@@ -122,7 +133,7 @@ def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
     `l` lists every change and asks again; anything but `y` or `l` declines,
     so an answer never re-sorts by default.
     """
-    for line in (*_criteria(group, impact), *impact_lines(impact, _matched(group))):
+    for line in impact_lines(impact, _matched(group)):
         say(line)
     if impact.of_sorted:
         for line in sorted_lines(impact):
