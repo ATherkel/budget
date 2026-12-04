@@ -1131,6 +1131,57 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert blocks[3] == [_ASKED + explained[0], explained[1]]
             assert _saved(profile_file) == before
 
+    def test_a_zero_amount_group_answered_with_a_category_writes_nothing(
+        self,
+    ) -> None:
+        # Five fees of nothing: the biggest group, so it is asked first.
+        fees = tuple((f"0{day}.03.2026", "Kortgebyr", "0,00") for day in range(1, 6))
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=CURRENT_ROWS + fees)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert "This answer sorts none of them" in stdout
+            assert _saved(profile_file) == before
+
+    def test_each_reason_a_group_stays_unknown_is_said_in_plain_words(
+        self,
+    ) -> None:
+        # Two fees of nothing join the groceries; the conflict starts after them.
+        fees = (("01.03.2026", "NETTO 7 KBH", "0,00"),) * 2
+        dated = _CONFLICTING_RULES.replace(
+            "\nwhen.", "\nwhen.date_from = 2026-03-02\nwhen."
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=CURRENT_ROWS + fees)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", dated)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "This answer sorts none of them:",
+                (
+                    "  2 of them have a zero amount, which has no direction, so no "
+                    "category sorts them."
+                ),
+                (
+                    "  4 of them: rules r-hand-a, r-hand-b and r-sort-netto-kbh "
+                    "would match them at priority 0 and disagree."
+                ),
+                (
+                    "Nothing was written. Change or remove one of those rules in "
+                    "rules.toml, or type s to skip."
+                ),
+            ]
+            assert _saved(profile_file) == before
+
     def test_a_conflict_above_the_answer_is_named_at_its_own_priority(self) -> None:
         # The same two rules, both at priority 5, above the answer's rule.
         higher = _CONFLICTING_RULES.replace('"\nwhen.', '"\npriority = 5\nwhen.')
@@ -1146,6 +1197,29 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 _ASKED + "This answer sorts none of them: rules r-hand-a and "
                 "r-hand-b match them at priority 5 and disagree."
             )
+
+    def test_a_conflict_holding_part_of_a_group_says_how_many_it_holds(
+        self,
+    ) -> None:
+        # The rules start on the 9th: they hold the last two of the groceries.
+        dated = _CONFLICTING_RULES.replace(
+            "\nwhen.", "\nwhen.date_from = 2026-03-09\nwhen."
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", dated)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[:2] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                (
+                    "Unknown because rules r-hand-a and r-hand-b match 2 of them at "
+                    "the same priority and disagree."
+                ),
+            ]
 
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
         self,

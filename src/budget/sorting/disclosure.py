@@ -2,6 +2,8 @@
 """What `sort` says about an answer's impact before it is saved."""
 
 from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 
 from budget.inputs.rules import AssignCategory, Rule
@@ -42,30 +44,73 @@ def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
-    """Say why an answer sorts none of a group, from one member's outcome.
+def ineffective_lines(
+    impact: Impact, transaction_ids: Sequence[str]
+) -> tuple[str, ...]:
+    """Say why an answer sorts none of a group, for each reason among its members.
 
-    The group shares its text, so the rules that hold one hold them all.
+    Rules also test accounts, amounts and dates, so members sharing a text
+    can stay unknown for different reasons.
     """
-    outcome = impact.after[transaction_id]
-    if outcome.review_kind == "rule-conflict":
-        # Rules in a conflict tie, so they share one priority.
-        priority = impact.priorities[outcome.rule_ids[0]]
-        joins = any(rule.rule_id in outcome.rule_ids for rule in impact.added)
-        match = "would match" if joins else "match"
-        why = (
-            f"rules {listed(outcome.rule_ids)} {match} them at priority "
-            f"{priority} and disagree"
-        )
+    reasons: defaultdict[_Reason, int] = defaultdict(int)
+    for transaction_id in transaction_ids:
+        reasons[_why(impact.after[transaction_id], impact)] += 1
+    if len(reasons) == 1:
+        lines = [f"This answer sorts none of them: {next(iter(reasons)).alone}."]
     else:
-        why = f"they would stay unknown ({outcome.review_kind})"
-    return (
-        f"This answer sorts none of them: {why}.",
-        (
-            "Nothing was written. Change or remove one of those rules in "
-            "rules.toml, or type s to skip."
-        ),
+        lines = ["This answer sorts none of them:"]
+        lines += [
+            f"{INDENT}{why.of(f'{count} of them')}." for why, count in reasons.items()
+        ]
+    conflicted = any(
+        impact.after[t].review_kind == "rule-conflict" for t in transaction_ids
     )
+    lines.append(
+        "Nothing was written. Change or remove one of those rules in "
+        "rules.toml, or type s to skip."
+        if conflicted
+        else "Nothing was written. Type t for a transfer, or s to skip."
+    )
+    return tuple(lines)
+
+
+@dataclass(frozen=True)
+class _Reason:
+    """Why some members stay unknown: a predicate, or a clause of its own."""
+
+    text: str
+    # A clause names its own subject, such as the rules; a predicate needs one.
+    clause: bool = False
+
+    def of(self, subject: str) -> str:
+        """Say the reason about some members, such as "2 of them"."""
+        return f"{subject}: {self.text}" if self.clause else f"{subject} {self.text}"
+
+    @property
+    def alone(self) -> str:
+        """Say the reason about every member."""
+        return self.text if self.clause else f"they {self.text}"
+
+
+def _why(outcome: Outcome, impact: Impact) -> _Reason:
+    """Say in plain words why a transaction stays unknown with the answer."""
+    match outcome.review_kind:
+        case "rule-conflict":
+            # Rules in a conflict tie, so they share one priority.
+            priority = impact.priorities[outcome.rule_ids[0]]
+            joins = any(rule.rule_id in outcome.rule_ids for rule in impact.added)
+            match = "would match" if joins else "match"
+            return _Reason(
+                f"rules {listed(outcome.rule_ids)} {match} them at priority "
+                f"{priority} and disagree",
+                clause=True,
+            )
+        case "sign-mismatch":
+            return _Reason(
+                "have a zero amount, which has no direction, so no category sorts them"
+            )
+        case _:
+            return _Reason("would stay unknown")
 
 
 def listed(names: tuple[str, ...]) -> str:
