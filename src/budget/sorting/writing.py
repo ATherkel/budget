@@ -107,7 +107,7 @@ def _matched(group: UnknownGroup) -> str:
 def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> str:
     """Name the draft's outcome: its category by name, or a transfer claim."""
     if answer == "t":
-        return "Transfer claim"
+        return "Transfer claim (paired only when its other leg is found)"
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
 
 
