@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Final, Literal
+from typing import Literal
 
 from budget.analytics import NothingPublishedError
 from budget.decision_log import read_decision_log
@@ -32,6 +32,7 @@ from budget.profiles import (
 )
 from budget.silver import SilverStore
 from budget.silver.models import SilverResult
+from budget.sorting.grouping import UNPAIRED
 from budget.sorting.saving import Replacements
 
 # The input files the configuration is loaded from.
@@ -73,9 +74,6 @@ class Change:
 
 type Kind = Literal["newly sorted", "sorted differently", "made unknown", "waiting"]
 
-# The review kinds of a transaction claimed as a transfer but not paired yet.
-_WAITING: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
-
 
 def kind(change: Change) -> Kind | None:
     """Name what a change does to its transaction, or `None` for nothing that counts.
@@ -94,8 +92,8 @@ def kind(change: Change) -> Kind | None:
         return "made unknown"
     if now:
         return "newly sorted"
-    waiting = change.after.review_kind in _WAITING
-    return "waiting" if waiting and change.before.review_kind not in _WAITING else None
+    waiting = change.after.review_kind in UNPAIRED
+    return "waiting" if waiting and change.before.review_kind not in UNPAIRED else None
 
 
 @dataclass(frozen=True)

@@ -40,8 +40,8 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
 
 
 # The review kinds of a transaction a claim marks as a transfer, though it
-# found no single leg to pair with.
-_UNPAIRED: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
+# found no single leg to pair with: it waits for its other leg.
+UNPAIRED: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
 
 
 def unpaired_claims(profile: Profile) -> frozenset[str]:
@@ -52,7 +52,7 @@ def unpaired_claims(profile: Profile) -> frozenset[str]:
     return frozenset(
         transaction_id
         for item in _review_items(profile)
-        if item.kind in _UNPAIRED
+        if item.kind in UNPAIRED
         for transaction_id in item.transaction_ids
     )
 
