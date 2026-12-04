@@ -128,7 +128,7 @@ def classify(
         _TEXT: _change_text,
         _ACCOUNT: _change_account,
         _DIRECTION: _change_direction,
-        _OUTCOME: lambda _, draft, __: _change_outcome(profile, draft),
+        _OUTCOME: lambda _, draft, __: _change_outcome(profile, draft, new),
     }
 
     def writes() -> Replacements:
@@ -405,10 +405,13 @@ def _change_direction(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _
     return replace(draft, sign=numbers[typed], chosen=draft.chosen | {"sign"})
 
 
-def _change_outcome(profile: Profile, draft: _Draft) -> _Draft:
+def _change_outcome(
+    profile: Profile, draft: _Draft, pending: NewCategory | None
+) -> _Draft:
     """Ask what the rule should do, then which category; return the draft doing it.
 
-    Back at either question keeps the draft as it was.
+    `pending` is the new category the answer asked for, offered again among
+    the others. Back at either question keeps the draft as it was.
     """
     say("")
     say("WHAT SHOULD THIS RULE DO?")
@@ -426,15 +429,23 @@ def _change_outcome(profile: Profile, draft: _Draft) -> _Draft:
             "classifier finds the matching transaction on the other account."
         )
         return replace(draft, answer="t", new=None, chosen=draft.chosen | {"outcome"})
-    chosen = _category(profile, draft.answer)
+    chosen = _category(profile, draft.answer, pending)
     if chosen is None:
         return draft
-    return replace(draft, answer=chosen, new=None, chosen=draft.chosen | {"outcome"})
+    new = pending if chosen == "n" else None
+    return replace(draft, answer=chosen, new=new, chosen=draft.chosen | {"outcome"})
 
 
-def _category(profile: Profile, current: str) -> str | None:
-    """Offer the taxonomy's categories; return the ID chosen, or `None` for back."""
+def _category(
+    profile: Profile, current: str, pending: NewCategory | None
+) -> str | None:
+    """Offer the categories; return the ID chosen, `n` for the new one, or `None`.
+
+    The new category asked with `n`, not written yet, comes first.
+    """
     offered = [each for _, members in categories(taxonomy(profile)) for each in members]
+    if pending is not None:
+        offered.insert(0, ("n", pending.name))
     labels = [
         f"Category: {name}{' [current]' if category_id == current else ''}"
         for category_id, name in offered
