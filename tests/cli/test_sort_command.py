@@ -1145,6 +1145,22 @@ class DraftTests(unittest.TestCase):
             assert _saved(profile_file) == before
             assert lines[actions + 5].startswith('"netto kbh": 4 transactions')
 
+    def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\n9\n8\nq\n")
+
+            assert _section(stdout, "NEXT ACTIONS") == [
+                "[7] Save",
+                "[8] Cancel draft",
+                _ACTION + "Enter 7 or 8.",
+                _ACTION + "Nothing was written.",
+            ]
+
     def test_a_draft_shows_its_future_matching_criteria_before_its_impact(
         self,
     ) -> None:
