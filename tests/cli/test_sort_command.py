@@ -1564,6 +1564,26 @@ class OutcomeTests(unittest.TestCase):
             then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
             assert then == {"category": "food-6"}
 
+    def test_a_new_category_is_offered_again_when_the_outcome_changes(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # A new category, then change outcome and pick it again; save.
+            typed = "n\nDagligvarer\nfood\n4\n1\n1\n7\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            assert _section(stdout, "OUTCOME · page 1/1")[:2] == [
+                "[1] Category: Dagligvarer [current]",
+                "[2] Category: Groceries",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == "  Outcome: [chosen] Category: Dagligvarer"
+            taxonomy = load_profile_file(profile_file).input_file("taxonomy.toml")
+            assert (
+                "dagligvarer" in tomllib.loads(taxonomy.read_text("utf-8"))["category"]
+            )
+
     def test_paging_stops_at_the_first_and_last_page(self) -> None:
         more = "".join(
             f'\n[category.food-{n}]\nname = "Food {n}"\ngroup = "food"\n'
