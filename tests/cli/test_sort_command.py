@@ -1239,6 +1239,18 @@ class TextMatchTests(unittest.TestCase):
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
 
+    def test_going_back_from_text_match_leaves_the_draft_as_it_was(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Back from typing contains text, then back from the strategies.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nb\n1\n6\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts == ['  Text: [default] normalised "netto kbh"'] * 3
+            assert "[6] Back without changing text" in _section(stdout, "MATCH TEXT")
+
     def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
