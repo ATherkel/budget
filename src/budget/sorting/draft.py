@@ -221,7 +221,13 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
         say(f"Enter 1-{back}.")
     if typed == back:
         return draft
-    text = _typed_text(numbers[typed], group.transactions[0].description)
+    strategy = numbers[typed]
+    suggestion = (
+        group.key
+        if strategy is Strategy.NORMALISED
+        else group.transactions[0].description
+    )
+    text = _typed_text(strategy, suggestion)
     if text is None:
         return draft
     return replace(draft, text=text, chosen=draft.chosen | {"text"})
