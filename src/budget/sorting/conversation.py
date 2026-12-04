@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
@@ -127,10 +128,16 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
     )
     covers = "this one" if count == 1 else f"all {count}"
     say(f'"{group.key}": {count} {noun}, {sums} in total')
-    held = conflicts.get(group.transactions[0].transaction_id)
-    if held:
+    # Rules also test accounts, amounts and dates, so each member is asked.
+    held = Counter(
+        conflicts[t.transaction_id]
+        for t in group.transactions
+        if t.transaction_id in conflicts
+    )
+    for rule_ids, members in held.items():
+        which = "them" if members == count else f"{members} of them"
         say(
-            f"Unknown because rules {listed(held)} match them at the same "
+            f"Unknown because rules {listed(rule_ids)} match {which} at the same "
             "priority and disagree."
         )
     say(f"Your answer applies to {covers}, and to future ones with this text.")
