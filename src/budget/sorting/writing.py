@@ -1,8 +1,7 @@
 # Copyright 2026 Therkel
-"""Turn an answer into rules and categories: the files' new text, then saved.
+"""Turn an answer into rules and categories: the input files' new text.
 
-The person is asked everything first, with no lock held; the files are read
-and their new text made only once `saving` holds the writer lock.
+Nothing here asks or saves; `answering` does both.
 """
 
 import tomllib
@@ -14,8 +13,7 @@ from typing import Any
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.reports import INDENT
-from budget.sorting.saving import Replacements, save
+from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
 
@@ -32,13 +30,7 @@ class NewCategory:
     direction: str | None
 
 
-def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
-    """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
-    new = _ask_new_category(profile, group) if answer == "n" else None
-    save(profile, lambda: _replacements(profile, group, answer, new))
-
-
-def _replacements(
+def replacements(
     profile: Profile, group: UnknownGroup, answer: str, new: NewCategory | None
 ) -> Replacements:
     """Read the files and return their new text, taxonomy first."""
@@ -79,25 +71,15 @@ def _taxonomy(path: Path) -> tuple[str, dict[str, Any]]:
         return text, {}
 
 
-def _offered(group: UnknownGroup) -> str:
+def offered_direction(group: UnknownGroup) -> str:
     """Return the direction the group's sum suggests for a new group."""
     return "income" if all(s > 0 for s in group.sums.values()) else "expense"
 
 
-def _ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory:
-    """Ask a new category's name and group, and a new group's direction.
-
-    The taxonomy is read only to know whether the group is new; the answer is
-    applied to the taxonomy read again under the lock.
-    """
+def holds_group(profile: Profile, answer: str) -> bool:
+    """Say whether the taxonomy holds a group the answer names by its ID or name."""
     _, document = _taxonomy(profile.input_file(TAXONOMY_FILE_NAME))
-    name = input(f"{INDENT}name: ").strip()
-    group_answer = input(f"{INDENT}group: ").strip()
-    direction = None
-    if _existing_group(group_answer, document.get("group", {})) is None:
-        offered = _offered(group)
-        direction = input(f"{INDENT}direction [{offered}]: ").strip() or offered
-    return NewCategory(name, group_answer, direction)
+    return _existing_group(answer, document.get("group", {})) is not None
 
 
 def _with_category(
@@ -114,7 +96,7 @@ def _with_category(
     group_id = _existing_group(new.group, groups)
     if group_id is None:
         group_id = unique_id(slug(new.group), set(groups))
-        direction = new.direction or _offered(group)
+        direction = new.direction or offered_direction(group)
         tables.append(
             f"[group.{group_id}]\nname = {toml_string(new.group)}\n"
             f"direction = {toml_string(direction)}\n"

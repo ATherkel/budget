@@ -7,6 +7,7 @@ from pathlib import Path
 
 from budget import checking
 from budget.backups import BACKUP_FAILURES, back_up, require_backup_allowed
+from budget.codeversion import require_committed_code
 from budget.gold.store import GoldStore
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
@@ -78,11 +79,12 @@ class PublishedThenFailedError(Exception):
         super().__init__(message)
 
 
-def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
+def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> None:
     """Write the files `replacements` returns, then publish them, all under the lock.
 
     `replacements` is called once the lock is held, so it reads the inputs
-    no other command can change before they are replaced. A refusal from
+    no other command can change before they are replaced; it returns `None`
+    to write nothing, when what it reads is not what was confirmed. A refusal from
     `check` is shown with every problem it names, and the files are put back,
     so the same group is asked again. Any other refusal before Gold is
     published puts the files back too, then ends the conversation with it.
@@ -91,10 +93,14 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
     """
     production = profile.name == PRODUCTION_PROFILE_NAME
     with writer_lock(profile) as lock:
-        # What `back_up` would refuse after the writes is refused before them.
+        # What `back_up` would refuse after the writes is refused before them,
+        # and so is code changed while the answer was typed.
         if production:
+            require_committed_code(profile)
             require_backup_allowed(profile)
         writes = replacements()
+        if writes is None:
+            return
         # Only this lock's holder moves the pointer, so a pointer that moved
         # since here says Gold published, whatever failed after.
         current = _current_publication(profile)
@@ -103,19 +109,7 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
         try:
             rebuilt = _publish_checked(lock, writes, before)
         except BaseException as error:
-            published = _current_publication(profile)
-            if published is not None and published != current:
-                # The files now match the current publication: they stay,
-                # and production backs them up as after any publication.
-                backup_failure = _back_up(lock) if production else None
-                raise PublishedThenFailedError(
-                    published, error, backup_failure
-                ) from error
-            failure = (
-                error.failure if isinstance(error, InputNotWrittenError) else str(error)
-            )
-            _put_back(before, failure)
-            say("Nothing was written.")
+            _recover(lock, error, current, before)
             raise
         if rebuilt is None:
             _put_back(before, "check refused the answer")
@@ -130,6 +124,28 @@ def save(profile: Profile, replacements: Callable[[], Replacements]) -> None:
                 raise SortedWithoutBackupError(failure)
     say(progress(profile))
     say("")
+
+
+def _recover(
+    lock: WriterLock,
+    error: BaseException,
+    current: int | None,
+    before: Mapping[Path, bytes | None],
+) -> None:
+    """Handle a failure while saving, by whether Gold published before it.
+
+    Published: the files match the publication, so they stay, production
+    backs them up as after any publication, and `PublishedThenFailedError`
+    says so. Not published: the files are put back, and the caller re-raises.
+    """
+    published = _current_publication(lock.profile)
+    if published is not None and published != current:
+        production = lock.profile.name == PRODUCTION_PROFILE_NAME
+        backup_failure = _back_up(lock) if production else None
+        raise PublishedThenFailedError(published, error, backup_failure) from error
+    failure = error.failure if isinstance(error, InputNotWrittenError) else str(error)
+    _put_back(before, failure)
+    say("Nothing was written.")
 
 
 def _back_up(lock: WriterLock) -> Exception | None:

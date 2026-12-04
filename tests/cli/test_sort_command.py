@@ -235,9 +235,10 @@ class ProductionTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "groceries\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            totals = stdout.split("\n\n")[1].splitlines()
-            assert totals[0].startswith(_ASKED + "Backup   backup set ")
-            assert totals[0].endswith(" written")
+            # The answer's impact, the backup line, then the progress line.
+            backup = stdout.split("\n\n")[1].splitlines()[-2]
+            assert backup.startswith("Backup   backup set ")
+            assert backup.endswith(" written")
 
     def test_a_failure_after_gold_published_is_still_followed_by_a_backup_set(
         self,
@@ -303,6 +304,34 @@ class ProductionTests(unittest.TestCase):
 
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "uncommitted" in stderr
+
+    def test_code_changed_while_an_answer_is_typed_is_refused_before_saving(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            with mock.patch("subprocess.run", side_effect=clean_checkout):
+                profile_file = _sortable(Path(directory), name="production")
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+            edited: list[bool] = []
+
+            def git(arguments: list[str], **options: object) -> mock.Mock:
+                # Clean when sort starts; edited once the answer is typed.
+                completed = clean_checkout(arguments, **options)
+                if edited:
+                    completed.stdout = " M src/budget/sorting/writing.py\n"
+                return completed
+
+            with mock.patch("subprocess.run", side_effect=git):
+                status, _, stderr = sort(
+                    profile_file,
+                    "groceries\nq\n",
+                    each_line=lambda: edited.append(True),
+                )
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "uncommitted" in stderr
+            assert _saved(profile_file) == before
 
     def test_a_backup_that_fails_after_publishing_says_the_answer_was_published(
         self,
@@ -967,8 +996,377 @@ class AnsweringACategoryTests(unittest.TestCase):
 
             # 4 of the 7 are groceries; the salary and both transfer legs are
             # left, 20000.00 + 500.00 in and 500.00 out, never netted.
-            progress = stdout.split("\n\n")[1].splitlines()
-            assert progress == [
-                _ASKED + "Sorted 4 of 7 (57%), 3 unknown left: "
-                "in 20500.00 DKK, out -500.00 DKK",
+            # The answer's impact comes first, then the one progress line.
+            progress = stdout.split("\n\n")[1].splitlines()[-1]
+            assert progress == (
+                "Sorted 4 of 7 (57%), 3 unknown left: in 20500.00 DKK, out -500.00 DKK"
+            )
+
+
+class ImpactTests(unittest.TestCase):
+    def test_an_answer_shows_what_it_sorts_now_and_in_future_before_saving(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            # The 4 groceries were unknown; the other 3 stay as they were.
+            impact = stdout.split("\n\n")[1].splitlines()[:3]
+            assert impact == [
+                _ASKED + "Future transactions whose normalised description is "
+                '"netto kbh" are sorted as Groceries too.',
+                "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
+                "Money affected: in 0.00 DKK, out -200.00 DKK",
+            ]
+
+    def test_inputs_changed_since_publishing_refuse_the_answer_and_name_rebuild(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-savings"\n'
+                'when.description_contains = "til opsparing"\n'
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+            # By hand, with no rebuild: the published expense has lost its rule.
+            _write_input(profile_file, "rules.toml", "format = 1\n")
+            before = _saved(profile_file)
+
+            status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "run `budget rebuild`" in stderr
+            assert _saved(profile_file) == before
+
+    def test_a_claim_left_waiting_for_its_other_leg_is_counted_as_waiting(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # No other account holds a leg the groceries could pair with.
+            _, stdout, _ = sort(profile_file, "t\nq\n")
+
+            impact = stdout.split("\n\n")[1].splitlines()[1:3]
+            assert impact == [
+                "Newly sorted 0, sorted differently 0, made unknown 0, unchanged 3",
+                "Marked as transfer, waiting for the other leg: 4",
+            ]
+
+    def test_claiming_the_second_leg_newly_sorts_both_without_asking(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # Claim "fra lønkonto", then "til opsparing", its other leg.
+            _, stdout, _ = sort(profile_file, "s\nt\ns\nt\nq\n")
+
+            counts = [line for line in stdout.splitlines() if "Newly sorted" in line]
+            assert counts[-1].endswith(
+                "Newly sorted 2, sorted differently 0, made unknown 0, unchanged 5"
+            )
+            assert _CONFIRM not in stdout
+
+
+# A hand-written rule that already sorts one grocery as an adjustment, below
+# the priority a sorted answer's rule takes.
+_ADJUSTMENT_RULE = (
+    'format = 1\n\n[[rule]]\nid = "r-hand-netto-2"\npriority = -1\n'
+    'when.description_contains = "netto 2 kbh"\nthen.adjustment = "store credit"\n'
+)
+# The question an answer that changes sorted transactions asks before saving.
+_CONFIRM = "[y] save  [l] list every change  [n] cancel: "
+
+
+def _republish(profile_file: Path) -> None:
+    """Publish Gold again from the household's input files as they are now."""
+    with writer_lock(load_profile_file(profile_file)) as lock:
+        rebuild_from_gold(lock, now=_NOW)
+
+
+# Two hand-written rules at the same priority that disagree about the groceries.
+_CONFLICTING_RULES = (
+    'format = 1\n\n[[rule]]\nid = "r-hand-a"\n'
+    'when.description_contains = "netto"\nthen.category = "groceries"\n\n'
+    '[[rule]]\nid = "r-hand-b"\n'
+    'when.description_contains = "kbh"\nthen.category = "snacks"\n'
+)
+_SNACKS = '\n[category.snacks]\nname = "Snacks"\ngroup = "food"\n'
+
+
+class IneffectiveAnswerTests(unittest.TestCase):
+    def test_an_answer_that_sorts_none_of_the_group_says_why_and_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            # The same answer twice, as one might after the first seemed to fail.
+            status, stdout, stderr = sort(profile_file, "groceries\ngroceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            explained = [
+                (
+                    "This answer sorts none of them: rules r-hand-a, r-hand-b and "
+                    "r-sort-netto-kbh would match them at priority 0 and disagree."
+                ),
+                (
+                    "Nothing was written. Change or remove one of those rules in "
+                    "rules.toml, or type s to skip."
+                ),
+            ]
+            blocks = [block.splitlines() for block in stdout.split("\n\n")]
+            assert blocks[1] == [_ASKED + explained[0], explained[1]]
+            assert blocks[3] == [_ASKED + explained[0], explained[1]]
+            assert _saved(profile_file) == before
+
+    def test_a_zero_amount_group_answered_with_a_category_writes_nothing(
+        self,
+    ) -> None:
+        # Five fees of nothing: the biggest group, so it is asked first.
+        fees = tuple((f"0{day}.03.2026", "Kortgebyr", "0,00") for day in range(1, 6))
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=CURRENT_ROWS + fees)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED
+                + (
+                    "This answer sorts none of them: they have a zero amount, which "
+                    "has no direction, so no category sorts them."
+                ),
+                "Nothing was written. Type t for a transfer, or s to skip.",
+            ]
+            assert _saved(profile_file) == before
+
+    def test_each_reason_a_group_stays_unknown_is_said_in_plain_words(
+        self,
+    ) -> None:
+        # Two fees of nothing join the groceries; the conflict starts after them.
+        fees = (("01.03.2026", "NETTO 7 KBH", "0,00"),) * 2
+        dated = _CONFLICTING_RULES.replace(
+            "\nwhen.", "\nwhen.date_from = 2026-03-02\nwhen."
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=CURRENT_ROWS + fees)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", dated)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "This answer sorts none of them:",
+                (
+                    "  2 of them have a zero amount, which has no direction, so no "
+                    "category sorts them."
+                ),
+                (
+                    "  4 of them: rules r-hand-a, r-hand-b and r-sort-netto-kbh "
+                    "would match them at priority 0 and disagree."
+                ),
+                (
+                    "Nothing was written. Change or remove one of those rules in "
+                    "rules.toml, or type s to skip."
+                ),
+            ]
+            assert _saved(profile_file) == before
+
+    def test_a_conflict_above_the_answer_is_named_at_its_own_priority(self) -> None:
+        # The same two rules, both at priority 5, above the answer's rule.
+        higher = _CONFLICTING_RULES.replace('"\nwhen.', '"\npriority = 5\nwhen.')
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", higher)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+
+            assert stdout.split("\n\n")[1].splitlines()[0] == (
+                _ASKED + "This answer sorts none of them: rules r-hand-a and "
+                "r-hand-b match them at priority 5 and disagree."
+            )
+
+    def test_a_conflict_holding_part_of_a_group_says_how_many_it_holds(
+        self,
+    ) -> None:
+        # The rules start on the 9th: they hold the last two of the groceries.
+        dated = _CONFLICTING_RULES.replace(
+            "\nwhen.", "\nwhen.date_from = 2026-03-09\nwhen."
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", dated)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[:2] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                (
+                    "Unknown because rules r-hand-a and r-hand-b match 2 of them at "
+                    "the same priority and disagree."
+                ),
+            ]
+
+    def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[:2] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                (
+                    "Unknown because rules r-hand-a and r-hand-b match them at the "
+                    "same priority and disagree."
+                ),
+            ]
+
+
+class ChangingSortedTransactionsTests(unittest.TestCase):
+    def test_a_change_to_a_sorted_transaction_is_shown_and_declining_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nn\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            # The group holds 3 unknowns, but its rule also matches the fourth.
+            answered = stdout.split("\n\n")[1].splitlines()
+            assert answered[1:] == [
+                "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
+                "Money affected: in 0.00 DKK, out -200.00 DKK",
+                "It also changes 1 transaction already sorted:",
+                (
+                    "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
+                    "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh"
+                ),
+                _CONFIRM + "Nothing was written.",
+            ]
+            assert _saved(profile_file) == before
+            assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
+
+    def test_a_sorted_row_that_only_gains_an_agreeing_rule_is_not_asked_about(
+        self,
+    ) -> None:
+        # A hand-written rule already sorts one grocery as the answer will.
+        agreeing = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-netto-2"\n'
+            'when.description_contains = "netto 2 kbh"\nthen.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", agreeing)
+            _republish(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _CONFIRM not in stdout
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_confirming_the_change_publishes_it(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            status, _, stderr = sort(profile_file, "groceries\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+
+    def test_an_impact_changed_since_it_was_confirmed_writes_nothing_and_asks_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+            publication = _saved(profile_file)[2]
+            # While `y` is typed, the adjustment is widened to every grocery
+            # and published, as an edit and `budget rebuild` would.
+            widened = _ADJUSTMENT_RULE.replace('"netto 2 kbh"', '"netto"')
+            typed: list[None] = []
+
+            def widen_the_rule() -> None:
+                typed.append(None)
+                if len(typed) == 2:
+                    _write_input(profile_file, "rules.toml", widened)
+                    _republish(profile_file)
+
+            status, stdout, stderr = sort(
+                profile_file, "groceries\ny\nq\n", each_line=widen_the_rule
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            answered = stdout.split("\n\n")[1].splitlines()
+            assert answered[-1] == (
+                _CONFIRM + "What this answer changes has changed since it was "
+                "shown: nothing was written, and it is asked again."
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert rules.read_text(encoding="utf-8") == widened
+            # Only the widened rule's own rebuild published.
+            assert _saved(profile_file)[2] == publication + 1
+
+    def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\nl\nn\nq\n")
+
+            # The list follows the first question, and the question comes again.
+            listed = stdout.split("\n\n")[1].splitlines()[-6:]
+            changes = (
+                ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
+                ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
+                ("2026-03-09", "-60.00", "Netto 91 KBH", "unknown"),
+                ("2026-03-12", "-40.00", "NETTO 2 KBH", "adjustment by r-hand-netto-2"),
+            )
+            assert listed == [
+                _CONFIRM + "Every change:",
+                *(
+                    f"  {day}  joint-current  {amount}  {text}: was {was}, "
+                    "now expense Groceries by r-sort-netto-kbh"
+                    for day, amount, text, was in changes
+                ),
+                _CONFIRM + "Nothing was written.",
             ]
