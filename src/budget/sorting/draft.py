@@ -5,6 +5,7 @@ Nothing is written until Save is chosen; `writing` makes the files' new text
 and `saving` writes it under the lock.
 """
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Final
@@ -218,9 +219,22 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     suggestion = group.transactions[0].description
     say(f"{INDENT}Strategy: {strategy}")
     say(f'{INDENT}Suggestion: "{suggestion}"')
-    pattern = input("Text (Enter keeps suggestion; b goes back): ").strip()
-    return replace(
-        draft,
-        text=TextMatch(strategy, pattern or suggestion),
-        chosen=draft.chosen | {"text"},
-    )
+    while problem := _invalid(
+        text := TextMatch(
+            strategy,
+            input("Text (Enter keeps suggestion; b goes back): ").strip() or suggestion,
+        )
+    ):
+        say(f"Invalid match: {problem}")
+    return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _invalid(text: TextMatch) -> str | None:
+    """Say why a regex will not compile as Gold compiles it, or `None`."""
+    if text.strategy is not Strategy.REGEX:
+        return None
+    try:
+        re.compile(text.pattern, re.IGNORECASE)
+    except re.error as error:
+        return f"{error}; check the regular-expression syntax and try again"
+    return None
