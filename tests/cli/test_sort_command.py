@@ -1421,11 +1421,11 @@ class FilterTests(unittest.TestCase):
             # Change account to the savings account, then save.
             _, stdout, _ = sort(profile_file, "groceries\n2\n3\n7\nq\n")
 
-            assert _section(stdout, "ACCOUNT FILTER")[:4] == [
+            assert _section(stdout, "ACCOUNT FILTER · page 1/1")[:4] == [
                 "[1] Any account [current]",
                 "[2] joint-current",
                 "[3] joint-savings",
-                "[b] Back without changing the account",
+                "Navigation: a number; n next; p previous; b back",
             ]
             criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
             assert criteria[1] == (
