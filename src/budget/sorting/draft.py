@@ -128,7 +128,7 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
         names = {} if impact is None else impact.names
         for line in _criteria(draft, baseline, names):
             say(line)
-        applicable = _shown(impact, group, draft.text)
+        applicable = _shown(impact, group, draft)
         action = _action(applicable=applicable)
         if action in edits:
             draft = edits[action](group, draft, baseline)
@@ -141,12 +141,29 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             return
 
 
-def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
+def _unmatched(draft: _Draft) -> str:
+    """Say that the draft's rule matches none of its group, and what to change.
+
+    With no filter set only the text can be at fault.
+    """
+    lead = "CANNOT APPLY: This answer sorts none of them:"
+    if draft.account is None and draft.sign is None:
+        return (
+            f"{lead} its text matches none of this group. Change it with "
+            "[1] Change text match, or cancel the draft."
+        )
+    return (
+        f"{lead} its criteria match none of this group. Change the text, account "
+        "or direction with [1]-[3], or cancel the draft."
+    )
+
+
+def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     """Show the draft's impact, or why it cannot apply; say whether it can."""
     if impact is None:
         say("Not measured: the input files do not load. Save shows why.")
         return True
-    for line in impact_lines(impact, _matched(text)):
+    for line in impact_lines(impact, _matched(draft.text)):
         say(line)
     say(_direct(impact, group))
     if impact.of_sorted:
@@ -157,11 +174,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
         return True
     say("")
     if not impact.matched & members:
-        say(
-            "CANNOT APPLY: This answer sorts none of them: its text matches none "
-            "of this group. Change it with [1] Change text match, or cancel the "
-            "draft."
-        )
+        say(_unmatched(draft))
         return False
     problem = ineffective_reason(impact, group.transactions[0].transaction_id)
     say(
