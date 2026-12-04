@@ -1298,6 +1298,20 @@ class TextMatchTests(unittest.TestCase):
                 '  Text: [changed; was normalised "netto kbh"] contains "kbh"'
             )
 
+    def test_a_regex_starts_empty_and_empty_text_is_asked_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Regex, Enter with no suggestion to keep, then a pattern.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n4\n\nkbh$\n7\nq\n")
+
+            assert "  Suggestion: none" in stdout.splitlines()
+            assert (
+                _TEXT_ASKED + "Invalid match: enter at least one character"
+            ) in stdout.splitlines()
+            assert _whens(profile_file) == [{"description_regex": "kbh$"}]
+
     def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
