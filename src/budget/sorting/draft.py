@@ -224,6 +224,8 @@ def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> 
     """Suggest the text a strategy starts from: the draft's own, or the group's."""
     if strategy is current.strategy:
         return current.pattern
+    if strategy is Strategy.REGEX:
+        return ""
     if strategy is Strategy.NORMALISED:
         return group.key
     return group.transactions[0].description
@@ -266,7 +268,11 @@ def _strategy(
 def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
     """Ask the text for a strategy until it is valid; `None` if `b` goes back."""
     say(f"{INDENT}Strategy: {strategy}")
-    say(f'{INDENT}Suggestion: "{suggestion}"')
+    say(
+        f'{INDENT}Suggestion: "{suggestion}"'
+        if suggestion
+        else f"{INDENT}Suggestion: none"
+    )
     while True:
         typed = input("Text (Enter keeps suggestion; b goes back): ").strip()
         if typed.lower() == "b":
@@ -279,7 +285,9 @@ def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
 
 
 def _invalid(text: TextMatch) -> str | None:
-    """Say why a regex will not compile as Gold compiles it, or `None`."""
+    """Say why the text cannot make a rule, empty or a bad regex, or `None`."""
+    if not text.pattern:
+        return "enter at least one character"
     if text.strategy is not Strategy.REGEX:
         return None
     try:
