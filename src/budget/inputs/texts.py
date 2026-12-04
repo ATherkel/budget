@@ -25,3 +25,12 @@ def normalise(description: str) -> str:
     normalise to one text, which `description_normalised` tests.
     """
     return " ".join(_NUMBERS.sub(" ", fold(description)).split())
+
+
+def keeps_a_letter(text: str) -> bool:
+    """Say whether a text keeps a letter once normalised.
+
+    One that keeps none, such as "123456" or "250,00", normalises to a text
+    unrelated references share, so it tells them apart no better than nothing.
+    """
+    return any(character.isalpha() for character in normalise(text))

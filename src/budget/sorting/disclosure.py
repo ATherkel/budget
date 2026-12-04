@@ -11,12 +11,14 @@ from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
 
 
-def impact_lines(impact: Impact) -> tuple[str, ...]:
+def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
     """Say what the added rules match in future, the counts and the money moved.
 
-    Money in and out are summed apart in each currency, never netted.
+    `matched` says which descriptions the answer's rule matches, as
+    "description is exactly ..." does. Money in and out are summed apart in
+    each currency, never netted.
     """
-    lines = [_future(rule, impact) for rule in impact.added]
+    lines = [_future(rule, impact, matched) for rule in impact.added]
     lines.append(
         f"Newly sorted {len(impact.of('newly sorted'))}, "
         f"sorted differently {len(impact.of('sorted differently'))}, "
@@ -146,15 +148,11 @@ def _outcome(outcome: Outcome, impact: Impact) -> str:
     return " ".join(words)
 
 
-def _future(rule: Rule, impact: Impact) -> str:
+def _future(rule: Rule, impact: Impact, matched: str) -> str:
     """Say which future transactions a rule matches, and what it makes them."""
-    texts = " or ".join(f'"{text}"' for text in rule.when.description_normalised)
     match rule.then:
         case AssignCategory(category_id=category_id):
             outcome = f"sorted as {impact.names.get(category_id, category_id)}"
         case _:
             outcome = "marked as transfer"
-    return (
-        f"Future transactions whose normalised description is {texts} "
-        f"are {outcome} too."
-    )
+    return f"Future transactions whose {matched} are {outcome} too."
