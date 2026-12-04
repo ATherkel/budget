@@ -9,8 +9,9 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
@@ -19,6 +20,37 @@ from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
+
+
+class Strategy(StrEnum):
+    """How a rule's text is compared with a description."""
+
+    EXACT = "exact"
+    CONTAINS = "contains"
+    STARTS_WITH = "starts with"
+    REGEX = "regex"
+    NORMALISED = "normalised"
+
+
+@dataclass(frozen=True)
+class TextMatch:
+    """The text a rule matches descriptions with, and how."""
+
+    strategy: Strategy
+    pattern: str
+
+    @override
+    def __str__(self) -> str:
+        """Say it as the draft shows it, such as `contains "netto"`."""
+        return f'{self.strategy} "{self.pattern}"'
+
+
+def group_text(group: UnknownGroup) -> TextMatch:
+    """Return the text a group's own rule matches: normalised, or exact without it.
+
+    A description that normalises to no letters is matched by its exact text.
+    """
+    return TextMatch(Strategy.EXACT if group.exact else Strategy.NORMALISED, group.key)
 
 
 @dataclass(frozen=True)
@@ -34,7 +66,11 @@ class NewCategory:
 
 
 def replacements(
-    profile: Profile, group: UnknownGroup, answer: str, new: NewCategory | None
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    new: NewCategory | None,
+    text: TextMatch,
 ) -> Replacements:
     """Read the files and return their new text, taxonomy first."""
     writes: dict[Path, str] = {}
@@ -47,7 +83,7 @@ def replacements(
     else:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
-    writes[rules] = _with_rule(rules, group, then)
+    writes[rules] = _with_rule(rules, group, _condition(text), then)
     return writes
 
 
@@ -123,21 +159,29 @@ def _with_category(
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
 
 
-def _condition(group: UnknownGroup) -> str:
-    """Return the rule's `when` line: the group's normalised text, or its exact one.
+def _condition(text: TextMatch) -> str:
+    """Return the rule's `when` line for its text.
 
-    An exact group's text holds no letters, so the regex ignoring case cannot
-    widen it. It is anchored at the very start and end of the text, since `$`
-    would also match before a final newline.
+    Exact text is a regex of the escaped text, anchored at the very start and
+    end, since `$` would also match before a final newline.
     """
-    if group.exact:
-        pattern = rf"\A{re.escape(group.key)}\Z"
-        return f"when.description_regex = {toml_string(pattern)}"
-    return f"when.description_normalised = {toml_string(group.key)}"
+    pattern = text.pattern
+    match text.strategy:
+        case Strategy.EXACT:
+            key, pattern = "description_regex", rf"\A{re.escape(pattern)}\Z"
+        case Strategy.CONTAINS:
+            key = "description_contains"
+        case Strategy.STARTS_WITH:
+            key = "description_starts_with"
+        case Strategy.REGEX:
+            key = "description_regex"
+        case Strategy.NORMALISED:
+            key = "description_normalised"
+    return f"when.{key} = {toml_string(pattern)}"
 
 
-def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
-    """Return `rules.toml` with one more rule, matching the group's text.
+def _with_rule(path: Path, group: UnknownGroup, condition: str, then: str) -> str:
+    """Return `rules.toml` with one more rule, named for the group.
 
     Its ID is suffixed past every ID the file already holds.
     """
@@ -157,7 +201,7 @@ def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
             f"# sorted: {group.key}",
             "[[rule]]",
             f"id = {toml_string(rule_id)}",
-            _condition(group),
+            condition,
             then,
         ]
     )
