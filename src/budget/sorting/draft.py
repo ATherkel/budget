@@ -41,6 +41,7 @@ _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
 _DIRECTION: Final = "3"
 _OUTCOME: Final = "4"
+_PRIORITY_ACTION: Final = "5"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
 _ACTIONS: Final = {
@@ -48,6 +49,7 @@ _ACTIONS: Final = {
     _ACCOUNT: "Change account",
     _DIRECTION: "Change direction",
     _OUTCOME: "Change outcome",
+    _PRIORITY_ACTION: "Change priority",
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
@@ -81,6 +83,7 @@ class _Field(StrEnum):
     ACCOUNT = "account"
     SIGN = "sign"
     OUTCOME = "outcome"
+    PRIORITY = "priority"
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ class _Draft:
     account: str | None = None
     # The one amount sign it matches, or `None` for both.
     sign: Sign | None = None
+    priority: int = _PRIORITY
     chosen: frozenset[_Field] = frozenset()
 
     def marked(self, field: _Field) -> "_Draft":
@@ -107,10 +111,17 @@ class _Draft:
         return self.answer, self.new
 
     @property
-    def when(self) -> tuple[str, ...]:
-        """Return the rule's condition lines."""
+    def lines(self) -> tuple[str, ...]:
+        """Return the rule's lines between its ID and its outcome.
+
+        A priority is written only when it is not the one a rule has by default.
+        """
         filters = {"account": self.account, "amount_sign": self.sign}
+        priority = (
+            () if self.priority == _PRIORITY else (f"priority = {self.priority}",)
+        )
         return (
+            *priority,
             condition(self.text),
             *(
                 f"when.{key} = {toml_string(value)}"
@@ -137,11 +148,12 @@ def classify(
         _ACCOUNT: lambda draft: _change_account(group, draft),
         _DIRECTION: _change_direction,
         _OUTCOME: lambda draft: _change_outcome(profile, draft, new),
+        _PRIORITY_ACTION: _change_priority,
     }
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, draft.answer, draft.new, draft.when)
+        return replacements(profile, group, draft.answer, draft.new, draft.lines)
 
     while True:
         impact = assess(profile, writes())
@@ -363,6 +375,9 @@ def _criteria(
         chosen=_Field.OUTCOME in chosen,
         shown=lambda o: _outcome(o, names),
     )
+    priority = _marker(
+        draft.priority, baseline.priority, chosen=_Field.PRIORITY in chosen
+    )
     return (
         "",
         "FUTURE MATCHING CRITERIA",
@@ -370,7 +385,7 @@ def _criteria(
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
         f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
-        f"{INDENT}Priority: [default] {_PRIORITY}",
+        f"{INDENT}Priority: {priority} {draft.priority}",
         "",
         "WHAT WOULD CHANGE",
     )
@@ -488,6 +503,30 @@ def _category(
     ]
     index = paged("OUTCOME", labels, "Outcome: ")
     return None if index is None else offered[index][0]
+
+
+def _change_priority(draft: _Draft) -> _Draft:
+    """Ask the draft's priority as an exact integer; `b` keeps it as it was."""
+    say("")
+    say(f"Current priority: {draft.priority}")
+    priority = _exact_priority(draft.priority)
+    if priority is None:
+        return draft
+    return replace(draft, priority=priority).marked(_Field.PRIORITY)
+
+
+def _exact_priority(current: int) -> int | None:
+    """Ask an integer until one is typed; Enter keeps the current, `b` goes back."""
+    while True:
+        typed = input(f"Exact priority [current {current}]: ").strip()
+        if typed.lower() == "b":
+            return None
+        if not typed:
+            return current
+        try:
+            return int(typed)
+        except ValueError:
+            say("Priority must be an integer, or b for Back.")
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
