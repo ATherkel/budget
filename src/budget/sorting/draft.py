@@ -370,14 +370,20 @@ def _change_outcome(profile: Profile, draft: _Draft) -> _Draft:
     """
     say("")
     say("WHAT SHOULD THIS RULE DO?")
-    category = " [current]" if draft.answer != "t" else ""
-    say(f"[1] Assign a category{category}")
-    say("[2] Treat as a transfer between accounts")
+    transfer = draft.answer == "t"
+    say(f"[1] Assign a category{'' if transfer else ' [current]'}")
+    say(f"[2] Treat as a transfer between accounts{' [current]' if transfer else ''}")
     say("[3] Back")
-    while (typed := input("Outcome: ").strip()) != "1":
+    while (typed := input("Outcome: ").strip()) not in {"1", "2"}:
         if typed == "3":
             return draft
         say("Enter 1-3.")
+    if typed == "2":
+        say(
+            "This creates a transfer claim. It remains unresolved until the "
+            "classifier finds the matching transaction on the other account."
+        )
+        return replace(draft, answer="t", new=None, chosen=draft.chosen | {"outcome"})
     chosen = _category(profile, draft.answer)
     if chosen is None:
         return draft
