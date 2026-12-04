@@ -112,13 +112,13 @@ class Impact:
     priorities: Mapping[str, int]
 
     def answers(self, transaction_ids: Collection[str]) -> bool:
-        """Say whether it classifies any of them otherwise, not only by more rules.
+        """Say whether it newly sorts any of them, or leaves one waiting.
 
-        A transfer claim left waiting for its other leg counts: its review
-        item changes, though it stays unknown.
+        A transfer claim left waiting for its other leg counts, though it
+        stays unknown; a review kind changing alone does not.
         """
         return any(
-            replace(c.before, rule_ids=()) != replace(c.after, rule_ids=())
+            kind(c) in {"newly sorted", "waiting"}
             for c in self.changes
             if c.transaction.transaction_id in transaction_ids
         )
