@@ -36,6 +36,8 @@ _ASKED = (
     "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
     "[q] quit  or type a word to search: "
 )
+# The question a draft's next actions ask, held without the answer typed.
+_ACTION = "Action: "
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 
 type Row = tuple[str, str, str]
@@ -205,10 +207,10 @@ class SortingEverythingTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             answers = [
-                *("n", "Dagligvarer", "Mad", ""),  # netto kbh, a new group
-                "t",  # fra lønkonto
-                *("n", "Løn", "Indkomst", ""),  # løn marts, offered income
-                "t",  # til opsparing, the other leg
+                *("n", "Dagligvarer", "Mad", "", "7"),  # netto kbh, a new group
+                *("t", "7"),  # fra lønkonto
+                *("n", "Løn", "Indkomst", "", "7"),  # løn marts, offered income
+                *("t", "7"),  # til opsparing, the other leg
             ]
 
             status, stdout, stderr = sort(profile_file, "\n".join(answers) + "\n")
@@ -232,12 +234,12 @@ class ProductionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), name="production")
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            # The answer's impact, the backup line, then the progress line.
-            backup = stdout.split("\n\n")[1].splitlines()[-2]
-            assert backup.startswith("Backup   backup set ")
+            # Save after the impact, the backup line, then the progress line.
+            backup = stdout.split("\n\n")[2].splitlines()[-2]
+            assert backup.startswith(_ACTION + "Backup   backup set ")
             assert backup.endswith(" written")
 
     def test_a_failure_after_gold_published_is_still_followed_by_a_backup_set(
@@ -249,11 +251,11 @@ class ProductionTests(unittest.TestCase):
         ):
             profile_file = _sortable(Path(directory), name="production")
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
-            sort(profile_file, "groceries\nq\n")
+            sort(profile_file, "groceries\n7\nq\n")
             _refuse_deleting_gold_results(profile_file)
             sets = set(load_profile_file(profile_file).backup_path(".").iterdir())
 
-            status, stdout, stderr = sort(profile_file, "t\nq\n")
+            status, stdout, stderr = sort(profile_file, "t\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "the answer was published as publication" in stderr
@@ -271,7 +273,7 @@ class ProductionTests(unittest.TestCase):
         ):
             profile_file = _sortable(Path(directory), name="production")
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
-            sort(profile_file, "groceries\nq\n")
+            sort(profile_file, "groceries\n7\nq\n")
             _refuse_deleting_gold_results(profile_file)
             # The clock names the set after a folder that already exists.
             profile = load_profile_file(profile_file)
@@ -280,7 +282,7 @@ class ProductionTests(unittest.TestCase):
             clock.now.return_value = _NOW
 
             with mock.patch("budget.sorting.saving.datetime", clock):
-                status, _, stderr = sort(profile_file, "t\nq\n")
+                status, _, stderr = sort(profile_file, "t\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "the answer was published as publication" in stderr
@@ -300,7 +302,7 @@ class ProductionTests(unittest.TestCase):
             dirty.stdout = " M src/budget/sorting.py\n"
 
             with mock.patch("subprocess.run", return_value=dirty):
-                status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+                status, stdout, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "uncommitted" in stderr
@@ -325,7 +327,7 @@ class ProductionTests(unittest.TestCase):
             with mock.patch("subprocess.run", side_effect=git):
                 status, _, stderr = sort(
                     profile_file,
-                    "groceries\nq\n",
+                    "groceries\n7\nq\n",
                     each_line=lambda: edited.append(True),
                 )
 
@@ -350,7 +352,7 @@ class ProductionTests(unittest.TestCase):
             clock.now.return_value = _NOW
 
             with mock.patch("budget.sorting.saving.datetime", clock):
-                status, _, stderr = sort(profile_file, "groceries\nq\n")
+                status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert stderr.startswith(
@@ -377,7 +379,7 @@ class ProductionTests(unittest.TestCase):
                 stray.write_bytes(b"SQLite format 3\x00")
 
             status, _, stderr = sort(
-                profile_file, "groceries\nq\n", each_line=add_a_store_no_set_covers
+                profile_file, "groceries\n7\nq\n", each_line=add_a_store_no_set_covers
             )
 
             assert status == EXIT_REFUSED_ENVIRONMENT
@@ -395,7 +397,7 @@ class ProductionTests(unittest.TestCase):
             stray = load_profile_file(profile_file).stores / "extra.db"
             stray.write_bytes(b"SQLite format 3\x00")
 
-            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "extra.db" in stderr
@@ -408,7 +410,7 @@ class QuittingTests(unittest.TestCase):
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             # No `q`: the input ends at the next question.
-            status, _, stderr = sort(profile_file, "groceries\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
@@ -500,7 +502,7 @@ class CategoryListTests(unittest.TestCase):
             _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
 
             # "r" is in groceries and rent, not in eating out.
-            status, stdout, stderr = sort(profile_file, "r\n2\nq\n")
+            status, stdout, stderr = sort(profile_file, "r\n2\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert stdout.split("\n\n")[1].splitlines() == [
@@ -543,7 +545,7 @@ class CategoryListTests(unittest.TestCase):
             rules = load_profile_file(profile_file).input_file("rules.toml")
             before = rules.read_bytes()
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             assert rules.read_bytes() == before
             assert stdout.split("\n\n")[1].splitlines() == [
@@ -604,7 +606,7 @@ class SuggestionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", BANK_NAMED)
 
-            sort(profile_file, "\nq\n")
+            sort(profile_file, "\n7\nq\n")
 
             rules = tomllib.loads(
                 load_profile_file(profile_file)
@@ -632,7 +634,7 @@ class RefusedAnswerTests(unittest.TestCase):
             )
             saved = _saved(profile_file)
 
-            status, stdout, stderr = sort(profile_file, "t\nq\n")
+            status, stdout, stderr = sort(profile_file, "t\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert rules.read_bytes() == before
@@ -649,7 +651,7 @@ class MonthTableTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nm\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nm\nq\n")
 
             lines = stdout.splitlines()
             start = next(i for i, line in enumerate(lines) if "Month  " in line)
@@ -666,7 +668,7 @@ class AnsweringATransferTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
 
             # Skip the groceries and the salary; claim the two transfer legs.
-            status, _, stderr = sort(profile_file, "s\nt\ns\nt\nq\n")
+            status, _, stderr = sort(profile_file, "s\nt\n7\ns\nt\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             types = _types(profile_file)
@@ -684,11 +686,11 @@ class UnpairedTransferTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
 
             # No other account holds a leg the groceries could pair with.
-            status, stdout, stderr = sort(profile_file, "t\nq\n")
+            status, stdout, stderr = sort(profile_file, "t\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             blocks = stdout.split("\n\n")
-            assert blocks[2].splitlines()[0].startswith('"fra lønkonto": ')
+            assert blocks[3].splitlines()[0].startswith('"fra lønkonto": ')
             assert stdout.endswith(
                 "4 transactions are marked as transfer but not paired yet: run "
                 "budget review --kind unmatched-transfer (or ambiguous-transfer) "
@@ -710,7 +712,7 @@ class RuleIdTests(unittest.TestCase):
                 'then.category = "groceries"\n',
             )
 
-            status, _, stderr = sort(profile_file, "groceries\nq\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             rules = tomllib.loads(
@@ -736,7 +738,7 @@ class SafeSavingTests(unittest.TestCase):
 
             # Another command holds the lock while the answer is saved.
             with writer_lock(load_profile_file(profile_file)):
-                status, _, stderr = sort(profile_file, "groceries\nq\n")
+                status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "nothing was written" in stderr
@@ -757,7 +759,7 @@ class SafeSavingTests(unittest.TestCase):
                     free.append(False)
 
             # The new category's name, its new group and that group's direction.
-            sort(profile_file, "n\nDagligvarer\nMad\n\nq\n", each_line=take_the_lock)
+            sort(profile_file, "n\nDagligvarer\nMad\n\n7\nq\n", each_line=take_the_lock)
 
             assert free[1:4] == [True, True, True]
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
@@ -777,7 +779,7 @@ class SafeSavingTests(unittest.TestCase):
             )
             before = _saved(profile_file)
 
-            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "budget rebuild --from silver" in stderr
@@ -790,13 +792,13 @@ class SafeSavingTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
-            sort(profile_file, "groceries\nq\n")
+            sort(profile_file, "groceries\n7\nq\n")
             _refuse_deleting_gold_results(profile_file)
             rules_before, _, publication = _saved(profile_file)
 
             # The next group is the savings leg; Gold commits it, then fails
             # deleting the results it no longer retains.
-            status, stdout, stderr = sort(profile_file, "t\nq\n")
+            status, stdout, stderr = sort(profile_file, "t\n7\nq\n")
 
             rules_after, _, current = _saved(profile_file)
             assert current == publication + 1
@@ -823,7 +825,7 @@ class SafeSavingTests(unittest.TestCase):
             with mock.patch(
                 "budget.gold.store._cleanup_after_move", side_effect=KeyboardInterrupt
             ):
-                status, _, stderr = sort(profile_file, "groceries\nq\n")
+                status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert stderr.startswith(
@@ -844,7 +846,7 @@ class SafeSavingTests(unittest.TestCase):
             # `n` writes the taxonomy first; the rules file refuses the second write.
             rules.chmod(stat.S_IREAD)
             try:
-                status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+                status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\n7\nq\n")
             finally:
                 rules.chmod(stat.S_IREAD | stat.S_IWRITE)
 
@@ -867,7 +869,9 @@ class SafeSavingTests(unittest.TestCase):
             refused = OSError(errno.EIO, "Input/output error")
             try:
                 with mock.patch.object(Path, "write_bytes", side_effect=refused):
-                    status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+                    status, _, stderr = sort(
+                        profile_file, "n\nDagligvarer\nMad\n\n7\nq\n"
+                    )
             finally:
                 rules.chmod(stat.S_IREAD | stat.S_IWRITE)
 
@@ -890,7 +894,7 @@ class AnsweringANewCategoryTests(unittest.TestCase):
 
             # Name, then a group not yet in the taxonomy, then Enter for the
             # direction the group's negative sum suggests.
-            status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+            status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             taxonomy = tomllib.loads(
@@ -919,7 +923,7 @@ class AnsweringANewCategoryInAnExistingGroupTests(unittest.TestCase):
             )
 
             # The group's ID is "food"; the person types its name, in any case.
-            status, _, stderr = sort(profile_file, "n\nSnacks\nmAD\nq\n")
+            status, _, stderr = sort(profile_file, "n\nSnacks\nmAD\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             taxonomy = tomllib.loads(
@@ -937,7 +941,7 @@ class AnsweringACategoryTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            status, _, stderr = sort(profile_file, "groceries\nq\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file) == {
@@ -955,7 +959,7 @@ class AnsweringACategoryTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            sort(profile_file, "groceries\nq\n")
+            sort(profile_file, "groceries\n7\nq\n")
 
             rules = tomllib.loads(
                 load_profile_file(profile_file)
@@ -979,7 +983,7 @@ class AnsweringACategoryTests(unittest.TestCase):
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             # Skip the savings leg, the only other group.
-            _, stdout, _ = sort(profile_file, "groceries\ns\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\ns\n")
 
             types = _types(profile_file)
             assert (types["STRAßE 12"], types["Straße 7"]) == ("expense", "expense")
@@ -992,14 +996,15 @@ class AnsweringACategoryTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             # 4 of the 7 are groceries; the salary and both transfer legs are
             # left, 20000.00 + 500.00 in and 500.00 out, never netted.
-            # The answer's impact comes first, then the one progress line.
-            progress = stdout.split("\n\n")[1].splitlines()[-1]
+            # The answer's impact comes first, then Save and the one progress line.
+            progress = stdout.split("\n\n")[2].splitlines()[-1]
             assert progress == (
-                "Sorted 4 of 7 (57%), 3 unknown left: in 20500.00 DKK, out -500.00 DKK"
+                _ACTION + "Sorted 4 of 7 (57%), 3 unknown left: "
+                "in 20500.00 DKK, out -500.00 DKK"
             )
 
 
@@ -1011,7 +1016,7 @@ class ImpactTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             # The 4 groceries were unknown; the other 3 stay as they were.
             impact = stdout.split("\n\n")[1].splitlines()[:3]
@@ -1040,7 +1045,7 @@ class ImpactTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", "format = 1\n")
             before = _saved(profile_file)
 
-            status, _, stderr = sort(profile_file, "groceries\nq\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert status == EXIT_REFUSED_ENVIRONMENT
             assert "run `budget rebuild`" in stderr
@@ -1053,7 +1058,7 @@ class ImpactTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
 
             # No other account holds a leg the groceries could pair with.
-            _, stdout, _ = sort(profile_file, "t\nq\n")
+            _, stdout, _ = sort(profile_file, "t\n7\nq\n")
 
             impact = stdout.split("\n\n")[1].splitlines()[1:3]
             assert impact == [
@@ -1066,7 +1071,7 @@ class ImpactTests(unittest.TestCase):
             profile_file = _sortable(Path(directory))
 
             # Claim "fra lønkonto", then "til opsparing", its other leg.
-            _, stdout, _ = sort(profile_file, "s\nt\ns\nt\nq\n")
+            _, stdout, _ = sort(profile_file, "s\nt\n7\ns\nt\n7\nq\n")
 
             counts = [line for line in stdout.splitlines() if "Newly sorted" in line]
             assert counts[-1].endswith(
@@ -1099,6 +1104,30 @@ _CONFLICTING_RULES = (
     'when.description_contains = "kbh"\nthen.category = "snacks"\n'
 )
 _SNACKS = '\n[category.snacks]\nname = "Snacks"\ngroup = "food"\n'
+
+
+class DraftTests(unittest.TestCase):
+    def test_an_answer_waits_for_save_and_cancel_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            # Groceries for "netto kbh", cancel, then quit at the same group.
+            status, stdout, stderr = sort(profile_file, "groceries\n8\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            lines = stdout.splitlines()
+            assert "NEXT ACTIONS" in lines, stdout
+            actions = lines.index("NEXT ACTIONS")
+            assert lines[actions : actions + 4] == [
+                "NEXT ACTIONS",
+                "[7] Save",
+                "[8] Cancel draft",
+                _ACTION + "Nothing was written.",
+            ]
+            assert _saved(profile_file) == before
+            assert lines[actions + 5].startswith('"netto kbh": 4 transactions')
 
 
 class IneffectiveAnswerTests(unittest.TestCase):
@@ -1140,7 +1169,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", higher)
             _republish(profile_file)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             assert stdout.split("\n\n")[1].splitlines()[0] == (
                 _ASKED + "This answer sorts none of them: rules r-hand-a and "
@@ -1178,7 +1207,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _republish(profile_file)
             before = _saved(profile_file)
 
-            status, stdout, stderr = sort(profile_file, "groceries\nn\nq\n")
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nn\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             # The group holds 3 unknowns, but its rule also matches the fourth.
@@ -1191,8 +1220,11 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                     "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
                     "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh"
                 ),
-                _CONFIRM + "Nothing was written.",
             ]
+            # Save asks once more, since a sorted transaction changes.
+            assert stdout.split("\n\n")[2].splitlines()[-1] == (
+                _ACTION + _CONFIRM + "Nothing was written."
+            )
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
 
@@ -1210,7 +1242,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", agreeing)
             _republish(profile_file)
 
-            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert _CONFIRM not in stdout
@@ -1223,7 +1255,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
             _republish(profile_file)
 
-            status, _, stderr = sort(profile_file, "groceries\ny\nq\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\ny\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
@@ -1249,13 +1281,15 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                     _republish(profile_file)
 
             status, stdout, stderr = sort(
-                profile_file, "groceries\ny\nq\n", each_line=widen_the_rule
+                profile_file, "groceries\n7\ny\nq\n", each_line=widen_the_rule
             )
 
             assert (status, stderr) == (EXIT_OK, "")
-            answered = stdout.split("\n\n")[1].splitlines()
+            answered = stdout.split("\n\n")[2].splitlines()
             assert answered[-1] == (
-                _CONFIRM + "What this answer changes has changed since it was "
+                _ACTION
+                + _CONFIRM
+                + "What this answer changes has changed since it was "
                 "shown: nothing was written, and it is asked again."
             )
             rules = load_profile_file(profile_file).input_file("rules.toml")
@@ -1270,10 +1304,10 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
             _republish(profile_file)
 
-            _, stdout, _ = sort(profile_file, "groceries\nl\nn\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nq\n")
 
             # The list follows the first question, and the question comes again.
-            listed = stdout.split("\n\n")[1].splitlines()[-6:]
+            listed = stdout.split("\n\n")[2].splitlines()[-6:]
             changes = (
                 ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
                 ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
@@ -1281,7 +1315,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 ("2026-03-12", "-40.00", "NETTO 2 KBH", "adjustment by r-hand-netto-2"),
             )
             assert listed == [
-                _CONFIRM + "Every change:",
+                _ACTION + _CONFIRM + "Every change:",
                 *(
                     f"  {day}  joint-current  {amount}  {text}: was {was}, "
                     "now expense Groceries by r-sort-netto-kbh"
@@ -1325,7 +1359,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), current=_REFERENCES)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            status, _, stderr = sort(profile_file, "groceries\nq\n")
+            status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             types = _types(profile_file)
@@ -1337,7 +1371,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), current=repeated)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             assert stdout.startswith('"123456": 2 transactions, -40.00 DKK in total')
             profile = load_profile_file(profile_file)
@@ -1362,7 +1396,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), current=dates)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             assert stdout.startswith('"01-03-2026": 1 transaction, -10.00 DKK')
             types = _types(profile_file)
@@ -1380,7 +1414,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), current=amounts)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             assert stdout.startswith('"1.234,56": 1 transaction, -20.00 DKK')
             types = _types(profile_file)
@@ -1391,7 +1425,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             profile_file = _sortable(Path(directory), current=_REFERENCES)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            _, stdout, _ = sort(profile_file, "groceries\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             impact = stdout.split("\n\n")[1].splitlines()
             assert impact[0] == (
