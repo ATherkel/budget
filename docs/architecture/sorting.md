@@ -25,6 +25,7 @@ type: architecture
 | --- | --- |
 | `grouping` | The unknown groups, and the rule conflicts and unpaired transfer claims that hold them |
 | `suggestion` | The categories to answer with, and the one the bank label suggests |
+| `text_match` | The text a sorted rule matches: its strategy, its `when` line and whether it is valid |
 | `writing` | An answer's new `rules.toml` and `taxonomy.toml` text |
 | `impact` | What that text changes, by Gold's own classifier |
 | `disclosure` | What is said about the impact before saving |

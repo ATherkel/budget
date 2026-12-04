@@ -5,13 +5,11 @@ The person is asked everything first, with no lock held; the files are read
 and their new text made only once `saving` holds the writer lock.
 """
 
-import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
-from typing import Any, override
+from typing import Any
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
@@ -19,38 +17,8 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
+from budget.sorting.text_match import TextMatch, condition
 from budget.suggesting import slug, toml_string, unique_id
-
-
-class Strategy(StrEnum):
-    """How a rule's text is compared with a description."""
-
-    EXACT = "exact"
-    CONTAINS = "contains"
-    STARTS_WITH = "starts with"
-    REGEX = "regex"
-    NORMALISED = "normalised"
-
-
-@dataclass(frozen=True)
-class TextMatch:
-    """The text a rule matches descriptions with, and how."""
-
-    strategy: Strategy
-    pattern: str
-
-    @override
-    def __str__(self) -> str:
-        """Say it as the draft shows it, such as `contains "netto"`."""
-        return f'{self.strategy} "{self.pattern}"'
-
-
-def group_text(group: UnknownGroup) -> TextMatch:
-    """Return the text a group's own rule matches: normalised, or exact without it.
-
-    A description that normalises to no letters is matched by its exact text.
-    """
-    return TextMatch(Strategy.EXACT if group.exact else Strategy.NORMALISED, group.key)
 
 
 @dataclass(frozen=True)
@@ -83,7 +51,7 @@ def replacements(
     else:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
-    writes[rules] = _with_rule(rules, group, _condition(text), then)
+    writes[rules] = _with_rule(rules, group, condition(text), then)
     return writes
 
 
@@ -157,27 +125,6 @@ def _with_category(
     )
     separator = "" if text.endswith("\n") else "\n"
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
-
-
-def _condition(text: TextMatch) -> str:
-    """Return the rule's `when` line for its text.
-
-    Exact text is a regex of the escaped text, anchored at the very start and
-    end, since `$` would also match before a final newline.
-    """
-    pattern = text.pattern
-    match text.strategy:
-        case Strategy.EXACT:
-            key, pattern = "description_regex", rf"\A{re.escape(pattern)}\Z"
-        case Strategy.CONTAINS:
-            key = "description_contains"
-        case Strategy.STARTS_WITH:
-            key = "description_starts_with"
-        case Strategy.REGEX:
-            key = "description_regex"
-        case Strategy.NORMALISED:
-            key = "description_normalised"
-    return f"when.{key} = {toml_string(pattern)}"
 
 
 def _with_rule(path: Path, group: UnknownGroup, condition: str, then: str) -> str:
