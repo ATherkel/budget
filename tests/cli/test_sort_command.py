@@ -1260,6 +1260,22 @@ class TextMatchTests(unittest.TestCase):
                 "4 in this group and 3 elsewhere."
             ) in impact
 
+    def test_text_matching_none_of_the_group_cannot_apply_and_names_text_match(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "zzz", which no description holds, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nzzz\n8\nq\n")
+
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: its text matches "
+                "none of this group. Change it with [1] Change text match, or "
+                "cancel the draft."
+            ) in stdout.splitlines()
+
     def test_going_back_from_text_match_leaves_the_draft_as_it_was(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
