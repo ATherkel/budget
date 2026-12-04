@@ -1204,12 +1204,13 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a, "
                 "r-hand-b and r-sort-netto-kbh would match them at priority 0 and "
-                "disagree. Change the draft; nothing was written."
+                "disagree. Cancel the draft, then skip the group with s or change "
+                "those rules in rules.toml."
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Nothing was written. Change the draft.",
+                _ACTION + "This draft cannot apply.",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
@@ -1227,8 +1228,8 @@ class IneffectiveAnswerTests(unittest.TestCase):
 
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a and "
-                "r-hand-b match them at priority 5 and disagree. Change the draft; "
-                "nothing was written."
+                "r-hand-b match them at priority 5 and disagree. Cancel the draft, "
+                "then skip the group with s or change those rules in rules.toml."
             ) in stdout.splitlines()
 
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
