@@ -29,6 +29,9 @@ from budget.suggesting import slug, toml_string, unique_id
 
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
+# A draft's next actions, numbered as the prototype numbers them.
+_SAVE: Final = "7"
+_CANCEL: Final = "8"
 
 
 @dataclass(frozen=True)
@@ -90,15 +93,29 @@ def _confirmed(impact: Impact, matched: str) -> bool:
     """
     for line in impact_lines(impact, matched):
         say(line)
+    if impact.of_sorted:
+        for line in sorted_lines(impact):
+            say(line)
+    if not _saving():
+        return False
     if not impact.of_sorted:
         return True
-    for line in sorted_lines(impact):
-        say(line)
     while (typed := input(_CONFIRM).strip().lower()) == "l":
         say("Every change:")
         for change in impact.changes:
             say(change_line(change, impact))
     return typed == "y"
+
+
+def _saving() -> bool:
+    """Offer a draft's next actions until one is chosen; say whether it is Save."""
+    say("")
+    say("NEXT ACTIONS")
+    say(f"[{_SAVE}] Save")
+    say(f"[{_CANCEL}] Cancel draft")
+    while (typed := input("Action: ").strip()) not in {_SAVE, _CANCEL}:
+        pass
+    return typed == _SAVE
 
 
 def _replacements(
