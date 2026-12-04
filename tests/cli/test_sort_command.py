@@ -664,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[4:6] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[5:7] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1151,18 +1151,19 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 8] == [
+            assert lines[actions : actions + 9] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 9].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 10].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1178,9 +1179,10 @@ class DraftTests(unittest.TestCase):
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 3, 4, 7 or 8.",
+                _ACTION + "Enter 1, 2, 3, 4, 5, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1655,6 +1657,24 @@ class OutcomeTests(unittest.TestCase):
             assert then == {"transfer_claim": True}
 
 
+class PriorityTests(unittest.TestCase):
+    def test_a_draft_with_no_rule_to_rank_against_takes_an_exact_priority(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change priority: no other rule matches, so type one; then save.
+            _, stdout, _ = sort(profile_file, "groceries\n5\n5\n7\nq\n")
+
+            assert "Current priority: 0" in stdout.splitlines()
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[4] == "  Priority: [changed; was 0] 5"
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert tomllib.loads(rules.read_text("utf-8"))["rule"][0]["priority"] == 5
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1681,6 +1701,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
