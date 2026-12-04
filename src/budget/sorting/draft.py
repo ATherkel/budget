@@ -7,7 +7,7 @@ and `saving` writes it under the lock.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Final
+from typing import Any, Final
 
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
@@ -20,16 +20,31 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
-from budget.sorting.text_match import Strategy, TextMatch, group_text, invalid
+from budget.sorting.text_match import (
+    Strategy,
+    TextMatch,
+    condition,
+    group_text,
+    invalid,
+)
 from budget.sorting.writing import NewCategory, ask_new_category, replacements
+from budget.suggesting import toml_string
 
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
 _TEXT: Final = "1"
+_ACCOUNT: Final = "2"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
-_ACTIONS: Final = {_TEXT: "Change text match", _SAVE: "Save", _CANCEL: "Cancel draft"}
+_ACTIONS: Final = {
+    _TEXT: "Change text match",
+    _ACCOUNT: "Change account",
+    _SAVE: "Save",
+    _CANCEL: "Cancel draft",
+}
+# What the criteria say of a field left as the group's default.
+_ANY_ACCOUNT: Final = "any account"
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
@@ -47,7 +62,19 @@ class _Draft:
     """The rule being drafted, and which of its fields were chosen explicitly."""
 
     text: TextMatch
+    # The one account it matches, or `None` for any.
+    account: str | None = None
     chosen: frozenset[str] = frozenset()
+
+    @property
+    def when(self) -> tuple[str, ...]:
+        """Return the rule's condition lines."""
+        account = (
+            ()
+            if self.account is None
+            else (f"when.account = {toml_string(self.account)}",)
+        )
+        return (condition(self.text), *account)
 
 
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
@@ -55,10 +82,14 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     new = ask_new_category(profile, group) if answer == "n" else None
     baseline = _Draft(group_text(group))
     draft = baseline
+    edits: Mapping[str, Callable[[UnknownGroup, _Draft, _Draft], _Draft]] = {
+        _TEXT: _change_text,
+        _ACCOUNT: _change_account,
+    }
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, answer, new, draft.text)
+        return replacements(profile, group, answer, new, draft.when)
 
     while True:
         impact = assess(profile, writes())
@@ -67,8 +98,8 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             say(line)
         applicable = _shown(impact, group, draft.text)
         action = _action(applicable=applicable)
-        if action == _TEXT:
-            draft = _change_text(group, draft, baseline)
+        if action in edits:
+            draft = edits[action](group, draft, baseline)
             continue
         if action == _CANCEL or not _reclassifying_confirmed(impact):
             say("Nothing was written.")
@@ -183,20 +214,31 @@ def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> 
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
 
 
-def _marker(field: str, draft: _Draft, baseline: _Draft) -> str:
-    """Mark a field as the group's default, chosen as it was, or changed from it."""
+def _marker(
+    field: str, draft: _Draft, baseline: _Draft, shown: Callable[[Any], str] = str
+) -> str:
+    """Mark a field as the group's default, chosen as it was, or changed from it.
+
+    `shown` says a value of the field as the criteria do.
+    """
     if getattr(draft, field) != getattr(baseline, field):
-        return f"[changed; was {getattr(baseline, field)}]"
+        return f"[changed; was {shown(getattr(baseline, field))}]"
     return "[chosen]" if field in draft.chosen else "[default]"
+
+
+def _account_shown(account: str | None) -> str:
+    """Say an account filter as the criteria do."""
+    return _ANY_ACCOUNT if account is None else account
 
 
 def _criteria(draft: _Draft, baseline: _Draft, outcome: str) -> tuple[str, ...]:
     """Say what the draft's rule will match in future, and what it makes them."""
+    account = _marker("account", draft, baseline, _account_shown)
     return (
         "",
         "FUTURE MATCHING CRITERIA",
         f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
-        f"{INDENT}Account: [default] any account",
+        f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: [default] both directions",
         f"{INDENT}Outcome: [chosen] {outcome}",
         f"{INDENT}Priority: [default] {_PRIORITY}",
@@ -235,6 +277,27 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     if text is None:
         return draft
     return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _change_account(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
+    """Offer any account or one of the group's; return the draft matching it.
+
+    `b` goes back with the draft as it was.
+    """
+    del baseline
+    accounts = (None, *dict.fromkeys(t.account_id for t in group.transactions))
+    say("")
+    say("ACCOUNT FILTER")
+    for number, account in enumerate(accounts, start=1):
+        mark = " [current]" if account == draft.account else ""
+        say(f"[{number}] {account or 'Any account'}{mark}")
+    say("[b] Back without changing the account")
+    numbers = {str(n): a for n, a in enumerate(accounts, start=1)}
+    while (typed := input("Account: ").strip().lower()) not in numbers:
+        if typed == "b":
+            return draft
+        say(f"Enter 1-{len(accounts)} or b.")
+    return replace(draft, account=numbers[typed], chosen=draft.chosen | {"account"})
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
