@@ -1493,6 +1493,25 @@ class OutcomeTests(unittest.TestCase):
             then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
             assert then == {"category": "snacks"}
 
+    def test_categories_past_the_first_six_are_on_the_next_page(self) -> None:
+        # Groceries, then food-1 to food-6: seven categories, so two pages.
+        more = "".join(
+            f'\n[category.food-{n}]\nname = "Food {n}"\ngroup = "food"\n'
+            for n in range(1, 7)
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + more)
+
+            # Change outcome, assign a category, next page, its first, save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n1\nn\n1\n7\nq\n")
+
+            assert _section(stdout, "OUTCOME · page 1/2")[5] == "[6] Category: Food 5"
+            assert _section(stdout, "OUTCOME · page 2/2")[0] == ("[1] Category: Food 6")
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"category": "food-6"}
+
     def test_a_draft_can_become_a_transfer_claim(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
