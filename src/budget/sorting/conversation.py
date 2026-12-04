@@ -14,6 +14,7 @@ from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
+from budget.sorting.answering import classify
 from budget.sorting.disclosure import listed
 from budget.sorting.grouping import (
     UnknownGroup,
@@ -30,7 +31,6 @@ from budget.sorting.suggestion import (
     suggest,
     taxonomy,
 )
-from budget.sorting.writing import classify
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
