@@ -11,7 +11,7 @@ from typing import Final
 from budget.analytics import NothingPublishedError
 from budget.gold.models import ClassificationReviewItem, GoldTransaction
 from budget.gold.store import GoldStore
-from budget.inputs.rules import normalise
+from budget.inputs.texts import keeps_a_letter, normalise
 from budget.profiles import Profile
 
 
@@ -49,8 +49,8 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
 
 
 # The review kinds of a transaction a claim marks as a transfer, though it
-# found no single leg to pair with.
-_UNPAIRED: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
+# found no single leg to pair with: it waits for its other leg.
+UNPAIRED: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
 
 
 def unpaired_claims(profile: Profile) -> frozenset[str]:
@@ -61,7 +61,7 @@ def unpaired_claims(profile: Profile) -> frozenset[str]:
     return frozenset(
         transaction_id
         for item in _review_items(profile)
-        if item.kind in _UNPAIRED
+        if item.kind in UNPAIRED
         for transaction_id in item.transaction_ids
     )
 
@@ -108,12 +108,11 @@ def published(
 def group_key(description: str) -> tuple[str, bool]:
     """Return a description's group text, and whether it is the exact text.
 
-    A normalised text with no letters, such as "" or the "," an amount leaves,
-    tells unrelated references apart no better than nothing does.
+    A description that keeps no letter once normalised is grouped exactly,
+    as `check` refuses a normalised rule for it.
     """
-    normalised = normalise(description)
-    if any(character.isalpha() for character in normalised):
-        return normalised, False
+    if keeps_a_letter(description):
+        return normalise(description), False
     return description, True
 
 
