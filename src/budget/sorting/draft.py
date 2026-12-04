@@ -5,7 +5,6 @@ Nothing is written until Save is chosen; `writing` makes the files' new text
 and `saving` writes it under the lock.
 """
 
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Final
@@ -21,14 +20,8 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
-from budget.sorting.writing import (
-    NewCategory,
-    Strategy,
-    TextMatch,
-    ask_new_category,
-    group_text,
-    replacements,
-)
+from budget.sorting.text_match import Strategy, TextMatch, group_text, invalid
+from budget.sorting.writing import NewCategory, ask_new_category, replacements
 
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
@@ -302,20 +295,7 @@ def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
         if typed.lower() == "b":
             return None
         text = TextMatch(strategy, typed or suggestion)
-        problem = _invalid(text)
+        problem = invalid(text)
         if problem is None:
             return text
         say(f"Invalid match: {problem}")
-
-
-def _invalid(text: TextMatch) -> str | None:
-    """Say why the text cannot make a rule, empty or a bad regex, or `None`."""
-    if not text.pattern:
-        return "enter at least one character"
-    if text.strategy is not Strategy.REGEX:
-        return None
-    try:
-        re.compile(text.pattern, re.IGNORECASE)
-    except re.error as error:
-        return f"{error}; check the regular-expression syntax and try again"
-    return None
