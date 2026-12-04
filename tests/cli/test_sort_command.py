@@ -1465,6 +1465,19 @@ class FilterTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_the_rest_of_a_narrowed_group_is_asked_next(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Sort only the Netto purchases, leaving the refund, then quit.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n2\n7\nq\n")
+
+            # The refund is asked before "fra lønkonto", which comes first by
+            # size, then by text, among the groups of one.
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert shown[1].endswith('"netto kbh": 1 transaction, 15.00 DKK in total')
+
 
 class OutcomeTests(unittest.TestCase):
     def test_a_drafts_category_can_be_changed(self) -> None:
