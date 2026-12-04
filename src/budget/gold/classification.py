@@ -431,9 +431,7 @@ def _outcome(
 ) -> _Outcome:
     """Classify one transaction by the highest-priority rule it matches."""
     matching = [
-        rule
-        for rule in configuration.rules.values()
-        if _matches(rule.when, transaction)
+        rule for rule in configuration.rules.values() if matches(rule.when, transaction)
     ]
     if not matching:
         return _Outcome("unknown", review_kind="unclassified")
@@ -465,7 +463,7 @@ def _outcome(
             )
 
 
-def _matches(when: RuleConditions, transaction: Transaction) -> bool:
+def matches(when: RuleConditions, transaction: Transaction) -> bool:
     """Say whether the transaction meets every condition the rule sets.
 
     A condition the rule leaves unset holds, but a rule that sets none

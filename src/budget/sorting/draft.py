@@ -92,6 +92,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
         return True
     for line in impact_lines(impact, _matched(text)):
         say(line)
+    say(_direct(impact, group))
     if impact.of_sorted:
         for line in sorted_lines(impact):
             say(line)
@@ -104,6 +105,20 @@ def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
         "s or change those rules in rules.toml."
     )
     return False
+
+
+def _direct(impact: Impact, group: UnknownGroup) -> str:
+    """Say how many transactions the rule matches, in the group and elsewhere.
+
+    A match it does not decide counts too, so text reaching other groups shows.
+    """
+    inside = len(impact.matched & {t.transaction_id for t in group.transactions})
+    total = len(impact.matched)
+    noun = "transaction" if total == 1 else "transactions"
+    return (
+        f"Direct matches: the rule would match {total} {noun} directly: "
+        f"{inside} in this group and {total - inside} elsewhere."
+    )
 
 
 def _reclassifying_confirmed(impact: Impact | None) -> bool:
