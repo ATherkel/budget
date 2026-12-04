@@ -143,7 +143,10 @@ def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
     if not impact.answers(members):
         problem = ineffective_reason(impact, group.transactions[0].transaction_id)
         say("")
-        say(f"CANNOT APPLY: {problem} Change the draft; nothing was written.")
+        say(
+            f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
+            "s or change those rules in rules.toml."
+        )
     if not _saving(applicable=problem is None):
         return False
     if not impact.of_sorted:
@@ -168,7 +171,7 @@ def _saving(*, applicable: bool) -> bool:
         if typed == _SAVE and applicable:
             return True
         if typed == _SAVE:
-            say("Nothing was written. Change the draft.")
+            say("This draft cannot apply.")
         else:
             say(f"Enter {_SAVE} or {_CANCEL}.")
     return False
