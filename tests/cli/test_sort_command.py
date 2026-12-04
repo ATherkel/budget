@@ -38,6 +38,8 @@ _ASKED = (
 )
 # The question a draft's next actions ask, held without the answer typed.
 _ACTION = "Action: "
+# The question for a draft's own text, held without the answer typed.
+_TEXT_ASKED = "Text (Enter keeps suggestion; b goes back): "
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 
 type Row = tuple[str, str, str]
@@ -1236,6 +1238,20 @@ class TextMatchTests(unittest.TestCase):
                 "Newly sorted 7, sorted differently 0, made unknown 0, unchanged 0"
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
+
+    def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # A regex missing its closing bracket, then one that compiles.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n4\n[netto\n^netto\n7\nq\n")
+
+            assert (
+                _TEXT_ASKED + "Invalid match: unterminated character set at "
+                "position 0; check the regular-expression syntax and try again"
+            ) in stdout.splitlines()
+            assert _whens(profile_file) == [{"description_regex": "^netto"}]
 
     def test_each_text_strategy_sorts_the_descriptions_it_matches(self) -> None:
         # Exact keeps the suggestion, the first example's whole description;
