@@ -38,6 +38,8 @@ _ASKED = (
 )
 # The question a draft's next actions ask, held without the answer typed.
 _ACTION = "Action: "
+# The question for a draft's own text, held without the answer typed.
+_TEXT_ASKED = "Text (Enter keeps suggestion; b goes back): "
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 
 type Row = tuple[str, str, str]
@@ -140,13 +142,21 @@ def _refuse_deleting_gold_results(profile_file: Path) -> None:
         gold.close()
 
 
-def _section(stdout: str, heading: str) -> list[str]:
-    """The lines under the first `heading`, up to the next blank line."""
+def _sections(stdout: str, heading: str) -> list[list[str]]:
+    """The lines under each `heading`, each up to the next blank line."""
     lines = stdout.splitlines()
     assert heading in lines, stdout
-    start = lines.index(heading) + 1
-    end = lines.index("", start) if "" in lines[start:] else len(lines)
-    return lines[start:end]
+    sections = []
+    for start, line in enumerate(lines, start=1):
+        if line == heading:
+            end = lines.index("", start) if "" in lines[start:] else len(lines)
+            sections.append(lines[start:end])
+    return sections
+
+
+def _section(stdout: str, heading: str) -> list[str]:
+    """The lines under the first `heading`, up to the next blank line."""
+    return _sections(stdout, heading)[0]
 
 
 def _saved(profile_file: Path) -> tuple[bytes | None, bytes | None, int]:
@@ -653,7 +663,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[:2] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[1:3] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1041,6 +1051,10 @@ class ImpactTests(unittest.TestCase):
                 ),
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
+                (
+                    "Direct matches: the rule would match 4 transactions directly: "
+                    "4 in this group and 0 elsewhere."
+                ),
             ]
 
     def test_inputs_changed_since_publishing_refuse_the_answer_and_name_rebuild(
@@ -1136,14 +1150,15 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 4] == [
+            assert lines[actions : actions + 5] == [
                 "NEXT ACTIONS",
+                "[1] Change text match",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 5].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 6].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1155,9 +1170,10 @@ class DraftTests(unittest.TestCase):
             _, stdout, _ = sort(profile_file, "groceries\n9\n8\nq\n")
 
             assert _section(stdout, "NEXT ACTIONS") == [
+                "[1] Change text match",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 7 or 8.",
+                _ACTION + "Enter 1, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1199,6 +1215,182 @@ class DraftTests(unittest.TestCase):
             assert lines[criteria + 7] == "WHAT WOULD CHANGE"
 
 
+def _whens(profile_file: Path) -> list[dict[str, object]]:
+    """Each rule's `when` table, in the order `rules.toml` holds them."""
+    rules = load_profile_file(profile_file).input_file("rules.toml")
+    return [rule["when"] for rule in tomllib.loads(rules.read_text("utf-8"))["rule"]]
+
+
+class TextMatchTests(unittest.TestCase):
+    def test_a_draft_can_match_descriptions_containing_text_of_ones_own(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change text match, contains, "n", then save.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nn\n7\nq\n")
+
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")
+            assert criteria[-1][0] == (
+                '  Text: [changed; was normalised "netto kbh"] contains "n"'
+            )
+            # Every description holds an "n", so the draft now sorts all 7.
+            impact = _sections(stdout, "WHAT WOULD CHANGE")[-1]
+            assert impact[1] == (
+                "Newly sorted 7, sorted differently 0, made unknown 0, unchanged 0"
+            )
+            assert _whens(profile_file) == [{"description_contains": "n"}]
+
+    def test_a_draft_says_how_many_it_matches_in_its_group_and_elsewhere(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "n", then cancel the draft.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nn\n8\nq\n")
+
+            # The 4 Netto rows are the group; the other 3 hold an "n" too.
+            impact = _sections(stdout, "WHAT WOULD CHANGE")[-1]
+            assert (
+                "Direct matches: the rule would match 7 transactions directly: "
+                "4 in this group and 3 elsewhere."
+            ) in impact
+
+    def test_text_matching_none_of_the_group_cannot_apply_and_names_text_match(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "zzz", which no description holds, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nzzz\n8\nq\n")
+
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: its text matches "
+                "none of this group. Change it with [1] Change text match, or "
+                "cancel the draft."
+            ) in stdout.splitlines()
+
+    def test_going_back_from_text_match_leaves_the_draft_as_it_was(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Back from typing contains text, then back from the strategies.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nb\n1\n6\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts == ['  Text: [default] normalised "netto kbh"'] * 3
+            assert "[6] Back without changing text" in _section(stdout, "MATCH TEXT")
+
+    def test_text_changed_back_to_the_groups_own_is_marked_chosen(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "n", then normalised again, keeping its suggestion.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nn\n1\n5\n\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts[-1] == '  Text: [chosen] normalised "netto kbh"'
+
+    def test_a_numbers_only_group_cannot_be_matched_by_normalised_text(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Normalised, refused, then back without changing the text.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n5\n6\n8\nq\n")
+
+            strategies = _section(stdout, "MATCH TEXT")
+            assert strategies[1:6] == [
+                "[1] Exact whole description [current]",
+                "[2] Contains text",
+                "[3] Starts with text",
+                "[4] Regular expression",
+                "[5] Normalised description [unavailable here]",
+            ]
+            assert (
+                "Text strategy: That strategy is unavailable for this draft: "
+                "normalising removes every letter of this description."
+            ) in stdout.splitlines()
+
+    def test_the_drafts_own_strategy_suggests_its_current_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "kbh", then contains again, keeping its suggestion.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nkbh\n1\n2\n\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts[-1] == (
+                '  Text: [changed; was normalised "netto kbh"] contains "kbh"'
+            )
+
+    def test_a_regex_starts_empty_and_empty_text_is_asked_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Regex, Enter with no suggestion to keep, then a pattern.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n4\n\nkbh$\n7\nq\n")
+
+            assert "  Suggestion: none" in stdout.splitlines()
+            assert (
+                _TEXT_ASKED + "Invalid match: enter at least one character"
+            ) in stdout.splitlines()
+            assert _whens(profile_file) == [{"description_regex": "kbh$"}]
+
+    def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # A regex missing its closing bracket, then one that compiles.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n4\n[netto\n^netto\n7\nq\n")
+
+            assert (
+                _TEXT_ASKED + "Invalid match: unterminated character set at "
+                "position 0; check the regular-expression syntax and try again"
+            ) in stdout.splitlines()
+            assert _whens(profile_file) == [{"description_regex": "^netto"}]
+
+    def test_each_text_strategy_sorts_the_descriptions_it_matches(self) -> None:
+        # Exact keeps the suggestion, the first example's whole description, or
+        # types another in a different case; normalised keeps the group's key;
+        # the others type their own text, matched ignoring case.
+        netto = {"NETTO 1234 KBH", "NETTO 5678 KBH", "Netto 91 KBH", "NETTO 2 KBH"}
+        cases = (
+            ("1", "", {"NETTO 1234 KBH"}),
+            ("1", "netto 91 kbh", {"Netto 91 KBH"}),
+            ("3", "netto 5", {"NETTO 5678 KBH"}),
+            ("4", "^netto [12]", {"NETTO 1234 KBH", "NETTO 2 KBH"}),
+            ("5", "", netto),
+        )
+        for strategy, typed, expected in cases:
+            with (
+                self.subTest(strategy=strategy, typed=typed),
+                TemporaryDirectory() as directory,
+            ):
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+                sort(profile_file, f"groceries\n1\n{strategy}\n{typed}\n7\nq\n")
+
+                types = _types(profile_file)
+                assert {text for text, kind in types.items() if kind == "expense"} == (
+                    expected
+                )
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1221,6 +1413,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "those rules in rules.toml."
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
+                "[1] Change text match",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
@@ -1284,6 +1477,10 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert answered[1:] == [
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
+                (
+                    "Direct matches: the rule would match 4 transactions directly: "
+                    "3 in this group and 1 elsewhere."
+                ),
                 "It also changes 1 transaction already sorted:",
                 (
                     "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "

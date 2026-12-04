@@ -5,7 +5,6 @@ The person is asked everything first, with no lock held; the files are read
 and their new text made only once `saving` holds the writer lock.
 """
 
-import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
+from budget.sorting.text_match import TextMatch, condition
 from budget.suggesting import slug, toml_string, unique_id
 
 
@@ -34,7 +34,11 @@ class NewCategory:
 
 
 def replacements(
-    profile: Profile, group: UnknownGroup, answer: str, new: NewCategory | None
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    new: NewCategory | None,
+    text: TextMatch,
 ) -> Replacements:
     """Read the files and return their new text, taxonomy first."""
     writes: dict[Path, str] = {}
@@ -47,7 +51,7 @@ def replacements(
     else:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
-    writes[rules] = _with_rule(rules, group, then)
+    writes[rules] = _with_rule(rules, group, condition(text), then)
     return writes
 
 
@@ -123,21 +127,8 @@ def _with_category(
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
 
 
-def _condition(group: UnknownGroup) -> str:
-    """Return the rule's `when` line: the group's normalised text, or its exact one.
-
-    An exact group's text holds no letters, so the regex ignoring case cannot
-    widen it. It is anchored at the very start and end of the text, since `$`
-    would also match before a final newline.
-    """
-    if group.exact:
-        pattern = rf"\A{re.escape(group.key)}\Z"
-        return f"when.description_regex = {toml_string(pattern)}"
-    return f"when.description_normalised = {toml_string(group.key)}"
-
-
-def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
-    """Return `rules.toml` with one more rule, matching the group's text.
+def _with_rule(path: Path, group: UnknownGroup, condition: str, then: str) -> str:
+    """Return `rules.toml` with one more rule, named for the group.
 
     Its ID is suffixed past every ID the file already holds.
     """
@@ -157,7 +148,7 @@ def _with_rule(path: Path, group: UnknownGroup, then: str) -> str:
             f"# sorted: {group.key}",
             "[[rule]]",
             f"id = {toml_string(rule_id)}",
-            _condition(group),
+            condition,
             then,
         ]
     )

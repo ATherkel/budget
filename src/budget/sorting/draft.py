@@ -6,6 +6,7 @@ and `saving` writes it under the lock.
 """
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import Final
 
 from budget.profiles import Profile
@@ -19,40 +20,122 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
+from budget.sorting.text_match import Strategy, TextMatch, group_text, invalid
 from budget.sorting.writing import NewCategory, ask_new_category, replacements
 
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
+_TEXT: Final = "1"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
+_ACTIONS: Final = {_TEXT: "Change text match", _SAVE: "Save", _CANCEL: "Cancel draft"}
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
+# The text strategies in the order they are offered, with their labels.
+_STRATEGIES: Final = (
+    (Strategy.EXACT, "Exact whole description"),
+    (Strategy.CONTAINS, "Contains text"),
+    (Strategy.STARTS_WITH, "Starts with text"),
+    (Strategy.REGEX, "Regular expression"),
+    (Strategy.NORMALISED, "Normalised description"),
+)
+
+
+@dataclass(frozen=True)
+class _Draft:
+    """The rule being drafted, and which of its fields were chosen explicitly."""
+
+    text: TextMatch
+    chosen: frozenset[str] = frozenset()
 
 
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then show the draft and save it if Save is chosen."""
     new = ask_new_category(profile, group) if answer == "n" else None
+    baseline = _Draft(group_text(group))
+    draft = baseline
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, answer, new)
+        return replacements(profile, group, answer, new, draft.text)
 
     while True:
         impact = assess(profile, writes())
         names = {} if impact is None else impact.names
-        for line in _criteria(group, _outcome(answer, new, names)):
+        for line in _criteria(draft, baseline, _outcome(answer, new, names)):
             say(line)
-        if impact is None:
-            say("Not measured: the input files do not load. Save shows why.")
-        if not (
-            _saving(applicable=True) if impact is None else _confirmed(impact, group)
-        ):
+        applicable = _shown(impact, group, draft.text)
+        action = _action(applicable=applicable)
+        if action == _TEXT:
+            draft = _change_text(group, draft, baseline)
+            continue
+        if action == _CANCEL or not _reclassifying_confirmed(impact):
             say("Nothing was written.")
             say("")
             return
         if _saved_as_shown(profile, impact, writes):
             return
+
+
+def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
+    """Show the draft's impact, or why it cannot apply; say whether it can."""
+    if impact is None:
+        say("Not measured: the input files do not load. Save shows why.")
+        return True
+    for line in impact_lines(impact, _matched(text)):
+        say(line)
+    say(_direct(impact, group))
+    if impact.of_sorted:
+        for line in sorted_lines(impact):
+            say(line)
+    members = {t.transaction_id for t in group.transactions}
+    if impact.answers(members):
+        return True
+    say("")
+    if not impact.matched & members:
+        say(
+            "CANNOT APPLY: This answer sorts none of them: its text matches none "
+            "of this group. Change it with [1] Change text match, or cancel the "
+            "draft."
+        )
+        return False
+    problem = ineffective_reason(impact, group.transactions[0].transaction_id)
+    say(
+        f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
+        "s or change those rules in rules.toml."
+    )
+    return False
+
+
+def _direct(impact: Impact, group: UnknownGroup) -> str:
+    """Say how many transactions the rule matches, in the group and elsewhere.
+
+    A match it does not decide counts too, so text reaching other groups shows.
+    """
+    inside = len(impact.matched & {t.transaction_id for t in group.transactions})
+    # A rule that matches nothing yet still says so: 0 in this group.
+    total = len(impact.matched)
+    noun = "transaction" if total == 1 else "transactions"
+    return (
+        f"Direct matches: the rule would match {total} {noun} directly: "
+        f"{inside} in this group and {total - inside} elsewhere."
+    )
+
+
+def _reclassifying_confirmed(impact: Impact | None) -> bool:
+    """After Save, ask once more if the draft changes transactions already sorted.
+
+    `l` lists every change and asks again; anything but `y` or `l` declines,
+    so an answer never re-sorts by default.
+    """
+    if impact is None or not impact.of_sorted:
+        return True
+    while (typed := input(_CONFIRM).strip().lower()) == "l":
+        say("Every change:")
+        for change in impact.changes:
+            say(change_line(change, impact))
+    return typed == "y"
 
 
 def _saved_as_shown(
@@ -80,11 +163,17 @@ def _saved_as_shown(
     return unchanged
 
 
-def _matched(group: UnknownGroup) -> str:
-    """Say which descriptions the group's rule matches, from the group's own text."""
-    if group.exact:
-        return f'description is exactly "{group.key}"'
-    return f'normalised description is "{group.key}"'
+def _matched(text: TextMatch) -> str:
+    """Say which descriptions the draft's rule matches."""
+    match text.strategy:
+        case Strategy.EXACT:
+            return f'description is exactly "{text.pattern}"'
+        case Strategy.NORMALISED:
+            return f'normalised description is "{text.pattern}"'
+        case Strategy.REGEX:
+            return f'description matches the regex "{text.pattern}"'
+        case _:
+            return f'description {text.strategy} "{text.pattern}"'
 
 
 def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> str:
@@ -94,13 +183,19 @@ def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> 
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
 
 
-def _criteria(group: UnknownGroup, outcome: str) -> tuple[str, ...]:
+def _marker(field: str, draft: _Draft, baseline: _Draft) -> str:
+    """Mark a field as the group's default, chosen as it was, or changed from it."""
+    if getattr(draft, field) != getattr(baseline, field):
+        return f"[changed; was {getattr(baseline, field)}]"
+    return "[chosen]" if field in draft.chosen else "[default]"
+
+
+def _criteria(draft: _Draft, baseline: _Draft, outcome: str) -> tuple[str, ...]:
     """Say what the draft's rule will match in future, and what it makes them."""
-    text = "exact" if group.exact else "normalised"
     return (
         "",
         "FUTURE MATCHING CRITERIA",
-        f'{INDENT}Text: [default] {text} "{group.key}"',
+        f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
         f"{INDENT}Account: [default] any account",
         f"{INDENT}Direction: [default] both directions",
         f"{INDENT}Outcome: [chosen] {outcome}",
@@ -110,51 +205,97 @@ def _criteria(group: UnknownGroup, outcome: str) -> tuple[str, ...]:
     )
 
 
-def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
-    """Show the draft's impact; after Save, ask once more if it changes sorted ones.
-
-    `l` lists every change and asks again; anything but `y` or `l` declines,
-    so an answer never re-sorts by default.
-    """
-    for line in impact_lines(impact, _matched(group)):
-        say(line)
-    if impact.of_sorted:
-        for line in sorted_lines(impact):
-            say(line)
-    members = {t.transaction_id for t in group.transactions}
-    problem = None
-    if not impact.answers(members):
-        problem = ineffective_reason(impact, group.transactions[0].transaction_id)
-        say("")
-        say(
-            f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
-            "s or change those rules in rules.toml."
-        )
-    if not _saving(applicable=problem is None):
-        return False
-    if not impact.of_sorted:
-        return True
-    while (typed := input(_CONFIRM).strip().lower()) == "l":
-        say("Every change:")
-        for change in impact.changes:
-            say(change_line(change, impact))
-    return typed == "y"
-
-
-def _saving(*, applicable: bool) -> bool:
-    """Offer the draft's next actions until one is chosen; say whether it is Save.
+def _action(*, applicable: bool) -> str:
+    """Offer the draft's next actions until one is chosen, and return it.
 
     Save on a draft that cannot apply writes nothing and asks again.
     """
     say("")
     say("NEXT ACTIONS")
-    say(f"[{_SAVE}] Save")
-    say(f"[{_CANCEL}] Cancel draft")
-    while (typed := input("Action: ").strip()) != _CANCEL:
-        if typed == _SAVE and applicable:
-            return True
-        if typed == _SAVE:
-            say("This draft cannot apply.")
+    for number, label in _ACTIONS.items():
+        say(f"[{number}] {label}")
+    numbers = list(_ACTIONS)
+    offered = f"{', '.join(numbers[:-1])} or {numbers[-1]}"
+    while (typed := input("Action: ").strip()) not in _ACTIONS or (
+        typed == _SAVE and not applicable
+    ):
+        say("This draft cannot apply." if typed == _SAVE else f"Enter {offered}.")
+    return typed
+
+
+def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
+    """Ask how the draft matches text, and the text; return the changed draft."""
+    say("")
+    say("MATCH TEXT")
+    say(f"{INDENT}Current: {_marker('text', draft, baseline)} {draft.text}")
+    strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
+    if strategy is None:
+        return draft
+    text = _typed_text(strategy, _suggestion(strategy, group, draft.text))
+    if text is None:
+        return draft
+    return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
+    """Suggest the text a strategy starts from: the draft's own, or the group's."""
+    if strategy is current.strategy:
+        return current.pattern
+    if strategy is Strategy.REGEX:
+        return ""
+    if strategy is Strategy.NORMALISED:
+        return group.key
+    return group.transactions[0].description
+
+
+def _unavailable(group: UnknownGroup) -> frozenset[Strategy]:
+    """Return the strategies a group's text cannot use.
+
+    A description that normalises to no letters has no normalised text to match.
+    """
+    return frozenset({Strategy.NORMALISED} if group.exact else set[Strategy]())
+
+
+def _strategy(
+    current: Strategy, *, unavailable: frozenset[Strategy]
+) -> Strategy | None:
+    """Offer the text strategies until one is chosen; `None` to go back."""
+    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
+    for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
+        mark = " [current]" if strategy is current else ""
+        mark += " [unavailable here]" if strategy in unavailable else ""
+        say(f"[{number}] {label}{mark}")
+    back = str(len(_STRATEGIES) + 1)
+    say(f"[{back}] Back without changing text")
+    while True:
+        typed = input("Text strategy: ").strip()
+        if typed == back:
+            return None
+        if typed not in numbers:
+            say(f"Enter 1-{back}.")
+        elif numbers[typed] in unavailable:
+            say(
+                "That strategy is unavailable for this draft: normalising "
+                "removes every letter of this description."
+            )
         else:
-            say(f"Enter {_SAVE} or {_CANCEL}.")
-    return False
+            return numbers[typed]
+
+
+def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
+    """Ask the text for a strategy until it is valid; `None` if `b` goes back."""
+    say(f"{INDENT}Strategy: {strategy}")
+    say(
+        f'{INDENT}Suggestion: "{suggestion}"'
+        if suggestion
+        else f"{INDENT}Suggestion: none"
+    )
+    while True:
+        typed = input("Text (Enter keeps suggestion; b goes back): ").strip()
+        if typed.lower() == "b":
+            return None
+        text = TextMatch(strategy, typed or suggestion)
+        problem = invalid(text)
+        if problem is None:
+            return text
+        say(f"Invalid match: {problem}")
