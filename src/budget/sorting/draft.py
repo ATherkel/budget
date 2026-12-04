@@ -214,15 +214,19 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
     if strategy is None:
         return draft
-    suggestion = (
-        group.key
-        if strategy is Strategy.NORMALISED
-        else group.transactions[0].description
-    )
-    text = _typed_text(strategy, suggestion)
+    text = _typed_text(strategy, _suggestion(strategy, group, draft.text))
     if text is None:
         return draft
     return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
+    """Suggest the text a strategy starts from: the draft's own, or the group's."""
+    if strategy is current.strategy:
+        return current.pattern
+    if strategy is Strategy.NORMALISED:
+        return group.key
+    return group.transactions[0].description
 
 
 def _unavailable(group: UnknownGroup) -> frozenset[Strategy]:
