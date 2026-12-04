@@ -86,7 +86,7 @@ def _converse(profile: Profile) -> None:
     # The category IDs of the last search, which a number picks from.
     picks: list[str] = []
     # The group last answered: what a narrowed rule left of it is asked next.
-    answered: str | None = None
+    answered: UnknownGroup | None = None
     while True:
         group = _next_group(profile, skipped, answered)
         if group is None:
@@ -103,12 +103,21 @@ def _converse(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.key)
         else:
-            answered = group.key
-            _answer(profile, group, answer, listed)
+            _answer(profile, group, answer, listed, remainder=_rest(group, answered))
+            answered = group
+
+
+def _rest(group: UnknownGroup, answered: UnknownGroup | None) -> bool:
+    """Say whether the group is what a saved rule left of the group answered."""
+    return (
+        answered is not None
+        and group.key == answered.key
+        and len(group.transactions) < len(answered.transactions)
+    )
 
 
 def _next_group(
-    profile: Profile, skipped: Collection[str], answered: str | None
+    profile: Profile, skipped: Collection[str], answered: UnknownGroup | None
 ) -> UnknownGroup | None:
     """Return the group to ask next: what is left of the one answered, if any.
 
@@ -122,7 +131,8 @@ def _next_group(
         if each.key not in skipped
         and not {t.transaction_id for t in each.transactions} <= unpaired
     ]
-    return next((g for g in left if g.key == answered), next(iter(left), None))
+    last = None if answered is None else answered.key
+    return next((g for g in left if g.key == last), next(iter(left), None))
 
 
 def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None:
@@ -171,15 +181,25 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     return _resolve(typed, listed, picks)
 
 
-def _answer(profile: Profile, group: UnknownGroup, answer: str, listed: Listed) -> None:
-    """Show the list or the month table asked for, or classify the group."""
+def _answer(
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    listed: Listed,
+    *,
+    remainder: bool,
+) -> None:
+    """Show the list or the month table asked for, or classify the group.
+
+    `remainder` says the group is what a saved rule left of it.
+    """
     if answer == "?":
         _open_category_list(listed)
     elif answer == "m":
         for line in month_table(profile):
             say(line)
     else:
-        classify(profile, group, answer)
+        classify(profile, group, answer, remainder=remainder)
         return
     say("")
 

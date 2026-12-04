@@ -7,6 +7,7 @@ and `saving` writes it under the lock.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Any, Final, Literal
 
 from budget.profiles import Profile
@@ -106,11 +107,22 @@ class _Draft:
         )
 
 
-def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
-    """Ask what `n` needs, then show the draft and save it if Save is chosen."""
+def classify(
+    profile: Profile, group: UnknownGroup, answer: str, *, remainder: bool = False
+) -> None:
+    """Ask what `n` needs, then show the draft and save it if Save is chosen.
+
+    The draft for what a saved rule left of a group starts from the account
+    and direction all of it shares, so its rule does not also match what the
+    saved rule just sorted.
+    """
     new = ask_new_category(profile, group) if answer == "n" else None
     # The outcome was chosen with the answer; the rest are the group's defaults.
     baseline = _Draft(group_text(group), answer, new, chosen=frozenset({"outcome"}))
+    if remainder:
+        baseline = replace(
+            baseline, account=_shared_account(group), sign=_shared_sign(group)
+        )
     draft = baseline
     edits: Mapping[str, Callable[[UnknownGroup, _Draft, _Draft], _Draft]] = {
         _TEXT: _change_text,
@@ -139,6 +151,25 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             return
         if _saved_as_shown(profile, impact, writes):
             return
+
+
+def _shared_account(group: UnknownGroup) -> str | None:
+    """Return the one account the group's transactions are all on, if any."""
+    accounts = {t.account_id for t in group.transactions}
+    return accounts.pop() if len(accounts) == 1 else None
+
+
+def _shared_sign(group: UnknownGroup) -> Sign | None:
+    """Return the one sign the group's amounts all have, if any; zero has none."""
+    signs = {_sign(t.amount) for t in group.transactions}
+    return signs.pop() if len(signs) == 1 else None
+
+
+def _sign(amount: Decimal) -> Sign | None:
+    """Name an amount's sign as a rule's `amount_sign` does; zero has none."""
+    if amount == 0:
+        return None
+    return "positive" if amount > 0 else "negative"
 
 
 def _unmatched(draft: _Draft) -> str:
