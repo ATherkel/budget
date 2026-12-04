@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Final
 
@@ -85,17 +85,10 @@ def _converse(profile: Profile) -> None:
     labels = bank_labels(profile)
     # The category IDs of the last search, which a number picks from.
     picks: list[str] = []
+    # The group last answered: what a narrowed rule left of it is asked next.
+    answered: str | None = None
     while True:
-        unpaired = unpaired_claims(profile)
-        group = next(
-            (
-                each
-                for each in unknown_groups(profile)
-                if each.key not in skipped
-                and not {t.transaction_id for t in each.transactions} <= unpaired
-            ),
-            None,
-        )
+        group = _next_group(profile, skipped, answered)
         if group is None:
             say("No group is left to sort.")
             return
@@ -110,7 +103,26 @@ def _converse(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.key)
         else:
+            answered = group.key
             _answer(profile, group, answer, listed)
+
+
+def _next_group(
+    profile: Profile, skipped: Collection[str], answered: str | None
+) -> UnknownGroup | None:
+    """Return the group to ask next: what is left of the one answered, if any.
+
+    Otherwise the biggest not skipped; a group only of claims waiting for
+    their other leg is not asked, since no answer can pair them.
+    """
+    unpaired = unpaired_claims(profile)
+    left = [
+        each
+        for each in unknown_groups(profile)
+        if each.key not in skipped
+        and not {t.transaction_id for t in each.transactions} <= unpaired
+    ]
+    return next((g for g in left if g.key == answered), next(iter(left), None))
 
 
 def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None:
