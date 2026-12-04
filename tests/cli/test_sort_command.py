@@ -664,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[3:5] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[4:6] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1151,17 +1151,18 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 7] == [
+            assert lines[actions : actions + 8] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 8].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 9].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1176,9 +1177,10 @@ class DraftTests(unittest.TestCase):
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 3, 7 or 8.",
+                _ACTION + "Enter 1, 2, 3, 4, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1464,6 +1466,34 @@ class FilterTests(unittest.TestCase):
             )
 
 
+class OutcomeTests(unittest.TestCase):
+    def test_a_drafts_category_can_be_changed(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Change outcome, assign a category, pick Snacks, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n1\n2\n7\nq\n")
+
+            assert _section(stdout, "WHAT SHOULD THIS RULE DO?")[:3] == [
+                "[1] Assign a category [current]",
+                "[2] Treat as a transfer between accounts",
+                "[3] Back",
+            ]
+            assert _section(stdout, "OUTCOME · page 1/1")[:3] == [
+                "[1] Category: Groceries [current]",
+                "[2] Category: Snacks",
+                "Navigation: a number; n next; p previous; b back",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == (
+                "  Outcome: [changed; was Category: Groceries] Category: Snacks"
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"category": "snacks"}
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1489,6 +1519,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
