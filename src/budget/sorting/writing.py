@@ -37,11 +37,12 @@ def replacements(
     group: UnknownGroup,
     answer: str,
     new: NewCategory | None,
-    when: Sequence[str],
+    lines: Sequence[str],
 ) -> Replacements:
     """Read the files and return their new text, taxonomy first.
 
-    `when` holds the rule's condition lines, such as `when.account = "x"`.
+    `lines` are the rule's lines between its ID and its outcome, such as
+    `priority = 1` and `when.account = "x"`.
     """
     writes: dict[Path, str] = {}
     if new is not None:
@@ -53,7 +54,7 @@ def replacements(
     else:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
-    writes[rules] = _with_rule(rules, group, when, then)
+    writes[rules] = _with_rule(rules, group, lines, then)
     return writes
 
 
@@ -129,7 +130,7 @@ def _with_category(
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
 
 
-def _with_rule(path: Path, group: UnknownGroup, when: Sequence[str], then: str) -> str:
+def _with_rule(path: Path, group: UnknownGroup, lines: Sequence[str], then: str) -> str:
     """Return `rules.toml` with one more rule, named for the group.
 
     Its ID is suffixed past every ID the file already holds.
@@ -150,7 +151,7 @@ def _with_rule(path: Path, group: UnknownGroup, when: Sequence[str], then: str) 
             f"# sorted: {group.key}",
             "[[rule]]",
             f"id = {toml_string(rule_id)}",
-            *when,
+            *lines,
             then,
         ]
     )
