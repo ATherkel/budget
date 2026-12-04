@@ -140,6 +140,15 @@ def _refuse_deleting_gold_results(profile_file: Path) -> None:
         gold.close()
 
 
+def _section(stdout: str, heading: str) -> list[str]:
+    """The lines under the first `heading`, up to the next blank line."""
+    lines = stdout.splitlines()
+    assert heading in lines, stdout
+    start = lines.index(heading) + 1
+    end = lines.index("", start) if "" in lines[start:] else len(lines)
+    return lines[start:end]
+
+
 def _saved(profile_file: Path) -> tuple[bytes | None, bytes | None, int]:
     """What an answer would change: the rules, the taxonomy and the publication.
 
@@ -238,7 +247,7 @@ class ProductionTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             # Save after the impact, the backup line, then the progress line.
-            backup = stdout.split("\n\n")[2].splitlines()[-2]
+            backup = _section(stdout, "NEXT ACTIONS")[-2]
             assert backup.startswith(_ACTION + "Backup   backup set ")
             assert backup.endswith(" written")
 
@@ -689,8 +698,8 @@ class UnpairedTransferTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "t\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            blocks = stdout.split("\n\n")
-            assert blocks[3].splitlines()[0].startswith('"fra lønkonto": ')
+            assert stdout.count('"netto kbh": ') == 1
+            assert '"fra lønkonto": 1 transaction' in stdout
             assert stdout.endswith(
                 "4 transactions are marked as transfer but not paired yet: run "
                 "budget review --kind unmatched-transfer (or ambiguous-transfer) "
@@ -1001,7 +1010,7 @@ class AnsweringACategoryTests(unittest.TestCase):
             # 4 of the 7 are groceries; the salary and both transfer legs are
             # left, 20000.00 + 500.00 in and 500.00 out, never netted.
             # The answer's impact comes first, then Save and the one progress line.
-            progress = stdout.split("\n\n")[2].splitlines()[-1]
+            progress = _section(stdout, "NEXT ACTIONS")[-1]
             assert progress == (
                 _ACTION + "Sorted 4 of 7 (57%), 3 unknown left: "
                 "in 20500.00 DKK, out -500.00 DKK"
@@ -1019,10 +1028,12 @@ class ImpactTests(unittest.TestCase):
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             # The 4 groceries were unknown; the other 3 stay as they were.
-            impact = stdout.split("\n\n")[1].splitlines()[:3]
+            impact = _section(stdout, "WHAT WOULD CHANGE")
             assert impact == [
-                _ASKED + "Future transactions whose normalised description is "
-                '"netto kbh" are sorted as Groceries too.',
+                (
+                    "Future transactions whose normalised description is "
+                    '"netto kbh" are sorted as Groceries too.'
+                ),
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
             ]
@@ -1060,7 +1071,7 @@ class ImpactTests(unittest.TestCase):
             # No other account holds a leg the groceries could pair with.
             _, stdout, _ = sort(profile_file, "t\n7\nq\n")
 
-            impact = stdout.split("\n\n")[1].splitlines()[1:3]
+            impact = _section(stdout, "WHAT WOULD CHANGE")[1:3]
             assert impact == [
                 "Newly sorted 0, sorted differently 0, made unknown 0, unchanged 3",
                 "Marked as transfer, waiting for the other leg: 4",
@@ -1128,6 +1139,30 @@ class DraftTests(unittest.TestCase):
             ]
             assert _saved(profile_file) == before
             assert lines[actions + 5].startswith('"netto kbh": 4 transactions')
+
+    def test_a_draft_shows_its_future_matching_criteria_before_its_impact(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
+
+            # Only the outcome was chosen; the rest is what the group offers.
+            lines = stdout.splitlines()
+            assert "FUTURE MATCHING CRITERIA" in lines, stdout
+            criteria = lines.index("FUTURE MATCHING CRITERIA")
+            assert lines[criteria : criteria + 7] == [
+                "FUTURE MATCHING CRITERIA",
+                '  Text: [default] normalised "netto kbh"',
+                "  Account: [default] any account",
+                "  Direction: [default] both directions",
+                "  Outcome: [chosen] Category: Groceries",
+                "  Priority: [default] 0",
+                "",
+            ]
+            assert lines[criteria + 7] == "WHAT WOULD CHANGE"
 
 
 class IneffectiveAnswerTests(unittest.TestCase):
@@ -1211,7 +1246,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             # The group holds 3 unknowns, but its rule also matches the fourth.
-            answered = stdout.split("\n\n")[1].splitlines()
+            answered = _section(stdout, "WHAT WOULD CHANGE")
             assert answered[1:] == [
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
@@ -1222,7 +1257,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 ),
             ]
             # Save asks once more, since a sorted transaction changes.
-            assert stdout.split("\n\n")[2].splitlines()[-1] == (
+            assert _section(stdout, "NEXT ACTIONS")[-1] == (
                 _ACTION + _CONFIRM + "Nothing was written."
             )
             assert _saved(profile_file) == before
@@ -1285,7 +1320,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             )
 
             assert (status, stderr) == (EXIT_OK, "")
-            answered = stdout.split("\n\n")[2].splitlines()
+            answered = _section(stdout, "NEXT ACTIONS")
             assert answered[-1] == (
                 _ACTION
                 + _CONFIRM
@@ -1307,7 +1342,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nq\n")
 
             # The list follows the first question, and the question comes again.
-            listed = stdout.split("\n\n")[2].splitlines()[-6:]
+            listed = _section(stdout, "NEXT ACTIONS")[-6:]
             changes = (
                 ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
                 ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
@@ -1427,8 +1462,8 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            impact = stdout.split("\n\n")[1].splitlines()
+            impact = _section(stdout, "WHAT WOULD CHANGE")
             assert impact[0] == (
-                _ASKED + 'Future transactions whose description is exactly "123456" '
+                'Future transactions whose description is exactly "123456" '
                 "are sorted as Groceries too."
             )
