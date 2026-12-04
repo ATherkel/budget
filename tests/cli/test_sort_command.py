@@ -1493,6 +1493,28 @@ class OutcomeTests(unittest.TestCase):
             then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
             assert then == {"category": "snacks"}
 
+    def test_a_draft_can_become_a_transfer_claim(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change outcome to a transfer, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n2\n7\nq\n")
+
+            assert (
+                "Outcome: This creates a transfer claim. It remains unresolved "
+                "until the classifier finds the matching transaction on the "
+                "other account."
+            ) in stdout.splitlines()
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == (
+                "  Outcome: [changed; was Category: Groceries] Transfer claim "
+                "(paired only when its other leg is found)"
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"transfer_claim": True}
+
 
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
