@@ -214,19 +214,32 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
         current = " [current]" if strategy is draft.text.strategy else ""
         say(f"[{number}] {label}{current}")
-    typed = input("Text strategy: ").strip()
-    strategy = _STRATEGIES[int(typed) - 1][0]
-    suggestion = group.transactions[0].description
+    back = str(len(_STRATEGIES) + 1)
+    say(f"[{back}] Back without changing text")
+    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
+    while (typed := input("Text strategy: ").strip()) not in {*numbers, back}:
+        say(f"Enter 1-{back}.")
+    if typed == back:
+        return draft
+    text = _typed_text(numbers[typed], group.transactions[0].description)
+    if text is None:
+        return draft
+    return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
+    """Ask the text for a strategy until it is valid; `None` if `b` goes back."""
     say(f"{INDENT}Strategy: {strategy}")
     say(f'{INDENT}Suggestion: "{suggestion}"')
-    while problem := _invalid(
-        text := TextMatch(
-            strategy,
-            input("Text (Enter keeps suggestion; b goes back): ").strip() or suggestion,
-        )
-    ):
+    while True:
+        typed = input("Text (Enter keeps suggestion; b goes back): ").strip()
+        if typed.lower() == "b":
+            return None
+        text = TextMatch(strategy, typed or suggestion)
+        problem = _invalid(text)
+        if problem is None:
+            return text
         say(f"Invalid match: {problem}")
-    return replace(draft, text=text, chosen=draft.chosen | {"text"})
 
 
 def _invalid(text: TextMatch) -> str | None:
