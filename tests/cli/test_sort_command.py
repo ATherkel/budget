@@ -84,6 +84,7 @@ def _sortable(
     *,
     name: str = "development",
     current: Sequence[Row] = CURRENT_ROWS,
+    savings: Sequence[Row] = SAVINGS_ROWS,
 ) -> Path:
     """Publish the household's March with nothing classified; return its profile."""
     base = prepared(folder, name=name)
@@ -91,7 +92,7 @@ def _sortable(
     profile.input_file("taxonomy.toml").write_text("format = 1\n", encoding="utf-8")
     exports = (
         ("joint-current", _export(current, 1000)),
-        ("joint-savings", _export(SAVINGS_ROWS, 0)),
+        ("joint-savings", _export(savings, 0)),
     )
     sources = [
         drop(profile, account, "danske-20260331.csv", content)
@@ -663,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[1:3] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[2:4] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1150,15 +1151,16 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 5] == [
+            assert lines[actions : actions + 6] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
+                "[2] Change account",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 6].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 7].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1171,9 +1173,10 @@ class DraftTests(unittest.TestCase):
 
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
+                "[2] Change account",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 7 or 8.",
+                _ACTION + "Enter 1, 2, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1391,6 +1394,39 @@ class TextMatchTests(unittest.TestCase):
                 )
 
 
+# A Netto purchase from savings: the Netto group spans both accounts.
+_NETTO_FROM_SAVINGS: tuple[Row, ...] = (
+    *SAVINGS_ROWS,
+    ("07.03.2026", "NETTO 3 KBH", "-30,00"),
+)
+
+
+class FilterTests(unittest.TestCase):
+    def test_a_draft_can_match_one_account_only(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), savings=_NETTO_FROM_SAVINGS)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change account to the savings account, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n2\n3\n7\nq\n")
+
+            assert _section(stdout, "ACCOUNT FILTER")[:4] == [
+                "[1] Any account [current]",
+                "[2] joint-current",
+                "[3] joint-savings",
+                "[b] Back without changing the account",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1] == (
+                "  Account: [changed; was any account] joint-savings"
+            )
+            assert _whens(profile_file) == [
+                {"description_normalised": "netto kbh", "account": "joint-savings"}
+            ]
+            assert _types(profile_file)["NETTO 3 KBH"] == "expense"
+            assert _types(profile_file)["NETTO 2 KBH"] == "unknown"
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1414,6 +1450,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
+                "[2] Change account",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
