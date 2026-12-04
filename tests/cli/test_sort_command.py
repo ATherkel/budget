@@ -1564,6 +1564,31 @@ class OutcomeTests(unittest.TestCase):
             then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
             assert then == {"category": "food-6"}
 
+    def test_paging_stops_at_the_first_and_last_page(self) -> None:
+        more = "".join(
+            f'\n[category.food-{n}]\nname = "Food {n}"\ngroup = "food"\n'
+            for n in range(1, 7)
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + more)
+
+            # Previous on the first page, next twice, then back out and cancel.
+            typed = "groceries\n4\n1\np\nn\nn\nb\n8\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            pages = [
+                line.removeprefix("Outcome: ")
+                for line in stdout.splitlines()
+                if "OUTCOME · page" in line
+            ]
+            assert pages == [
+                "OUTCOME · page 1/2",
+                "OUTCOME · page 1/2",
+                "OUTCOME · page 2/2",
+                "OUTCOME · page 2/2",
+            ]
+
     def test_a_draft_can_become_a_transfer_claim(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
