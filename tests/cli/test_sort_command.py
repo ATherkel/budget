@@ -1364,15 +1364,22 @@ class TextMatchTests(unittest.TestCase):
             assert _whens(profile_file) == [{"description_regex": "^netto"}]
 
     def test_each_text_strategy_sorts_the_descriptions_it_matches(self) -> None:
-        # Exact keeps the suggestion, the first example's whole description;
+        # Exact keeps the suggestion, the first example's whole description, or
+        # types another in a different case; normalised keeps the group's key;
         # the others type their own text, matched ignoring case.
+        netto = {"NETTO 1234 KBH", "NETTO 5678 KBH", "Netto 91 KBH", "NETTO 2 KBH"}
         cases = (
             ("1", "", {"NETTO 1234 KBH"}),
+            ("1", "netto 91 kbh", {"Netto 91 KBH"}),
             ("3", "netto 5", {"NETTO 5678 KBH"}),
             ("4", "^netto [12]", {"NETTO 1234 KBH", "NETTO 2 KBH"}),
+            ("5", "", netto),
         )
         for strategy, typed, expected in cases:
-            with self.subTest(strategy=strategy), TemporaryDirectory() as directory:
+            with (
+                self.subTest(strategy=strategy, typed=typed),
+                TemporaryDirectory() as directory,
+            ):
                 profile_file = _sortable(Path(directory))
                 _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
