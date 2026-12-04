@@ -28,6 +28,7 @@ type: architecture
 | `writing` | An answer's new `rules.toml` and `taxonomy.toml` text |
 | `impact` | What that text changes, by Gold's own classifier |
 | `disclosure` | What is said about the impact before saving |
+| `draft` | An answer as a draft: its criteria, its impact and its next actions |
 | `saving` | Writing the files under the lock, checked, then published |
 | `reports` | The progress line and the month table |
 | `conversation` | The questions and answers at the terminal |
