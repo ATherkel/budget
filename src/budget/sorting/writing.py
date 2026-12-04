@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from budget.inputs.rules import fold
+from budget.inputs.rules import AssignCategory, fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.disclosure import (
     change_line,
@@ -56,7 +56,7 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             say(line)
         say("")
         return
-    if impact is not None and not _confirmed(impact, _matched(group)):
+    if impact is not None and not _confirmed(impact, group):
         say("Nothing was written.")
         say("")
         return
@@ -85,13 +85,34 @@ def _matched(group: UnknownGroup) -> str:
     return f'normalised description is "{group.key}"'
 
 
-def _confirmed(impact: Impact, matched: str) -> bool:
-    """Show the impact; ask only when it changes transactions already sorted.
+def _criteria(group: UnknownGroup, impact: Impact) -> tuple[str, ...]:
+    """Say what the draft's rule will match in future, and what it makes them."""
+    text = "exact" if group.exact else "normalised"
+    match impact.added[0].then:
+        case AssignCategory(category_id=category_id):
+            outcome = f"Category: {impact.names.get(category_id, category_id)}"
+        case _:
+            outcome = "Transfer claim"
+    return (
+        "",
+        "FUTURE MATCHING CRITERIA",
+        f'{INDENT}Text: [default] {text} "{group.key}"',
+        f"{INDENT}Account: [default] any account",
+        f"{INDENT}Direction: [default] both directions",
+        f"{INDENT}Outcome: [chosen] {outcome}",
+        f"{INDENT}Priority: [default] {impact.added[0].priority}",
+        "",
+        "WHAT WOULD CHANGE",
+    )
+
+
+def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
+    """Show the draft and its impact; ask once more if it changes sorted ones.
 
     `l` lists every change and asks again; anything but `y` or `l` declines,
     so an answer never re-sorts by default.
     """
-    for line in impact_lines(impact, matched):
+    for line in (*_criteria(group, impact), *impact_lines(impact, _matched(group))):
         say(line)
     if impact.of_sorted:
         for line in sorted_lines(impact):
