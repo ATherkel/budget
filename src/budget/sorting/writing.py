@@ -7,7 +7,7 @@ and their new text made only once `saving` holds the writer lock.
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -49,27 +49,43 @@ class NewCategory:
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
-    impact = assess(profile, _replacements(profile, group, answer, new))
-    if impact is not None and not _confirmed(impact, group):
-        say("Nothing was written.")
-        say("")
-        return
+
+    def writes() -> Replacements:
+        """Read the files and return the draft's new text for them."""
+        return _replacements(profile, group, answer, new)
+
+    while True:
+        impact = assess(profile, writes())
+        if impact is not None and not _confirmed(impact, group):
+            say("Nothing was written.")
+            say("")
+            return
+        if not _stale_on_save(profile, impact, writes):
+            return
+
+
+def _stale_on_save(
+    profile: Profile, impact: Impact | None, writes: Callable[[], Replacements]
+) -> bool:
+    """Save the draft under the lock unless its impact changed; say if it had."""
+    stale: list[bool] = []
 
     def confirmed() -> Replacements | None:
         """Make the files' new text under the lock, if its impact is the one shown."""
-        writes = _replacements(profile, group, answer, new)
+        made = writes()
         # Compared even with no impact shown: files that did not load then
         # may load now, with an impact nobody saw.
-        if assess(profile, writes) != impact:
+        if assess(profile, made) != impact:
             say(
-                "What this answer changes has changed since it was shown: nothing "
-                "was written, and it is asked again."
+                "What this draft changes has changed since it was shown: nothing "
+                "was written. Here is the draft again."
             )
-            say("")
+            stale.append(True)
             return None
-        return writes
+        return made
 
     save(profile, confirmed)
+    return bool(stale)
 
 
 def _matched(group: UnknownGroup) -> str:
