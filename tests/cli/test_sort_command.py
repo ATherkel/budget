@@ -84,6 +84,7 @@ def _sortable(
     *,
     name: str = "development",
     current: Sequence[Row] = CURRENT_ROWS,
+    savings: Sequence[Row] = SAVINGS_ROWS,
 ) -> Path:
     """Publish the household's March with nothing classified; return its profile."""
     base = prepared(folder, name=name)
@@ -91,7 +92,7 @@ def _sortable(
     profile.input_file("taxonomy.toml").write_text("format = 1\n", encoding="utf-8")
     exports = (
         ("joint-current", _export(current, 1000)),
-        ("joint-savings", _export(SAVINGS_ROWS, 0)),
+        ("joint-savings", _export(savings, 0)),
     )
     sources = [
         drop(profile, account, "danske-20260331.csv", content)
@@ -663,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[1:3] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[4:6] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1150,15 +1151,18 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 5] == [
+            assert lines[actions : actions + 8] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
+                "[2] Change account",
+                "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 6].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 9].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1171,9 +1175,12 @@ class DraftTests(unittest.TestCase):
 
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
+                "[2] Change account",
+                "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 7 or 8.",
+                _ACTION + "Enter 1, 2, 3, 4, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1391,6 +1398,263 @@ class TextMatchTests(unittest.TestCase):
                 )
 
 
+# A Netto purchase from savings: the Netto group spans both accounts.
+_NETTO_FROM_SAVINGS: tuple[Row, ...] = (
+    *SAVINGS_ROWS,
+    ("07.03.2026", "NETTO 3 KBH", "-30,00"),
+)
+
+
+# A Netto refund: money in among the Netto purchases.
+_NETTO_REFUND: tuple[Row, ...] = (
+    *CURRENT_ROWS,
+    ("11.03.2026", "NETTO 7 KBH", "15,00"),
+)
+
+
+class FilterTests(unittest.TestCase):
+    def test_a_draft_can_match_one_account_only(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), savings=_NETTO_FROM_SAVINGS)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change account to the savings account, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n2\n3\n7\nq\n")
+
+            assert _section(stdout, "ACCOUNT FILTER · page 1/1")[:4] == [
+                "[1] Any account [current]",
+                "[2] joint-current",
+                "[3] joint-savings",
+                "Navigation: a number; n next; p previous; b back",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1] == (
+                "  Account: [changed; was any account] joint-savings"
+            )
+            assert _whens(profile_file) == [
+                {"description_normalised": "netto kbh", "account": "joint-savings"}
+            ]
+            assert _types(profile_file)["NETTO 3 KBH"] == "expense"
+            assert _types(profile_file)["NETTO 2 KBH"] == "unknown"
+
+    def test_a_draft_can_match_money_in_only(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change direction to incoming only, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n3\n7\nq\n")
+
+            assert _section(stdout, "DIRECTION FILTER")[:4] == [
+                "[1] Both directions [current]",
+                "[2] Outgoing only",
+                "[3] Incoming only",
+                "[4] Back",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[2] == (
+                "  Direction: [changed; was both directions] incoming"
+            )
+            assert _whens(profile_file) == [
+                {"description_normalised": "netto kbh", "amount_sign": "positive"}
+            ]
+            # Money in to an expense category is a refund.
+            types = _types(profile_file)
+            assert (types["NETTO 7 KBH"], types["NETTO 2 KBH"]) == (
+                "refund",
+                "unknown",
+            )
+
+    def test_the_rest_of_a_narrowed_group_starts_from_the_filters_it_shares(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Purchases as Groceries, money out only; then the refund as Snacks.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n2\n7\nsnacks\n7\nq\n")
+
+            # The refund alone is money in, on one account: its rule says so,
+            # and leaves the purchases just sorted as they are.
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1:3] == [
+                "  Account: [default] joint-current",
+                "  Direction: [default] incoming",
+            ]
+            types = _types(profile_file)
+            assert (types["NETTO 7 KBH"], types["NETTO 2 KBH"]) == (
+                "refund",
+                "expense",
+            )
+
+    def test_going_back_from_any_menu_leaves_the_draft_as_it_was(self) -> None:
+        # Each menu's Back, some after an entry it does not offer.
+        cases = (
+            ("2\nx\nb\n", "Account: Enter 1-2, n, p or b."),
+            ("3\n9\n4\n", "Direction: Enter 1-4."),
+            ("4\n9\n3\n", "Outcome: Enter 1-3."),
+            ("4\n1\nb\n", None),
+        )
+        for typed, refusal in cases:
+            with (
+                self.subTest(typed=typed),
+                TemporaryDirectory() as directory,
+            ):
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+                _, stdout, _ = sort(profile_file, f"groceries\n{typed}8\nq\n")
+
+                shown = _sections(stdout, "FUTURE MATCHING CRITERIA")
+                assert len(shown) == 2
+                assert shown[1] == shown[0]
+                assert refusal is None or refusal in stdout.splitlines()
+
+    def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Incoming only, though every Netto row is money out, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n3\n8\nq\n")
+
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: its criteria match "
+                "none of this group. Change the text, account or direction with "
+                "[1]-[3], or cancel the draft."
+            ) in stdout.splitlines()
+
+    def test_the_rest_of_a_narrowed_group_is_asked_next(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Sort only the Netto purchases, leaving the refund, then quit.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n2\n7\nq\n")
+
+            # The refund is asked before "fra lønkonto", which comes first by
+            # size, then by text, among the groups of one.
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert shown[1].endswith('"netto kbh": 1 transaction, 15.00 DKK in total')
+
+
+class OutcomeTests(unittest.TestCase):
+    def test_a_drafts_category_can_be_changed(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Change outcome, assign a category, pick Snacks, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n1\n2\n7\nq\n")
+
+            assert _section(stdout, "WHAT SHOULD THIS RULE DO?")[:3] == [
+                "[1] Assign a category [current]",
+                "[2] Treat as a transfer between accounts",
+                "[3] Back",
+            ]
+            assert _section(stdout, "OUTCOME · page 1/1")[:3] == [
+                "[1] Category: Groceries [current]",
+                "[2] Category: Snacks",
+                "Navigation: a number; n next; p previous; b back",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == (
+                "  Outcome: [changed; was Category: Groceries] Category: Snacks"
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"category": "snacks"}
+
+    def test_categories_past_the_first_six_are_on_the_next_page(self) -> None:
+        # Groceries, then food-1 to food-6: seven categories, so two pages.
+        more = "".join(
+            f'\n[category.food-{n}]\nname = "Food {n}"\ngroup = "food"\n'
+            for n in range(1, 7)
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + more)
+
+            # Change outcome, assign a category, next page, its first, save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n1\nn\n1\n7\nq\n")
+
+            assert _section(stdout, "OUTCOME · page 1/2")[5] == "[6] Category: Food 5"
+            assert _section(stdout, "OUTCOME · page 2/2")[0] == ("[1] Category: Food 6")
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"category": "food-6"}
+
+    def test_a_new_category_is_offered_again_when_the_outcome_changes(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # A new category, then change outcome and pick it again; save.
+            typed = "n\nDagligvarer\nfood\n4\n1\n1\n7\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            assert _section(stdout, "OUTCOME · page 1/1")[:2] == [
+                "[1] Category: Dagligvarer [current]",
+                "[2] Category: Groceries",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == "  Outcome: [chosen] Category: Dagligvarer"
+            taxonomy = load_profile_file(profile_file).input_file("taxonomy.toml")
+            assert (
+                "dagligvarer" in tomllib.loads(taxonomy.read_text("utf-8"))["category"]
+            )
+
+    def test_paging_stops_at_the_first_and_last_page(self) -> None:
+        more = "".join(
+            f'\n[category.food-{n}]\nname = "Food {n}"\ngroup = "food"\n'
+            for n in range(1, 7)
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + more)
+
+            # Previous on the first page, next twice, then back out and cancel.
+            typed = "groceries\n4\n1\np\nn\nn\nb\n8\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            pages = [
+                line.removeprefix("Outcome: ")
+                for line in stdout.splitlines()
+                if "OUTCOME · page" in line
+            ]
+            assert pages == [
+                "OUTCOME · page 1/2",
+                "OUTCOME · page 1/2",
+                "OUTCOME · page 2/2",
+                "OUTCOME · page 2/2",
+            ]
+
+    def test_a_draft_can_become_a_transfer_claim(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change outcome to a transfer, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n4\n2\n7\nq\n")
+
+            assert (
+                "Outcome: This creates a transfer claim. It remains unresolved "
+                "until the classifier finds the matching transaction on the "
+                "other account."
+            ) in stdout.splitlines()
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[3] == (
+                "  Outcome: [changed; was Category: Groceries] Transfer claim "
+                "(paired only when its other leg is found)"
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            then = tomllib.loads(rules.read_text("utf-8"))["rule"][0]["then"]
+            assert then == {"transfer_claim": True}
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1414,6 +1678,9 @@ class IneffectiveAnswerTests(unittest.TestCase):
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
+                "[2] Change account",
+                "[3] Change direction",
+                "[4] Change outcome",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",

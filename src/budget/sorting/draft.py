@@ -7,7 +7,9 @@ and `saving` writes it under the lock.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Final
+from decimal import Decimal
+from enum import StrEnum
+from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
@@ -18,18 +20,48 @@ from budget.sorting.disclosure import (
 )
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
+from budget.sorting.menus import choose, paged
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
-from budget.sorting.text_match import Strategy, TextMatch, group_text, invalid
+from budget.sorting.suggestion import categories, taxonomy
+from budget.sorting.text_match import (
+    Strategy,
+    TextMatch,
+    condition,
+    group_text,
+    invalid,
+)
 from budget.sorting.writing import NewCategory, ask_new_category, replacements
+from budget.suggesting import toml_string
 
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
 _TEXT: Final = "1"
+_ACCOUNT: Final = "2"
+_DIRECTION: Final = "3"
+_OUTCOME: Final = "4"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
-_ACTIONS: Final = {_TEXT: "Change text match", _SAVE: "Save", _CANCEL: "Cancel draft"}
+_ACTIONS: Final = {
+    _TEXT: "Change text match",
+    _ACCOUNT: "Change account",
+    _DIRECTION: "Change direction",
+    _OUTCOME: "Change outcome",
+    _SAVE: "Save",
+    _CANCEL: "Cancel draft",
+}
+# What the criteria say of a field left as the group's default.
+_ANY_ACCOUNT: Final = "any account"
+
+type Sign = Literal["negative", "positive"]
+
+# Each direction a rule can match, as the criteria say it, with its menu label.
+_DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
+    (None, "both directions", "Both directions"),
+    ("negative", "outgoing", "Outgoing only"),
+    ("positive", "incoming", "Incoming only"),
+)
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
@@ -42,33 +74,84 @@ _STRATEGIES: Final = (
 )
 
 
+class _Field(StrEnum):
+    """A draft field the criteria mark as chosen once it is set explicitly."""
+
+    TEXT = "text"
+    ACCOUNT = "account"
+    SIGN = "sign"
+    OUTCOME = "outcome"
+
+
 @dataclass(frozen=True)
 class _Draft:
     """The rule being drafted, and which of its fields were chosen explicitly."""
 
     text: TextMatch
-    chosen: frozenset[str] = frozenset()
+    # A category's ID, `t` for a transfer claim, or `n` for the new category.
+    answer: str
+    new: NewCategory | None = None
+    # The one account it matches, or `None` for any.
+    account: str | None = None
+    # The one amount sign it matches, or `None` for both.
+    sign: Sign | None = None
+    chosen: frozenset[_Field] = frozenset()
+
+    def marked(self, field: _Field) -> "_Draft":
+        """Return the draft with the field marked chosen."""
+        return replace(self, chosen=self.chosen | {field})
+
+    @property
+    def outcome(self) -> tuple[str, NewCategory | None]:
+        """Return what the rule makes the transactions it matches."""
+        return self.answer, self.new
+
+    @property
+    def when(self) -> tuple[str, ...]:
+        """Return the rule's condition lines."""
+        filters = {"account": self.account, "amount_sign": self.sign}
+        return (
+            condition(self.text),
+            *(
+                f"when.{key} = {toml_string(value)}"
+                for key, value in filters.items()
+                if value is not None
+            ),
+        )
 
 
-def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
-    """Ask what `n` needs, then show the draft and save it if Save is chosen."""
+def classify(
+    profile: Profile, group: UnknownGroup, answer: str, *, remainder: bool = False
+) -> None:
+    """Ask what `n` needs, then show the draft and save it if Save is chosen.
+
+    The draft for what a saved rule left of a group starts from the account
+    and direction all of it shares, so its rule does not also match what the
+    saved rule just sorted.
+    """
     new = ask_new_category(profile, group) if answer == "n" else None
-    baseline = _Draft(group_text(group))
+    baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
+    edits: Mapping[str, Callable[[_Draft], _Draft]] = {
+        _TEXT: lambda draft: _change_text(group, draft, baseline),
+        _ACCOUNT: lambda draft: _change_account(group, draft),
+        _DIRECTION: _change_direction,
+        _OUTCOME: lambda draft: _change_outcome(profile, draft, new),
+    }
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, answer, new, draft.text)
+        return replacements(profile, group, draft.answer, draft.new, draft.when)
 
     while True:
         impact = assess(profile, writes())
         names = {} if impact is None else impact.names
-        for line in _criteria(draft, baseline, _outcome(answer, new, names)):
+        for line in _criteria(draft, baseline, names):
             say(line)
-        applicable = _shown(impact, group, draft.text)
+        applicable = _shown(impact, group, draft)
         action = _action(applicable=applicable)
-        if action == _TEXT:
-            draft = _change_text(group, draft, baseline)
+        if action in edits:
+            draft = edits[action](draft)
             continue
         if action == _CANCEL or not _reclassifying_confirmed(impact):
             say("Nothing was written.")
@@ -78,12 +161,63 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
             return
 
 
-def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
+def _baseline(
+    group: UnknownGroup, answer: str, new: NewCategory | None, *, remainder: bool
+) -> _Draft:
+    """Return the group's own draft for the answer: what the criteria start from.
+
+    The outcome was chosen with the answer; the rest are the group's defaults.
+    """
+    baseline = _Draft(
+        group_text(group), answer, new, chosen=frozenset({_Field.OUTCOME})
+    )
+    if not remainder:
+        return baseline
+    return replace(baseline, account=_shared_account(group), sign=_shared_sign(group))
+
+
+def _shared_account(group: UnknownGroup) -> str | None:
+    """Return the one account the group's transactions are all on, if any."""
+    accounts = {t.account_id for t in group.transactions}
+    return accounts.pop() if len(accounts) == 1 else None
+
+
+def _shared_sign(group: UnknownGroup) -> Sign | None:
+    """Return the one sign the group's amounts all have, if any; zero has none."""
+    signs = {_sign(t.amount) for t in group.transactions}
+    return signs.pop() if len(signs) == 1 else None
+
+
+def _sign(amount: Decimal) -> Sign | None:
+    """Name an amount's sign as a rule's `amount_sign` does; zero has none."""
+    if amount == 0:
+        return None
+    return "positive" if amount > 0 else "negative"
+
+
+def _unmatched(draft: _Draft) -> str:
+    """Say that the draft's rule matches none of its group, and what to change.
+
+    With no filter set only the text can be at fault.
+    """
+    lead = "CANNOT APPLY: This answer sorts none of them:"
+    if draft.account is None and draft.sign is None:
+        return (
+            f"{lead} its text matches none of this group. Change it with "
+            "[1] Change text match, or cancel the draft."
+        )
+    return (
+        f"{lead} its criteria match none of this group. Change the text, account "
+        "or direction with [1]-[3], or cancel the draft."
+    )
+
+
+def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     """Show the draft's impact, or why it cannot apply; say whether it can."""
     if impact is None:
         say("Not measured: the input files do not load. Save shows why.")
         return True
-    for line in impact_lines(impact, _matched(text)):
+    for line in impact_lines(impact, _matched(draft.text)):
         say(line)
     say(_direct(impact, group))
     if impact.of_sorted:
@@ -94,11 +228,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, text: TextMatch) -> bool:
         return True
     say("")
     if not impact.matched & members:
-        say(
-            "CANNOT APPLY: This answer sorts none of them: its text matches none "
-            "of this group. Change it with [1] Change text match, or cancel the "
-            "draft."
-        )
+        say(_unmatched(draft))
         return False
     problem = ineffective_reason(impact, group.transactions[0].transaction_id)
     say(
@@ -176,29 +306,70 @@ def _matched(text: TextMatch) -> str:
             return f'description {text.strategy} "{text.pattern}"'
 
 
-def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> str:
+def _outcome(outcome: tuple[str, NewCategory | None], names: Mapping[str, str]) -> str:
     """Name the draft's outcome: its category by name, or a transfer claim."""
+    answer, new = outcome
     if answer == "t":
         return "Transfer claim (paired only when its other leg is found)"
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
 
 
-def _marker(field: str, draft: _Draft, baseline: _Draft) -> str:
-    """Mark a field as the group's default, chosen as it was, or changed from it."""
-    if getattr(draft, field) != getattr(baseline, field):
-        return f"[changed; was {getattr(baseline, field)}]"
-    return "[chosen]" if field in draft.chosen else "[default]"
+def _marker[T](now: T, was: T, *, chosen: bool, shown: Callable[[T], str] = str) -> str:
+    """Mark a field as the group's default, chosen as it was, or changed from it.
+
+    `was` is the field's value in the group's own draft; `shown` says a value
+    as the criteria do.
+    """
+    if now != was:
+        return f"[changed; was {shown(was)}]"
+    return "[chosen]" if chosen else "[default]"
 
 
-def _criteria(draft: _Draft, baseline: _Draft, outcome: str) -> tuple[str, ...]:
-    """Say what the draft's rule will match in future, and what it makes them."""
+def _text_marker(draft: _Draft, baseline: _Draft) -> str:
+    """Mark the draft's text against the group's own."""
+    return _marker(draft.text, baseline.text, chosen=_Field.TEXT in draft.chosen)
+
+
+def _account_shown(account: str | None) -> str:
+    """Say an account filter as the criteria do."""
+    return _ANY_ACCOUNT if account is None else account
+
+
+def _direction_shown(sign: Sign | None) -> str:
+    """Say a direction filter as the criteria do."""
+    return next(said for each, said, _ in _DIRECTIONS if each == sign)
+
+
+def _criteria(
+    draft: _Draft, baseline: _Draft, names: Mapping[str, str]
+) -> tuple[str, ...]:
+    """Say what the draft's rule will match in future, and what it makes them.
+
+    `names` names each category by ID.
+    """
+    chosen = draft.chosen
+    account = _marker(
+        draft.account,
+        baseline.account,
+        chosen=_Field.ACCOUNT in chosen,
+        shown=_account_shown,
+    )
+    direction = _marker(
+        draft.sign, baseline.sign, chosen=_Field.SIGN in chosen, shown=_direction_shown
+    )
+    outcome = _marker(
+        draft.outcome,
+        baseline.outcome,
+        chosen=_Field.OUTCOME in chosen,
+        shown=lambda o: _outcome(o, names),
+    )
     return (
         "",
         "FUTURE MATCHING CRITERIA",
-        f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
-        f"{INDENT}Account: [default] any account",
-        f"{INDENT}Direction: [default] both directions",
-        f"{INDENT}Outcome: [chosen] {outcome}",
+        f"{INDENT}Text: {_text_marker(draft, baseline)} {draft.text}",
+        f"{INDENT}Account: {account} {_account_shown(draft.account)}",
+        f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
+        f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
         f"{INDENT}Priority: [default] {_PRIORITY}",
         "",
         "WHAT WOULD CHANGE",
@@ -227,14 +398,96 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     """Ask how the draft matches text, and the text; return the changed draft."""
     say("")
     say("MATCH TEXT")
-    say(f"{INDENT}Current: {_marker('text', draft, baseline)} {draft.text}")
+    say(f"{INDENT}Current: {_text_marker(draft, baseline)} {draft.text}")
     strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
     if strategy is None:
         return draft
     text = _typed_text(strategy, _suggestion(strategy, group, draft.text))
     if text is None:
         return draft
-    return replace(draft, text=text, chosen=draft.chosen | {"text"})
+    return replace(draft, text=text).marked(_Field.TEXT)
+
+
+def _change_account(group: UnknownGroup, draft: _Draft) -> _Draft:
+    """Offer any account or one of the group's; return the draft matching it.
+
+    `b` goes back with the draft as it was.
+    """
+    accounts = (None, *dict.fromkeys(t.account_id for t in group.transactions))
+    labels = [
+        f"{account or 'Any account'}{' [current]' if account == draft.account else ''}"
+        for account in accounts
+    ]
+    index = paged("ACCOUNT FILTER", labels, "Account: ")
+    if index is None:
+        return draft
+    return replace(draft, account=accounts[index]).marked(_Field.ACCOUNT)
+
+
+def _change_direction(draft: _Draft) -> _Draft:
+    """Offer both directions, money out or money in; return the draft matching it.
+
+    Back keeps the draft as it was.
+    """
+    say("")
+    say("DIRECTION FILTER")
+    labels = [
+        f"{label}{' [current]' if sign == draft.sign else ''}"
+        for sign, _, label in _DIRECTIONS
+    ]
+    index = choose(labels, "Direction: ")
+    if index is None:
+        return draft
+    return replace(draft, sign=_DIRECTIONS[index][0]).marked(_Field.SIGN)
+
+
+def _change_outcome(
+    profile: Profile, draft: _Draft, pending: NewCategory | None
+) -> _Draft:
+    """Ask what the rule should do, then which category; return the draft doing it.
+
+    `pending` is the new category the answer asked for, offered again among
+    the others. Back at either question keeps the draft as it was.
+    """
+    say("")
+    say("WHAT SHOULD THIS RULE DO?")
+    transfer = draft.answer == "t"
+    labels = [
+        f"Assign a category{'' if transfer else ' [current]'}",
+        f"Treat as a transfer between accounts{' [current]' if transfer else ''}",
+    ]
+    index = choose(labels, "Outcome: ")
+    if index is None:
+        return draft
+    if index == 1:
+        say(
+            "This creates a transfer claim. It remains unresolved until the "
+            "classifier finds the matching transaction on the other account."
+        )
+        return replace(draft, answer="t", new=None).marked(_Field.OUTCOME)
+    chosen = _category(profile, draft.answer, pending)
+    if chosen is None:
+        return draft
+    new = pending if chosen == "n" else None
+    return replace(draft, answer=chosen, new=new).marked(_Field.OUTCOME)
+
+
+def _category(
+    profile: Profile, current: str, pending: NewCategory | None
+) -> str | None:
+    """Offer the categories; return the ID chosen, `n` for the new one, or `None`.
+
+    The new category asked with `n`, not written yet, comes first.
+    """
+    offered = [each for _, members in categories(taxonomy(profile)) for each in members]
+    if pending is not None:
+        offered.insert(0, ("n", pending.name))
+    labels = [
+        f"Category: {name}{' [current]' if category_id == current else ''}"
+        for category_id, name in offered
+    ]
+    index = paged("OUTCOME", labels, "Outcome: ")
+    return None if index is None else offered[index][0]
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
@@ -260,26 +513,25 @@ def _strategy(
     current: Strategy, *, unavailable: frozenset[Strategy]
 ) -> Strategy | None:
     """Offer the text strategies until one is chosen; `None` to go back."""
-    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
-    for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
-        mark = " [current]" if strategy is current else ""
-        mark += " [unavailable here]" if strategy in unavailable else ""
-        say(f"[{number}] {label}{mark}")
-    back = str(len(_STRATEGIES) + 1)
-    say(f"[{back}] Back without changing text")
-    while True:
-        typed = input("Text strategy: ").strip()
-        if typed == back:
+    labels = [
+        f"{label}{' [current]' if strategy is current else ''}"
+        f"{' [unavailable here]' if strategy in unavailable else ''}"
+        for strategy, label in _STRATEGIES
+    ]
+
+    def refused(index: int) -> str | None:
+        """Say why a strategy the group cannot use is refused."""
+        if _STRATEGIES[index][0] not in unavailable:
             return None
-        if typed not in numbers:
-            say(f"Enter 1-{back}.")
-        elif numbers[typed] in unavailable:
-            say(
-                "That strategy is unavailable for this draft: normalising "
-                "removes every letter of this description."
-            )
-        else:
-            return numbers[typed]
+        return (
+            "That strategy is unavailable for this draft: normalising removes "
+            "every letter of this description."
+        )
+
+    index = choose(
+        labels, "Text strategy: ", back="Back without changing text", refused=refused
+    )
+    return None if index is None else _STRATEGIES[index][0]
 
 
 def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
