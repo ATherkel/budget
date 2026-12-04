@@ -7,7 +7,7 @@ and `saving` writes it under the lock.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
@@ -35,16 +35,27 @@ _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
 _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
+_DIRECTION: Final = "3"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
 _ACTIONS: Final = {
     _TEXT: "Change text match",
     _ACCOUNT: "Change account",
+    _DIRECTION: "Change direction",
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
 # What the criteria say of a field left as the group's default.
 _ANY_ACCOUNT: Final = "any account"
+
+type Sign = Literal["negative", "positive"]
+
+# Each direction a rule can match, as the criteria say it, with its menu label.
+_DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
+    (None, "both directions", "Both directions"),
+    ("negative", "outgoing", "Outgoing only"),
+    ("positive", "incoming", "Incoming only"),
+)
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
@@ -64,17 +75,22 @@ class _Draft:
     text: TextMatch
     # The one account it matches, or `None` for any.
     account: str | None = None
+    # The one amount sign it matches, or `None` for both.
+    sign: Sign | None = None
     chosen: frozenset[str] = frozenset()
 
     @property
     def when(self) -> tuple[str, ...]:
         """Return the rule's condition lines."""
-        account = (
-            ()
-            if self.account is None
-            else (f"when.account = {toml_string(self.account)}",)
+        filters = {"account": self.account, "amount_sign": self.sign}
+        return (
+            condition(self.text),
+            *(
+                f"when.{key} = {toml_string(value)}"
+                for key, value in filters.items()
+                if value is not None
+            ),
         )
-        return (condition(self.text), *account)
 
 
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
@@ -85,6 +101,7 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     edits: Mapping[str, Callable[[UnknownGroup, _Draft, _Draft], _Draft]] = {
         _TEXT: _change_text,
         _ACCOUNT: _change_account,
+        _DIRECTION: _change_direction,
     }
 
     def writes() -> Replacements:
@@ -231,15 +248,21 @@ def _account_shown(account: str | None) -> str:
     return _ANY_ACCOUNT if account is None else account
 
 
+def _direction_shown(sign: Sign | None) -> str:
+    """Say a direction filter as the criteria do."""
+    return next(said for each, said, _ in _DIRECTIONS if each == sign)
+
+
 def _criteria(draft: _Draft, baseline: _Draft, outcome: str) -> tuple[str, ...]:
     """Say what the draft's rule will match in future, and what it makes them."""
     account = _marker("account", draft, baseline, _account_shown)
+    direction = _marker("sign", draft, baseline, _direction_shown)
     return (
         "",
         "FUTURE MATCHING CRITERIA",
         f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
-        f"{INDENT}Direction: [default] both directions",
+        f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
         f"{INDENT}Outcome: [chosen] {outcome}",
         f"{INDENT}Priority: [default] {_PRIORITY}",
         "",
@@ -298,6 +321,26 @@ def _change_account(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Dr
             return draft
         say(f"Enter 1-{len(accounts)} or b.")
     return replace(draft, account=numbers[typed], chosen=draft.chosen | {"account"})
+
+
+def _change_direction(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
+    """Offer both directions, money out or money in; return the draft matching it.
+
+    The last number goes back with the draft as it was.
+    """
+    del group, baseline
+    say("")
+    say("DIRECTION FILTER")
+    for number, (sign, _, label) in enumerate(_DIRECTIONS, start=1):
+        say(f"[{number}] {label}{' [current]' if sign == draft.sign else ''}")
+    back = str(len(_DIRECTIONS) + 1)
+    say(f"[{back}] Back")
+    numbers = {str(n): each[0] for n, each in enumerate(_DIRECTIONS, start=1)}
+    while (typed := input("Direction: ").strip()) not in numbers:
+        if typed == back:
+            return draft
+        say(f"Enter 1-{back}.")
+    return replace(draft, sign=numbers[typed], chosen=draft.chosen | {"sign"})
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
