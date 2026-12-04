@@ -461,7 +461,7 @@ def _paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
         if typed == "b":
             return None
         if typed in {"n", "p"}:
-            page = (page + (1 if typed == "n" else -1)) % pages
+            page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
             continue
         return page * _PAGE + int(typed) - 1
 
