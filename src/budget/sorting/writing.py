@@ -48,7 +48,8 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     impact = assess(profile, _replacements(profile, group, answer, new))
     members = {t.transaction_id for t in group.transactions}
     if impact is not None and not impact.answers(members):
-        for line in ineffective_lines(impact, group.transactions[0].transaction_id):
+        ids = [t.transaction_id for t in group.transactions]
+        for line in ineffective_lines(impact, ids):
             say(line)
         say("")
         return
