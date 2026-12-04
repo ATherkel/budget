@@ -20,6 +20,7 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
+from budget.sorting.suggestion import categories, taxonomy
 from budget.sorting.text_match import (
     Strategy,
     TextMatch,
@@ -36,12 +37,14 @@ _CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
 _DIRECTION: Final = "3"
+_OUTCOME: Final = "4"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
 _ACTIONS: Final = {
     _TEXT: "Change text match",
     _ACCOUNT: "Change account",
     _DIRECTION: "Change direction",
+    _OUTCOME: "Change outcome",
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
@@ -73,11 +76,19 @@ class _Draft:
     """The rule being drafted, and which of its fields were chosen explicitly."""
 
     text: TextMatch
+    # A category's ID, `t` for a transfer claim, or `n` for the new category.
+    answer: str
+    new: NewCategory | None = None
     # The one account it matches, or `None` for any.
     account: str | None = None
     # The one amount sign it matches, or `None` for both.
     sign: Sign | None = None
     chosen: frozenset[str] = frozenset()
+
+    @property
+    def outcome(self) -> tuple[str, NewCategory | None]:
+        """Return what the rule makes the transactions it matches."""
+        return self.answer, self.new
 
     @property
     def when(self) -> tuple[str, ...]:
@@ -96,22 +107,24 @@ class _Draft:
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then show the draft and save it if Save is chosen."""
     new = ask_new_category(profile, group) if answer == "n" else None
-    baseline = _Draft(group_text(group))
+    # The outcome was chosen with the answer; the rest are the group's defaults.
+    baseline = _Draft(group_text(group), answer, new, chosen=frozenset({"outcome"}))
     draft = baseline
     edits: Mapping[str, Callable[[UnknownGroup, _Draft, _Draft], _Draft]] = {
         _TEXT: _change_text,
         _ACCOUNT: _change_account,
         _DIRECTION: _change_direction,
+        _OUTCOME: lambda _, draft, __: _change_outcome(profile, draft),
     }
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, answer, new, draft.when)
+        return replacements(profile, group, draft.answer, draft.new, draft.when)
 
     while True:
         impact = assess(profile, writes())
         names = {} if impact is None else impact.names
-        for line in _criteria(draft, baseline, _outcome(answer, new, names)):
+        for line in _criteria(draft, baseline, names):
             say(line)
         applicable = _shown(impact, group, draft.text)
         action = _action(applicable=applicable)
@@ -224,8 +237,9 @@ def _matched(text: TextMatch) -> str:
             return f'description {text.strategy} "{text.pattern}"'
 
 
-def _outcome(answer: str, new: NewCategory | None, names: Mapping[str, str]) -> str:
+def _outcome(outcome: tuple[str, NewCategory | None], names: Mapping[str, str]) -> str:
     """Name the draft's outcome: its category by name, or a transfer claim."""
+    answer, new = outcome
     if answer == "t":
         return "Transfer claim (paired only when its other leg is found)"
     return f"Category: {new.name if new is not None else names.get(answer, answer)}"
@@ -253,17 +267,23 @@ def _direction_shown(sign: Sign | None) -> str:
     return next(said for each, said, _ in _DIRECTIONS if each == sign)
 
 
-def _criteria(draft: _Draft, baseline: _Draft, outcome: str) -> tuple[str, ...]:
-    """Say what the draft's rule will match in future, and what it makes them."""
+def _criteria(
+    draft: _Draft, baseline: _Draft, names: Mapping[str, str]
+) -> tuple[str, ...]:
+    """Say what the draft's rule will match in future, and what it makes them.
+
+    `names` names each category by ID.
+    """
     account = _marker("account", draft, baseline, _account_shown)
     direction = _marker("sign", draft, baseline, _direction_shown)
+    outcome = _marker("outcome", draft, baseline, lambda o: _outcome(o, names))
     return (
         "",
         "FUTURE MATCHING CRITERIA",
         f"{INDENT}Text: {_marker('text', draft, baseline)} {draft.text}",
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
-        f"{INDENT}Outcome: [chosen] {outcome}",
+        f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
         f"{INDENT}Priority: [default] {_PRIORITY}",
         "",
         "WHAT WOULD CHANGE",
@@ -341,6 +361,44 @@ def _change_direction(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _
             return draft
         say(f"Enter 1-{back}.")
     return replace(draft, sign=numbers[typed], chosen=draft.chosen | {"sign"})
+
+
+def _change_outcome(profile: Profile, draft: _Draft) -> _Draft:
+    """Ask what the rule should do, then which category; return the draft doing it.
+
+    Back at either question keeps the draft as it was.
+    """
+    say("")
+    say("WHAT SHOULD THIS RULE DO?")
+    category = " [current]" if draft.answer != "t" else ""
+    say(f"[1] Assign a category{category}")
+    say("[2] Treat as a transfer between accounts")
+    say("[3] Back")
+    while (typed := input("Outcome: ").strip()) != "1":
+        if typed == "3":
+            return draft
+        say("Enter 1-3.")
+    chosen = _category(profile, draft.answer)
+    if chosen is None:
+        return draft
+    return replace(draft, answer=chosen, new=None, chosen=draft.chosen | {"outcome"})
+
+
+def _category(profile: Profile, current: str) -> str | None:
+    """Offer the taxonomy's categories; return the ID chosen, or `None` for back."""
+    offered = [each for _, members in categories(taxonomy(profile)) for each in members]
+    say("")
+    say("OUTCOME · page 1/1")
+    for number, (category_id, name) in enumerate(offered, start=1):
+        mark = " [current]" if category_id == current else ""
+        say(f"[{number}] Category: {name}{mark}")
+    say("Navigation: a number; n next; p previous; b back")
+    numbers = {str(n): each[0] for n, each in enumerate(offered, start=1)}
+    while (typed := input("Outcome: ").strip().lower()) not in numbers:
+        if typed == "b":
+            return None
+        say(f"Enter 1-{len(offered)} or b.")
+    return numbers[typed]
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
