@@ -1262,6 +1262,29 @@ class TextMatchTests(unittest.TestCase):
             texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
             assert texts[-1] == '  Text: [chosen] normalised "netto kbh"'
 
+    def test_a_numbers_only_group_cannot_be_matched_by_normalised_text(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Normalised, refused, then back without changing the text.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n5\n6\n8\nq\n")
+
+            strategies = _section(stdout, "MATCH TEXT")
+            assert strategies[1:6] == [
+                "[1] Exact whole description [current]",
+                "[2] Contains text",
+                "[3] Starts with text",
+                "[4] Regular expression",
+                "[5] Normalised description [unavailable here]",
+            ]
+            assert (
+                "Text strategy: That strategy is unavailable for this draft: "
+                "normalising removes every letter of this description."
+            ) in stdout.splitlines()
+
     def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
