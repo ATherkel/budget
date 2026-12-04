@@ -211,17 +211,9 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     say("")
     say("MATCH TEXT")
     say(f"{INDENT}Current: {_marker('text', draft, baseline)} {draft.text}")
-    for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
-        current = " [current]" if strategy is draft.text.strategy else ""
-        say(f"[{number}] {label}{current}")
-    back = str(len(_STRATEGIES) + 1)
-    say(f"[{back}] Back without changing text")
-    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
-    while (typed := input("Text strategy: ").strip()) not in {*numbers, back}:
-        say(f"Enter 1-{back}.")
-    if typed == back:
+    strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
+    if strategy is None:
         return draft
-    strategy = numbers[typed]
     suggestion = (
         group.key
         if strategy is Strategy.NORMALISED
@@ -231,6 +223,40 @@ def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft
     if text is None:
         return draft
     return replace(draft, text=text, chosen=draft.chosen | {"text"})
+
+
+def _unavailable(group: UnknownGroup) -> frozenset[Strategy]:
+    """Return the strategies a group's text cannot use.
+
+    A description that normalises to no letters has no normalised text to match.
+    """
+    return frozenset({Strategy.NORMALISED} if group.exact else set[Strategy]())
+
+
+def _strategy(
+    current: Strategy, *, unavailable: frozenset[Strategy]
+) -> Strategy | None:
+    """Offer the text strategies until one is chosen; `None` to go back."""
+    numbers = {str(n): s for n, (s, _) in enumerate(_STRATEGIES, start=1)}
+    for number, (strategy, label) in enumerate(_STRATEGIES, start=1):
+        mark = " [current]" if strategy is current else ""
+        mark += " [unavailable here]" if strategy in unavailable else ""
+        say(f"[{number}] {label}{mark}")
+    back = str(len(_STRATEGIES) + 1)
+    say(f"[{back}] Back without changing text")
+    while True:
+        typed = input("Text strategy: ").strip()
+        if typed == back:
+            return None
+        if typed not in numbers:
+            say(f"Enter 1-{back}.")
+        elif numbers[typed] in unavailable:
+            say(
+                "That strategy is unavailable for this draft: normalising "
+                "removes every letter of this description."
+            )
+        else:
+            return numbers[typed]
 
 
 def _typed_text(strategy: Strategy, suggestion: str) -> TextMatch | None:
