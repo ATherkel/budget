@@ -664,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[2:4] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[3:5] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1151,16 +1151,17 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 6] == [
+            assert lines[actions : actions + 7] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
+                "[3] Change direction",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 7].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 8].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1174,9 +1175,10 @@ class DraftTests(unittest.TestCase):
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
                 "[2] Change account",
+                "[3] Change direction",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 7 or 8.",
+                _ACTION + "Enter 1, 2, 3, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1401,6 +1403,13 @@ _NETTO_FROM_SAVINGS: tuple[Row, ...] = (
 )
 
 
+# A Netto refund: money in among the Netto purchases.
+_NETTO_REFUND: tuple[Row, ...] = (
+    *CURRENT_ROWS,
+    ("11.03.2026", "NETTO 7 KBH", "15,00"),
+)
+
+
 class FilterTests(unittest.TestCase):
     def test_a_draft_can_match_one_account_only(self) -> None:
         with TemporaryDirectory() as directory:
@@ -1425,6 +1434,34 @@ class FilterTests(unittest.TestCase):
             ]
             assert _types(profile_file)["NETTO 3 KBH"] == "expense"
             assert _types(profile_file)["NETTO 2 KBH"] == "unknown"
+
+    def test_a_draft_can_match_money_in_only(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change direction to incoming only, then save.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n3\n7\nq\n")
+
+            assert _section(stdout, "DIRECTION FILTER")[:4] == [
+                "[1] Both directions [current]",
+                "[2] Outgoing only",
+                "[3] Incoming only",
+                "[4] Back",
+            ]
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[2] == (
+                "  Direction: [changed; was both directions] incoming"
+            )
+            assert _whens(profile_file) == [
+                {"description_normalised": "netto kbh", "amount_sign": "positive"}
+            ]
+            # Money in to an expense category is a refund.
+            types = _types(profile_file)
+            assert (types["NETTO 7 KBH"], types["NETTO 2 KBH"]) == (
+                "refund",
+                "unknown",
+            )
 
 
 class IneffectiveAnswerTests(unittest.TestCase):
@@ -1451,6 +1488,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
                 "[2] Change account",
+                "[3] Change direction",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
