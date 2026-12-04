@@ -1051,6 +1051,10 @@ class ImpactTests(unittest.TestCase):
                 ),
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
+                (
+                    "Direct matches: the rule would match 4 transactions directly: "
+                    "4 in this group and 0 elsewhere."
+                ),
             ]
 
     def test_inputs_changed_since_publishing_refuse_the_answer_and_name_rebuild(
@@ -1238,6 +1242,23 @@ class TextMatchTests(unittest.TestCase):
                 "Newly sorted 7, sorted differently 0, made unknown 0, unchanged 0"
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
+
+    def test_a_draft_says_how_many_it_matches_in_its_group_and_elsewhere(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "n", then cancel the draft.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nn\n8\nq\n")
+
+            # The 4 Netto rows are the group; the other 3 hold an "n" too.
+            impact = _sections(stdout, "WHAT WOULD CHANGE")[-1]
+            assert (
+                "Direct matches: the rule would match 7 transactions directly: "
+                "4 in this group and 3 elsewhere."
+            ) in impact
 
     def test_going_back_from_text_match_leaves_the_draft_as_it_was(self) -> None:
         with TemporaryDirectory() as directory:
@@ -1433,6 +1454,10 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert answered[1:] == [
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
+                (
+                    "Direct matches: the rule would match 4 transactions directly: "
+                    "3 in this group and 1 elsewhere."
+                ),
                 "It also changes 1 transaction already sorted:",
                 (
                     "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
