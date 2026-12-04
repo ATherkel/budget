@@ -169,6 +169,8 @@ def _saving(*, applicable: bool) -> bool:
             return True
         if typed == _SAVE:
             say("Nothing was written. Change the draft.")
+        else:
+            say(f"Enter {_SAVE} or {_CANCEL}.")
     return False
 
 
