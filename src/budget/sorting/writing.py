@@ -17,7 +17,7 @@ from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.disclosure import (
     change_line,
     impact_lines,
-    ineffective_lines,
+    ineffective_reason,
     sorted_lines,
 )
 from budget.sorting.grouping import UnknownGroup
@@ -50,12 +50,6 @@ def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
     impact = assess(profile, _replacements(profile, group, answer, new))
-    members = {t.transaction_id for t in group.transactions}
-    if impact is not None and not impact.answers(members):
-        for line in ineffective_lines(impact, group.transactions[0].transaction_id):
-            say(line)
-        say("")
-        return
     if impact is not None and not _confirmed(impact, group):
         say("Nothing was written.")
         say("")
@@ -117,7 +111,13 @@ def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
     if impact.of_sorted:
         for line in sorted_lines(impact):
             say(line)
-    if not _saving():
+    members = {t.transaction_id for t in group.transactions}
+    problem = None
+    if not impact.answers(members):
+        problem = ineffective_reason(impact, group.transactions[0].transaction_id)
+        say("")
+        say(f"CANNOT APPLY: {problem} Change the draft; nothing was written.")
+    if not _saving(applicable=problem is None):
         return False
     if not impact.of_sorted:
         return True
@@ -128,15 +128,21 @@ def _confirmed(impact: Impact, group: UnknownGroup) -> bool:
     return typed == "y"
 
 
-def _saving() -> bool:
-    """Offer a draft's next actions until one is chosen; say whether it is Save."""
+def _saving(*, applicable: bool) -> bool:
+    """Offer a draft's next actions until one is chosen; say whether it is Save.
+
+    Save on a draft that cannot apply writes nothing and asks again.
+    """
     say("")
     say("NEXT ACTIONS")
     say(f"[{_SAVE}] Save")
     say(f"[{_CANCEL}] Cancel draft")
-    while (typed := input("Action: ").strip()) not in {_SAVE, _CANCEL}:
-        pass
-    return typed == _SAVE
+    while (typed := input("Action: ").strip()) != _CANCEL:
+        if typed == _SAVE and applicable:
+            return True
+        if typed == _SAVE:
+            say("Nothing was written. Change the draft.")
+    return False
 
 
 def _replacements(

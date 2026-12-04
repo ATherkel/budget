@@ -42,7 +42,7 @@ def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
+def ineffective_reason(impact: Impact, transaction_id: str) -> str:
     """Say why an answer sorts none of a group, from one member's outcome.
 
     The group shares its text, so the rules that hold one hold them all.
@@ -59,13 +59,7 @@ def ineffective_lines(impact: Impact, transaction_id: str) -> tuple[str, ...]:
         )
     else:
         why = f"they would stay unknown ({outcome.review_kind})"
-    return (
-        f"This answer sorts none of them: {why}.",
-        (
-            "Nothing was written. Change or remove one of those rules in "
-            "rules.toml, or type s to skip."
-        ),
-    )
+    return f"This answer sorts none of them: {why}."
 
 
 def listed(names: tuple[str, ...]) -> str:
