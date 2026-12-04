@@ -648,10 +648,15 @@ class RefusedAnswerTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert rules.read_bytes() == before
             assert _saved(profile_file) == saved
-            blocks = stdout.split("\n\n")
-            assert "food" in blocks[1]
-            assert "Nothing was written." in blocks[1]
-            assert blocks[2].splitlines()[0].startswith('"netto kbh": ')
+            # No impact can be measured, but the draft still waits for Save.
+            assert _section(stdout, "WHAT WOULD CHANGE") == [
+                "Not measured: the input files do not load. Save shows why."
+            ]
+            saving = _section(stdout, "NEXT ACTIONS")
+            assert saving[:2] == ["[7] Save", "[8] Cancel draft"]
+            assert "food" in "\n".join(saving)
+            assert saving[-1] == "Nothing was written."
+            assert stdout.count('"netto kbh": ') == 2
 
 
 class MonthTableTests(unittest.TestCase):
