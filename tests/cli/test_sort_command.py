@@ -1131,6 +1131,23 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert blocks[3] == [_ASKED + explained[0], explained[1]]
             assert _saved(profile_file) == before
 
+    def test_a_zero_amount_group_answered_with_a_category_writes_nothing(
+        self,
+    ) -> None:
+        # Five fees of nothing: the biggest group, so it is asked first.
+        fees = tuple((f"0{day}.03.2026", "Kortgebyr", "0,00") for day in range(1, 6))
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=CURRENT_ROWS + fees)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert "This answer sorts none of them" in stdout
+            assert _saved(profile_file) == before
+
     def test_a_conflict_above_the_answer_is_named_at_its_own_priority(self) -> None:
         # The same two rules, both at priority 5, above the answer's rule.
         higher = _CONFLICTING_RULES.replace('"\nwhen.', '"\npriority = 5\nwhen.')
