@@ -1465,6 +1465,22 @@ class FilterTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Incoming only, though every Netto row is money out, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n3\n8\nq\n")
+
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: its criteria match "
+                "none of this group. Change the text, account or direction with "
+                "[1]-[3], or cancel the draft."
+            ) in stdout.splitlines()
+
     def test_the_rest_of_a_narrowed_group_is_asked_next(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
