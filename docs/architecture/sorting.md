@@ -28,6 +28,7 @@ type: architecture
 | `writing` | An answer's new `rules.toml` and `taxonomy.toml` text |
 | `impact` | What that text changes, by Gold's own classifier |
 | `disclosure` | What is said about the impact before saving |
+| `answering` | One answer: asked, its impact shown, confirmed and saved |
 | `saving` | Writing the files under the lock, checked, then published |
 | `reports` | The progress line and the month table |
 | `conversation` | The questions and answers at the terminal |
@@ -60,8 +61,10 @@ other leg and unchanged, with the money in and out per currency.
 
 - An answer that changes an already-sorted transaction lists that change and
   saves only on `y`; `l` lists every change.
-- An answer that sorts none of its group writes nothing and names the rules
-  holding it.
+- An answer must newly sort a member, or leave a transfer claim waiting.
+  One that sorts none of its group writes nothing and says, for each reason
+  among the members, why they stay unknown, such as a zero amount or rules
+  that disagree.
 - Inputs that no longer classify as the current publication does, as after a
   hand edit, refuse every answer until `budget rebuild` publishes them, since
   the impact would compare against what is not published.
@@ -83,4 +86,6 @@ one shown, nothing is written. Under the lock, in order:
 4. In production, a backup set is written. If it fails, the answer stays
    published and `budget backup` is the next step.
 
-To undo an answer, delete its `r-sort-…` rule and run `budget rebuild`.
+To undo an answer, delete its `r-sort-…` rule, and for an `n` answer the
+category and any group it added to `taxonomy.toml` if nothing else uses them,
+then run `budget rebuild`.
