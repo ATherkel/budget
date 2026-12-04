@@ -1285,6 +1285,19 @@ class TextMatchTests(unittest.TestCase):
                 "normalising removes every letter of this description."
             ) in stdout.splitlines()
 
+    def test_the_drafts_own_strategy_suggests_its_current_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "kbh", then contains again, keeping its suggestion.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nkbh\n1\n2\n\n8\nq\n")
+
+            texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
+            assert texts[-1] == (
+                '  Text: [changed; was normalised "netto kbh"] contains "kbh"'
+            )
+
     def test_an_invalid_regex_is_explained_and_asked_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
