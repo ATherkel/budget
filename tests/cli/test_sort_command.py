@@ -1465,6 +1465,29 @@ class FilterTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_the_rest_of_a_narrowed_group_starts_from_the_filters_it_shares(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Purchases as Groceries, money out only; then the refund as Snacks.
+            _, stdout, _ = sort(profile_file, "groceries\n3\n2\n7\nsnacks\n7\nq\n")
+
+            # The refund alone is money in, on one account: its rule says so,
+            # and leaves the purchases just sorted as they are.
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1:3] == [
+                "  Account: [default] joint-current",
+                "  Direction: [default] incoming",
+            ]
+            types = _types(profile_file)
+            assert (types["NETTO 7 KBH"], types["NETTO 2 KBH"]) == (
+                "refund",
+                "expense",
+            )
+
     def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
         self,
     ) -> None:
