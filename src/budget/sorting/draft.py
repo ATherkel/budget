@@ -5,7 +5,7 @@ Nothing is written until Save is chosen; `writing` makes the files' new text
 and `saving` writes it under the lock.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
@@ -59,6 +59,8 @@ _DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
     ("negative", "outgoing", "Outgoing only"),
     ("positive", "incoming", "Incoming only"),
 )
+# How many choices one page of a long list offers.
+_PAGE: Final = 6
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
@@ -393,18 +395,40 @@ def _change_outcome(profile: Profile, draft: _Draft) -> _Draft:
 def _category(profile: Profile, current: str) -> str | None:
     """Offer the taxonomy's categories; return the ID chosen, or `None` for back."""
     offered = [each for _, members in categories(taxonomy(profile)) for each in members]
-    say("")
-    say("OUTCOME · page 1/1")
-    for number, (category_id, name) in enumerate(offered, start=1):
-        mark = " [current]" if category_id == current else ""
-        say(f"[{number}] Category: {name}{mark}")
-    say("Navigation: a number; n next; p previous; b back")
-    numbers = {str(n): each[0] for n, each in enumerate(offered, start=1)}
-    while (typed := input("Outcome: ").strip().lower()) not in numbers:
+    labels = [
+        f"Category: {name}{' [current]' if category_id == current else ''}"
+        for category_id, name in offered
+    ]
+    index = _paged("OUTCOME", labels, "Outcome: ")
+    return None if index is None else offered[index][0]
+
+
+def _paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
+    """Offer labels a page at a time; return the index chosen, or `None` for back."""
+    pages = max(1, -(-len(labels) // _PAGE))
+    page = 0
+    while True:
+        shown = labels[page * _PAGE : (page + 1) * _PAGE]
+        say("")
+        say(f"{heading} · page {page + 1}/{pages}")
+        for number, label in enumerate(shown, start=1):
+            say(f"[{number}] {label}")
+        say("Navigation: a number; n next; p previous; b back")
+        while (typed := input(prompt).strip().lower()) not in {"n", "p", "b"} and not (
+            _numbered(typed, len(shown))
+        ):
+            say(f"Enter 1-{len(shown)}, n, p or b.")
         if typed == "b":
             return None
-        say(f"Enter 1-{len(offered)} or b.")
-    return numbers[typed]
+        if typed in {"n", "p"}:
+            page = (page + (1 if typed == "n" else -1)) % pages
+            continue
+        return page * _PAGE + int(typed) - 1
+
+
+def _numbered(typed: str, count: int) -> bool:
+    """Say whether the typed text is one of the numbers 1 to `count`."""
+    return typed.isdecimal() and 1 <= int(typed) <= count
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
