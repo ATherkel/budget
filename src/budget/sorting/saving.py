@@ -148,7 +148,17 @@ def undo(profile: Profile, journal: list[Saved]) -> None:
     if not journal:
         say("No answer saved this session is left to undo.")
         return
-    if save(profile, lambda: journal[-1].before) is not None:
+    latest = journal[-1]
+
+    def restored() -> Contents | None:
+        """Return what the save replaced, unless a file has changed since."""
+        for path, content in latest.after.items():
+            if (path.read_bytes() if path.exists() else None) != content:
+                say(f"{path} changed since that answer was saved: nothing was undone.")
+                return None
+        return latest.before
+
+    if save(profile, restored) is not None:
         journal.pop()
 
 
