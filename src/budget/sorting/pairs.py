@@ -16,12 +16,25 @@ _NAVIGATION: Final = (
 
 
 def accept_pairs(profile: Profile) -> None:
-    """List every pair, ticked, until `b`."""
+    """List every pair, ticked; a number unticks or reticks one, until `b`."""
     pairs, currencies = transfer_pairs(profile)
     ticked = [True] * len(pairs)
-    _list(pairs, ticked, currencies)
-    while input("Pairs: ").strip().lower() != "b":
-        say("Enter b.")
+    while True:
+        _list(pairs, ticked, currencies)
+        typed = _typed(len(pairs))
+        if typed == "b":
+            return
+        index = int(typed) - 1
+        ticked[index] = not ticked[index]
+
+
+def _typed(count: int) -> str:
+    """Ask until the answer is a pair's number or `b`."""
+    while True:
+        typed = input("Pairs: ").strip().lower()
+        if typed == "b" or (typed.isdecimal() and 1 <= int(typed) <= count):
+            return typed
+        say(f"Enter 1-{count} or b.")
 
 
 def _list(
