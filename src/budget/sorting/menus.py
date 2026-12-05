@@ -38,22 +38,48 @@ def choose(
             return int(typed) - 1
 
 
-def paged(
+# The keys every page offers: next, previous and back.
+_NAVIGATION: Final = frozenset({"n", "p", "b"})
+
+
+def paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
+    """Offer labels a page at a time; return the index chosen, or `None` for back.
+
+    Next on the last page and previous on the first stay where they are.
+    """
+    chosen = _pages(heading, labels, prompt, PAGE, None)
+    return None if isinstance(chosen, str) else chosen
+
+
+def paged_with(
     heading: str,
     labels: Sequence[str],
     prompt: str,
     *,
-    size: int = PAGE,
-    extra: tuple[str, str] | None = None,
-) -> int | None:
-    """Offer labels a page at a time; return the index chosen, or `None` for back.
+    size: int,
+    key: tuple[str, str],
+) -> int | str | None:
+    """Offer labels by pages, and one more key; return an index, the key or `None`.
 
-    `extra` is one more key and what it does, such as `("x", "exact
-    priority")`; typing it returns `len(labels)`, an index past every label.
-    Next on the last page and previous on the first stay where they are.
+    `key` is a letter and what it does, such as `("x", "exact priority")`.
     """
+    letter = key[0]
+    if letter in _NAVIGATION or letter.isdecimal():
+        message = f"{letter!r} is a navigation key or a number"
+        raise ValueError(message)
+    return _pages(heading, labels, prompt, size, key)
+
+
+def _pages(
+    heading: str,
+    labels: Sequence[str],
+    prompt: str,
+    size: int,
+    extra: tuple[str, str] | None,
+) -> int | str | None:
+    """Offer labels a page at a time; return an index, the extra key or `None`."""
     pages = max(1, -(-len(labels) // size))
-    keys = {"n", "p", "b", *([extra[0]] if extra else [])}
+    keys = _NAVIGATION | ({extra[0]} if extra else set())
     hint = f"{extra[0]} {extra[1]}; " if extra else ""
     page = 0
     while True:
@@ -70,7 +96,7 @@ def paged(
         if typed == "b":
             return None
         if extra and typed == extra[0]:
-            return len(labels)
+            return typed
         if typed in {"n", "p"}:
             page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
             continue
