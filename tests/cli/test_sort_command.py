@@ -2137,31 +2137,25 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             # Only the widened rule's own rebuild published.
             assert _saved(profile_file)[2] == publication + 1
 
-    def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
+    def test_l_pages_every_change_with_its_rules_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
             _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
             _republish(profile_file)
 
-            _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nb\nn\nq\n")
 
-            # The list follows the first question, and the question comes again.
-            listed = _section(stdout, "NEXT ACTIONS")[-6:]
-            changes = (
-                ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
-                ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
-                ("2026-03-09", "-60.00", "Netto 91 KBH", "unknown"),
-                ("2026-03-12", "-40.00", "NETTO 2 KBH", "adjustment by r-hand-netto-2"),
-            )
-            assert listed == [
-                _ACTION + _CONFIRM + "Every change:",
-                *(
-                    f"  {day}  joint-current  {amount}  {text}: was {was}, "
-                    "now expense Groceries by r-sort-netto-kbh"
-                    for day, amount, text, was in changes
-                ),
-                _CONFIRM + "Nothing was written.",
+            # The same pages as [6], three cards a page, then the question again.
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith(_INSPECTED)]
+            assert headings == [f"{_INSPECTED} · page {n}/2" for n in (1, 2)]
+            last = lines.index(f"{_INSPECTED} · page 2/2")
+            assert lines[last + 8 : last + 12] == [
+                "  Now · full provenance: adjustment by r-hand-netto-2",
+                "  After · full provenance: expense Groceries by r-sort-netto-kbh",
+                "Navigation: n next; p previous; b back",
+                "Impact: " + _CONFIRM + "Nothing was written.",
             ]
 
 
