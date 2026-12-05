@@ -145,6 +145,7 @@ from budget.reviewing import (
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sorting import sort_unknowns
+from budget.sorting.colour import let_the_console_colour
 from budget.sorting.colour import wanted as colour_wanted
 from budget.sorting.impact import UnpublishedInputsError
 from budget.sorting.saving import (
@@ -1251,6 +1252,8 @@ def run() -> NoReturn:
     """Run the installed `budget` command with this process's own environment.
 
     This is the only place that reads `os.environ` or `sys.argv`; `main` is
-    given both, so a test never inherits the operator's shell.
+    given both, so a test never inherits the operator's shell. It is also
+    the one place that changes the console itself.
     """
+    let_the_console_colour()
     sys.exit(main(sys.argv[1:], environ=os.environ))
