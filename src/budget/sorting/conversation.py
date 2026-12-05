@@ -279,14 +279,24 @@ def _resolve(answer: str, offered: tuple[Listed, Mapping[str, int]]) -> str | No
     if not answer:
         return None
     if answer.isdecimal():
-        return _numbered(answer, numbered)
+        return _numbered(answer, numbered, ids)
     _search(answer, listed, numbered)
     return None
 
 
-def _numbered(answer: str, numbered: Mapping[str, int]) -> str | None:
-    """Return the ID of the category with the number typed, or say none has it."""
-    by_number = {number: category_id for category_id, number in numbered.items()}
+def _numbered(
+    answer: str, numbered: Mapping[str, int], ids: Collection[str]
+) -> str | None:
+    """Return the ID of the listed category with the number typed, or say none has it.
+
+    A category the list leaves out keeps its number, so the others' stay
+    put, but cannot be picked by it.
+    """
+    by_number = {
+        number: category_id
+        for category_id, number in numbered.items()
+        if category_id in ids
+    }
     if int(answer) in by_number:
         return by_number[int(answer)]
     say(f"No category has number {answer}. Type ? for the list.")
