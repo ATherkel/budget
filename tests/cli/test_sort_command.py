@@ -1706,6 +1706,26 @@ class PriorityTests(unittest.TestCase):
             rules = load_profile_file(profile_file).input_file("rules.toml")
             assert tomllib.loads(rules.read_text("utf-8"))["rule"][2]["priority"] == 1
 
+    def test_a_rule_cards_amount_is_quoted_as_rules_toml_needs(self) -> None:
+        big = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-big"\n'
+            'when.description_contains = "netto"\nwhen.amount_max = "-50.00"\n'
+            'then.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", big)
+            _republish(profile_file)
+
+            # The two big purchases are sorted; answer the rest, rank, go back.
+            _, stdout, _ = sort(profile_file, "groceries\n5\nb\n8\nq\n")
+
+            assert _section(stdout, "RELEVANT RULES · page 1/1")[1] == (
+                '  Conditions: when.description_contains = "netto"; '
+                'when.amount_max = "-50.00"'
+            )
+
     def test_each_priority_choice_writes_its_priority_or_none(self) -> None:
         # Against r-hand-a at 0: below, exact from its list, exact from the
         # relative menu after a word that is no integer, and back.
