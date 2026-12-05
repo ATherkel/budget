@@ -18,6 +18,10 @@ type: architecture
   Gold's own classifier, before it is written.
 - **`b` goes back one step at every question** and writes nothing. At a
   group's question it asks the latest skipped group again.
+- **`u` undoes the latest answer saved this session**: its files go back to
+  what they held before it, Gold is published from them, and its group is
+  asked again. Each `u` goes one answer further back. A file changed
+  elsewhere since that answer refuses the undo, writing nothing.
 - **Asked without the lock, saved under it**: the impact is measured again
   under the writer lock, and an answer whose impact moved is asked again.
 - **Colour on a terminal**: group and section headings bold, the suggestion
