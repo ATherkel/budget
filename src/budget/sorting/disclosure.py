@@ -118,6 +118,8 @@ def sorted_cards(impact: Impact, *, shown: int, more: str) -> tuple[str, ...]:
             f"{INDENT}Now: {_plainly(change.before, impact)}",
             f"{INDENT}After: {_plainly(change.after, impact)}",
         ]
+        if t.transaction_id not in impact.matched:
+            lines.append(f"{INDENT}Why: {_indirectly(change)}")
     if len(changed) > shown:
         lines.append(f"{len(changed) - shown} more can be inspected with {more}.")
     return tuple(lines)
@@ -164,6 +166,19 @@ def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str
         f"{INDENT}After · full provenance: {_outcome(change.after, impact)}",
     ]
     return "\n".join(lines)
+
+
+def _indirectly(change: Change) -> str:
+    """Say why a transaction the rule does not match changes all the same."""
+    if change.after.transaction_type == "transfer":
+        return (
+            "The new rule claims the other transaction as a transfer, and this "
+            "transaction is now paired as its counterpart."
+        )
+    return (
+        "The rule did not match this transaction directly, but another "
+        "classification effect changes it."
+    )
 
 
 def _plainly(outcome: Outcome, impact: Impact) -> str:
