@@ -622,6 +622,26 @@ class AcceptingTransferPairsTests(unittest.TestCase):
             assert "[y] save  [b] back" not in stdout, stdout
             assert _saved(profile_file) == before
 
+    def test_the_impact_says_how_far_the_rules_reach_past_the_pairs(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # No leg lands for it, but its text is a pair's.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            assert (
+                "Direct matches: the rules would match 3 transactions directly: "
+                "2 in the ticked pairs and 1 elsewhere."
+            ) in _section(stdout, "WHAT WOULD CHANGE"), stdout
+
     def test_accepting_shows_one_impact_and_y_saves_only_the_ticked_pairs(
         self,
     ) -> None:
