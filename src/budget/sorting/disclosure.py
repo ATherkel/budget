@@ -96,14 +96,42 @@ def listed(names: tuple[str, ...]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def sorted_lines(impact: Impact) -> tuple[str, ...]:
-    """List the changes to transactions already sorted, apart from the rest."""
+def sorted_cards(impact: Impact, *, shown: int, more: str) -> tuple[str, ...]:
+    """Show the changes to transactions already sorted as cards, apart from the rest.
+
+    The first `shown` are cards with no IDs; `more` says how to see the rest.
+    """
     changed = impact.of_sorted
+    if not changed:
+        return ("None.",)
     noun = "transaction" if len(changed) == 1 else "transactions"
-    return (
-        f"It also changes {len(changed)} {noun} already sorted:",
-        *(change_line(change, impact) for change in changed),
-    )
+    lines: list[str] = [f"{INDENT}Count: {len(changed)} {noun} in total."]
+    for number, change in enumerate(changed[:shown], start=1):
+        t = change.transaction
+        lines += [
+            "",
+            f"{INDENT}Change: {number} of {len(changed)}",
+            f"{INDENT}Date: {t.transaction_date}",
+            f"{INDENT}Account: {t.account_id}",
+            f"{INDENT}Amount: {t.amount} {change.currency}",
+            f"{INDENT}Description: {toml_string(t.description)}",
+            f"{INDENT}Now: {_plainly(change.before, impact)}",
+            f"{INDENT}After: {_plainly(change.after, impact)}",
+        ]
+    if len(changed) > shown:
+        lines.append(f"{len(changed) - shown} more can be inspected with {more}.")
+    return tuple(lines)
+
+
+def _plainly(outcome: Outcome, impact: Impact) -> str:
+    """Name a classification as a person would: its type and category, no rules."""
+    if outcome.transaction_type == "unknown":
+        conflict = outcome.review_kind == "rule-conflict"
+        return "Unknown: rules disagree" if conflict else "Unknown"
+    said = outcome.transaction_type.capitalize()
+    if outcome.category_id is None:
+        return said
+    return f"{said}: {impact.names.get(outcome.category_id, outcome.category_id)}"
 
 
 def change_line(change: Change, impact: Impact) -> str:

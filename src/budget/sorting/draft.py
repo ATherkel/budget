@@ -16,7 +16,7 @@ from budget.sorting.disclosure import (
     change_line,
     impact_lines,
     ineffective_reason,
-    sorted_lines,
+    sorted_cards,
 )
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
@@ -54,6 +54,11 @@ _ACTIONS: Final = {
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
+# The heading over the changes to transactions already sorted, how many of
+# them show as cards, and the action that shows them all.
+_SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+_CARDS: Final = 2
+_INSPECT_SHOWN: Final = "[6] Inspect direct and changed rows"
 # What the criteria say of a field left as the group's default.
 _ANY_ACCOUNT: Final = "any account"
 
@@ -237,9 +242,10 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     for line in impact_lines(impact, _matched(draft.text)):
         say(line)
     say(_direct(impact, group))
-    if impact.of_sorted:
-        for line in sorted_lines(impact):
-            say(line)
+    say("")
+    say(_SORTED_CHANGES)
+    for line in sorted_cards(impact, shown=_CARDS, more=_INSPECT_SHOWN):
+        say(line)
     members = {t.transaction_id for t in group.transactions}
     if impact.answers(members):
         return True
