@@ -1088,6 +1088,27 @@ class CategoryListTests(unittest.TestCase):
                 "Type a word to search, or an id."
             ]
 
+    def test_a_number_from_the_list_picks_its_category_with_or_without_zeros(
+        self,
+    ) -> None:
+        for typed in ("2", "002"):
+            with self.subTest(typed=typed), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+
+                # Rent is [002] in the list: declared second in taxonomy.toml.
+                status, _, stderr = sort(profile_file, f"{typed}\n7\nq\n")
+
+                assert (status, stderr) == (EXIT_OK, "")
+                rules = tomllib.loads(
+                    load_profile_file(profile_file)
+                    .input_file("rules.toml")
+                    .read_text(encoding="utf-8")
+                )
+                assert [rule["then"] for rule in rules.get("rule", [])] == [
+                    {"category": "rent"}
+                ]
+
     def test_with_no_category_yet_a_question_mark_says_to_add_one(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
