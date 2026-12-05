@@ -1,11 +1,11 @@
 # Copyright 2026 Therkel
 """What `p` does: every same-day transfer pair at once, to tick and accept."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final, Literal
 
 from budget.profiles import Profile
-from budget.sorting.cards import sorted_cards
+from budget.sorting.cards import detail_card, sorted_cards
 from budget.sorting.colour import heading, key, keys
 from budget.sorting.disclosure import impact_lines
 from budget.sorting.draft import SORTED_CHANGES, saved_as_shown
@@ -15,7 +15,8 @@ from budget.sorting.grouping import (
     transfer_pairs,
     unknown_groups,
 )
-from budget.sorting.impact import assess
+from budget.sorting.impact import Impact, assess
+from budget.sorting.menus import browse
 from budget.sorting.reports import say
 from budget.sorting.saving import Replacements
 from budget.sorting.writing import transfer_rules
@@ -26,6 +27,11 @@ _NAVIGATION: Final = (
     "Type a number to tick or untick it; [a] accept the ticked; [b] back"
 )
 _SAVE: Final = "[y] save  [b] back"
+# The changed rows shown as cards, the action paging the rest, and how many
+# cards a page shows: each takes nine or ten lines.
+_CARDS: Final = 2
+_LIST_SHOWN: Final = "[l] List the changes"
+_CARD_PAGE: Final = 3
 _STALE: Final = (
     "What these rules change has changed since they were shown: nothing was "
     "written. Here are the pairs again."
@@ -136,15 +142,23 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> _Accept:
     )
     say("")
     say(heading(SORTED_CHANGES))
-    # Every one is shown: the pairs have no inspect action to page them.
-    for line in sorted_cards(impact, shown=len(impact.of_sorted), more=""):
+    for line in sorted_cards(impact, shown=_CARDS, more=_LIST_SHOWN):
         say(line)
-    say(keys(_SAVE))
-    while (typed := input("Save: ").strip().lower()) not in {"y", "b"}:
-        say("Enter y or b.")
-    if typed == "b":
+    if _save_answer(impact, legs) == "b":
         return "kept"
     return "saved" if saved_as_shown(profile, impact, writes, stale=_STALE) else "stale"
+
+
+def _save_answer(impact: Impact, legs: Collection[str]) -> str:
+    """Ask until `y` or `b`; `l` pages through every changed row first."""
+    while True:
+        say(keys(_SAVE))
+        while (typed := input("Save: ").strip().lower()) not in {"y", "b", "l"}:
+            say("Enter y, l or b.")
+        if typed != "l":
+            return typed
+        cards = [detail_card(change, impact, legs) for change in impact.of_sorted]
+        browse(SORTED_CHANGES, cards, "Changes: ", size=_CARD_PAGE)
 
 
 def _typed(count: int) -> str:
