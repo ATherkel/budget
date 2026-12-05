@@ -573,6 +573,34 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_accepting_lists_the_sorted_transactions_it_would_change(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # Sorted already, by a rule for this text from the 12th.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-late"\n'
+                'when.description_contains = "overførsel"\n'
+                "when.date_from = 2026-03-12\n"
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            changed = _section(stdout, "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE")
+            assert changed[0] == "  Count: 1 transaction in total.", stdout
+
     def test_back_from_the_impact_writes_nothing_and_lists_them_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _two_pairs(Path(directory))
