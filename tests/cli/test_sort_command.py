@@ -1133,21 +1133,22 @@ class CategoryListTests(unittest.TestCase):
             listed = stdout.split("\n\n")[1].splitlines()
             assert listed == [_ASKED + "No categories yet: type n to add one"]
 
-    def test_a_word_lists_the_matching_categories_and_a_number_picks_one(
+    def test_a_word_lists_the_matches_by_their_list_numbers_which_still_pick(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
 
-            # "r" is in groceries and rent, not in eating out.
-            status, stdout, stderr = sort(profile_file, "r\n2\n7\nq\n")
+            # "o" is in groceries and eating out, not in rent. After the
+            # search, 2 is still rent's number, not the second match.
+            status, stdout, stderr = sort(profile_file, "o\n2\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert stdout.split("\n\n")[1].splitlines() == [
-                _ASKED + 'Matches for "r":',
-                "  1 Groceries (groceries)",
-                "  2 Rent (rent)",
+                _ASKED + 'Matches for "o":',
+                "  [001] Groceries (groceries)",
+                "  [003] Eating out (eating-out)",
             ]
             rules = tomllib.loads(
                 load_profile_file(profile_file)
@@ -1174,7 +1175,7 @@ class CategoryListTests(unittest.TestCase):
 
             listed = stdout.split("\n\n")[1].splitlines()
             assert listed[1:] == [
-                *(f"  {n} Kind {n} (kind-{n})" for n in range(1, 9)),
+                *(f"  [{n:03}] Kind {n} (kind-{n})" for n in range(1, 9)),
                 "  and 2 more: type more of the word",
             ]
 
