@@ -55,7 +55,7 @@ _ACTIONS: Final = {
 }
 # The heading over the changes to transactions already sorted, how many of
 # them show as cards, and the action that shows them all.
-_SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
 _CARDS: Final = 2
 _INSPECT_SHOWN: Final = f"[{_INSPECT}] {_ACTIONS[_INSPECT]}"
 # The heading over each page of the inspected rows, and how many cards a page
@@ -247,7 +247,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
         say(line)
     say(_direct(impact, group))
     say("")
-    say(heading(_SORTED_CHANGES))
+    say(heading(SORTED_CHANGES))
     for line in sorted_cards(impact, shown=_CARDS, more=_INSPECT_SHOWN):
         say(line)
     members = {t.transaction_id for t in group.transactions}
