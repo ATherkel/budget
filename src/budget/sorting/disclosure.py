@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from budget.gold.models import GoldTransaction
-from budget.inputs.rules import AssignCategory, Rule, RuleConditions
+from budget.inputs.rules import RuleConditions
 from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
 from budget.suggesting import toml_string
@@ -40,20 +40,18 @@ def _toml_value(value: object) -> str:
     return str(value) if isinstance(value, date) else toml_string(str(value))
 
 
-def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
-    """Say what the added rules match in future, the counts and the money moved.
+def impact_lines(impact: Impact) -> tuple[str, ...]:
+    """Say how many transactions each change touches, and the money moved.
 
-    `matched` says which descriptions the answer's rule matches, as
-    "description is exactly ..." does. Money in and out are summed apart in
-    each currency, never netted.
+    Money in and out are summed apart in each currency, never netted.
     """
-    lines = [_future(rule, impact, matched) for rule in impact.added]
-    lines.append(
+    counts = (
         f"Newly sorted {len(impact.of('newly sorted'))}, "
         f"sorted differently {len(impact.of('sorted differently'))}, "
         f"made unknown {len(impact.of('made unknown'))}, "
         f"unchanged {impact.unchanged}"
     )
+    lines = [counts]
     waiting = impact.of("waiting")
     if waiting:
         lines.append(f"Marked as transfer, waiting for the other leg: {len(waiting)}")
@@ -197,13 +195,3 @@ def _outcome(outcome: Outcome, impact: Impact) -> str:
     if outcome.rule_ids:
         words.append("by " + ", ".join(outcome.rule_ids))
     return " ".join(words)
-
-
-def _future(rule: Rule, impact: Impact, matched: str) -> str:
-    """Say which future transactions a rule matches, and what it makes them."""
-    match rule.then:
-        case AssignCategory(category_id=category_id):
-            outcome = f"sorted as {impact.names.get(category_id, category_id)}"
-        case _:
-            outcome = "marked as transfer"
-    return f"Future transactions whose {matched} are {outcome} too."

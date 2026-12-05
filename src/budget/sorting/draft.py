@@ -247,7 +247,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     if impact is None:
         say("Not measured: the input files do not load. Save shows why.")
         return True
-    for line in impact_lines(impact, _matched(draft.text)):
+    for line in impact_lines(impact):
         say(line)
     say(_direct(impact, group))
     say("")
@@ -326,19 +326,6 @@ def _saved_as_shown(
 
     save(profile, confirmed)
     return unchanged
-
-
-def _matched(text: TextMatch) -> str:
-    """Say which descriptions the draft's rule matches."""
-    match text.strategy:
-        case Strategy.EXACT:
-            return f'description is exactly "{text.pattern}"'
-        case Strategy.NORMALISED:
-            return f'normalised description is "{text.pattern}"'
-        case Strategy.REGEX:
-            return f'description matches the regex "{text.pattern}"'
-        case _:
-            return f'description {text.strategy} "{text.pattern}"'
 
 
 def _outcome(outcome: tuple[str, NewCategory | None], names: Mapping[str, str]) -> str:
