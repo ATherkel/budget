@@ -53,7 +53,9 @@ CURRENT_ROWS: tuple[Row, ...] = (
     # Small, so the groceries move the most money and are asked first.
     ("10.03.2026", "Løn marts 2026", "50,00"),
 )
-SAVINGS_ROWS: tuple[Row, ...] = (("06.03.2026", "Fra lønkonto", "100,00"),)
+# Booked a day after it left: Gold still pairs the legs, but they are no
+# same-day pair, so the groceries are asked first.
+SAVINGS_ROWS: tuple[Row, ...] = (("07.03.2026", "Fra lønkonto", "100,00"),)
 # The bank's own labels: most groceries say supermarket, one says baker.
 LABELS: dict[str, tuple[str, str]] = {
     "NETTO 1234 KBH": ("Dagligvarer", "Supermarked"),
@@ -316,6 +318,29 @@ class TransferPairTests(unittest.TestCase):
                 for t in transactions
                 if t.description == "Overførsel"
             ] == ["transfer", "transfer"]
+
+    def test_a_same_day_pair_with_two_texts_is_asked_first_as_a_transfer(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(*CURRENT_ROWS, ("08.03.2026", "Opsparing marts", "-50,00")),
+                savings=(*SAVINGS_ROWS, ("08.03.2026", "Fra Anders", "50,00")),
+            )
+
+            # Enter takes the suggestion for the first leg; Save pairs both.
+            status, stdout, stderr = sort(profile_file, "\n7\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            first = stdout.split("\n\n")[0].splitlines()
+            assert first[0] == '"fra anders": 1 transaction, 50.00 DKK in total'
+            assert "Suggested: transfer (1 pair in and out on the same day)" in first
+            types = _types(profile_file)
+            assert (types["Fra Anders"], types["Opsparing marts"]) == (
+                "transfer",
+                "transfer",
+            )
 
     def test_a_pair_on_different_days_is_not_suggested_as_a_transfer(self) -> None:
         with TemporaryDirectory() as directory:
