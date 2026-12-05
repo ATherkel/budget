@@ -33,8 +33,8 @@ EXIT_REFUSED_ENVIRONMENT = 4
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
-    "[q] quit  or type a word to search: "
+    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
 _ACTION = "Action: "
@@ -232,6 +232,29 @@ class ShowingAGroupTests(unittest.TestCase):
             assert blocks[1][1] == (
                 "Your answer applies to this one, and to future ones with this text."
             )
+
+
+class InspectingAGroupTests(unittest.TestCase):
+    def test_i_pages_every_transaction_in_the_group_then_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "i\nn\nb\nq\n")
+
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith("TRANSACTIONS")]
+            assert headings == ["TRANSACTIONS · page 1/2", "TRANSACTIONS · page 2/2"]
+            # Three a page: the fourth grocery, the latest, is alone on page 2.
+            last = lines.index("TRANSACTIONS · page 2/2")
+            assert lines[last + 1 : last + 6] == [
+                _transaction_id(profile_file, "NETTO 2 KBH"),
+                '  Description: "NETTO 2 KBH"',
+                "  Booked / account: 2026-03-12; joint-current",
+                "  Amount / direction: -40.00 DKK; outgoing",
+                "Navigation: n next; p previous; b back",
+            ]
+            # Back asks about the same group again.
+            assert stdout.count('"netto kbh": 4 transactions') == 2
 
 
 class SortingEverythingTests(unittest.TestCase):
