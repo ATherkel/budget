@@ -13,6 +13,7 @@ from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.cards import detail_card, sorted_cards
+from budget.sorting.colour import heading, key
 from budget.sorting.disclosure import impact_lines, ineffective_reason
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
@@ -246,7 +247,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
         say(line)
     say(_direct(impact, group))
     say("")
-    say(_SORTED_CHANGES)
+    say(heading(_SORTED_CHANGES))
     for line in sorted_cards(impact, shown=_CARDS, more=_INSPECT_SHOWN):
         say(line)
     members = {t.transaction_id for t in group.transactions}
@@ -383,14 +384,14 @@ def _criteria(
     )
     return (
         "",
-        "FUTURE MATCHING CRITERIA",
+        heading("FUTURE MATCHING CRITERIA"),
         f"{INDENT}Text: {_text_marker(draft, baseline)} {draft.text}",
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
         f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
         f"{INDENT}Priority: {priority} {draft.priority}",
         "",
-        "WHAT WOULD CHANGE",
+        heading("WHAT WOULD CHANGE"),
     )
 
 
@@ -400,9 +401,9 @@ def _action(*, applicable: bool) -> str:
     Save on a draft that cannot apply writes nothing and asks again.
     """
     say("")
-    say("NEXT ACTIONS")
+    say(heading("NEXT ACTIONS"))
     for number, label in _ACTIONS.items():
-        say(f"[{number}] {label}")
+        say(f"{key(number)} {label}")
     numbers = list(_ACTIONS)
     offered = f"{numbers[0]}-{numbers[-1]}"
     while (typed := input("Action: ").strip()) not in _ACTIONS or (
@@ -415,7 +416,7 @@ def _action(*, applicable: bool) -> str:
 def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
     """Ask how the draft matches text, and the text; return the changed draft."""
     say("")
-    say("MATCH TEXT")
+    say(heading("MATCH TEXT"))
     say(f"{INDENT}Current: {_text_marker(draft, baseline)} {draft.text}")
     strategy = _strategy(draft.text.strategy, unavailable=_unavailable(group))
     if strategy is None:
@@ -448,7 +449,7 @@ def _change_direction(draft: _Draft) -> _Draft:
     Back keeps the draft as it was.
     """
     say("")
-    say("DIRECTION FILTER")
+    say(heading("DIRECTION FILTER"))
     labels = [
         f"{label}{' [current]' if sign == draft.sign else ''}"
         for sign, _, label in _DIRECTIONS
@@ -468,7 +469,7 @@ def _change_outcome(
     the others. Back at either question keeps the draft as it was.
     """
     say("")
-    say("WHAT SHOULD THIS RULE DO?")
+    say(heading("WHAT SHOULD THIS RULE DO?"))
     transfer = draft.answer == "t"
     labels = [
         f"Assign a category{'' if transfer else ' [current]'}",

@@ -250,6 +250,130 @@ class ShowingAGroupTests(unittest.TestCase):
             )
 
 
+# The terminal's escape codes, as ECMA-48 defines them.
+_BOLD = "\x1b[1m"
+_RESET = "\x1b[0m"
+_RED = "\x1b[31m"
+_GREEN = "\x1b[32m"
+_YELLOW = "\x1b[33m"
+# Asks for colour wherever the output goes (force-color.org).
+_FORCED = {"FORCE_COLOR": "1"}
+
+
+class ColourTests(unittest.TestCase):
+    def test_asked_for_colour_the_group_heading_is_bold(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "q\n", environ=_FORCED)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert stdout.splitlines()[0] == (
+                f'{_BOLD}"netto kbh": 4 transactions, -200.00 DKK in total{_RESET}'
+            )
+
+    def test_money_out_is_red_and_money_in_green_in_the_examples(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "s\nq\n", environ=_FORCED)
+
+            lines = stdout.splitlines()
+            assert (
+                f"  2026-03-02  joint-current  {_RED}-45.00{_RESET}  NETTO 1234 KBH"
+                in (lines)
+            ), stdout
+            assert (
+                f"  2026-03-07  joint-savings  {_GREEN}100.00{_RESET}  Fra lønkonto"
+                in (lines)
+            ), stdout
+
+    def test_the_suggestion_is_green(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "q\n", environ=_FORCED)
+
+            suggested = "Suggested: transfer (1 pair in and out on the same day)"
+            assert f"{_GREEN}{suggested}{_RESET}" in stdout.splitlines(), stdout
+
+    def test_a_drafts_headings_are_bold(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            # Enter drafts the transfer, 6 inspects its rows, b goes back,
+            # 8 cancels the draft.
+            _, stdout, _ = sort(profile_file, "\n6\nb\n8\nq\n", environ=_FORCED)
+
+            lines = stdout.splitlines()
+            for heading in (
+                "FUTURE MATCHING CRITERIA",
+                "WHAT WOULD CHANGE",
+                "NEXT ACTIONS",
+            ):
+                assert f"{_BOLD}{heading}{_RESET}" in lines, heading
+            # A paged heading is bold, and its page number plain.
+            inspected = "ALL MATCHES AND CLASSIFICATION CHANGES"
+            assert f"{_BOLD}{inspected}{_RESET} · page 1/1" in lines, stdout
+
+    def test_the_keys_to_type_are_yellow(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "\n8\nq\n", environ=_FORCED)
+
+            # The group's question, and the draft's next actions.
+            assert f"{_YELLOW}[s]{_RESET} skip" in stdout, stdout
+            assert f"{_YELLOW}[Enter]{_RESET} transfer" in stdout, stdout
+            assert f"{_YELLOW}[7]{_RESET} Save" in stdout.splitlines(), stdout
+
+    def test_a_drafts_markers_stay_plain(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "\n8\nq\n", environ=_FORCED)
+
+            # A marker in brackets says what the draft holds; it is no key.
+            assert "  Priority: [default] 0" in stdout.splitlines(), stdout
+
+    def test_an_empty_no_color_leaves_colour_on(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # no-color.org: only a non-empty NO_COLOR turns colour off.
+            environ = {"NO_COLOR": ""}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert stdout.startswith(_BOLD), stdout
+
+    def test_a_terminal_gets_colour_unasked(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "q\n", terminal=True)
+
+            assert stdout.startswith(_BOLD + '"netto kbh"'), stdout
+
+    def test_a_dumb_terminal_gets_no_colour(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            environ = {"TERM": "dumb"}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert "\x1b[" not in stdout, stdout
+
+    def test_no_color_turns_colour_off_even_when_asked_for(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # no-color.org: any non-empty NO_COLOR wins.
+            environ = {**_FORCED, "NO_COLOR": "1"}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert "\x1b[" not in stdout, stdout
+
+
 class InspectingAGroupTests(unittest.TestCase):
     def test_i_pages_every_transaction_in_the_group_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
