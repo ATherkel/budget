@@ -114,8 +114,7 @@ def _converse(profile: Profile) -> None:
     answered: UnknownGroup | None = None
     # The group `b` asks again, before any other.
     reopened: UnknownGroup | None = None
-    # Each answer saved, latest last, which `u` takes back in turn.
-    journal: list[Saved] = []
+    saves = _Saves()
     while True:
         group = _next_group(profile, skipped.keys, reopened or answered)
         reopened = None
@@ -138,11 +137,34 @@ def _converse(profile: Profile) -> None:
         elif answer == BACK:
             reopened = skipped.back() or _none_skipped()
         elif answer == _UNDO:
-            undo(profile, journal)
+            reopened = saves.undo(profile)
         else:
             remainder = _rest(group, answered)
+            journal = saves.journal
             _answer(profile, group, answer, offered, journal, remainder=remainder)
+            saves.note(group)
             answered = group
+
+
+class _Saves:
+    """Each answer saved this session, and its group, which `u` takes back."""
+
+    def __init__(self) -> None:
+        """Start with none saved."""
+        # Every save, latest last, as `draft` and `pairs` add them.
+        self.journal: list[Saved] = []
+        self._groups: list[UnknownGroup] = []
+
+    def note(self, group: UnknownGroup) -> None:
+        """Mark each save since the last note as an answer about `group`."""
+        self._groups += [group] * (len(self.journal) - len(self._groups))
+
+    def undo(self, profile: Profile) -> UnknownGroup | None:
+        """Take back the latest save; return its group, or `None` if none was."""
+        undo(profile, self.journal)
+        if len(self.journal) < len(self._groups):
+            return self._groups.pop()
+        return None
 
 
 def _none_skipped() -> None:
