@@ -14,7 +14,7 @@ from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.cards import transaction_card
-from budget.sorting.colour import BOLD, GREEN, colouring, money, paint
+from budget.sorting.colour import BOLD, GREEN, colouring, key, keys, money, paint
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -178,10 +178,10 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
 
     An empty answer takes the suggestion; with none, it asks again.
     """
-    asked = _ASK
+    asked = keys(_ASK)
     if suggestion is not None:
         say(paint(GREEN, f"Suggested: {suggestion.name} ({suggestion.label})"))
-        asked = f"[Enter] {suggestion.name}  {_ASK}"
+        asked = f"{key('Enter')} {suggestion.name}  {asked}"
     say("")
     typed = input(asked).strip()
     if not typed and suggestion is not None:
