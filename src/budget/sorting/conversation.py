@@ -14,7 +14,7 @@ from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.cards import transaction_card
-from budget.sorting.colour import BOLD, colouring, money, paint
+from budget.sorting.colour import BOLD, GREEN, colouring, money, paint
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -180,7 +180,7 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     """
     asked = _ASK
     if suggestion is not None:
-        say(f"Suggested: {suggestion.name} ({suggestion.label})")
+        say(paint(GREEN, f"Suggested: {suggestion.name} ({suggestion.label})"))
         asked = f"[Enter] {suggestion.name}  {_ASK}"
     say("")
     typed = input(asked).strip()
