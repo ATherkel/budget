@@ -91,20 +91,26 @@ def _offered(group: UnknownGroup) -> str:
 def ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory | None:
     """Ask a new category's name and group, and a new group's direction.
 
-    `None` when `b` is the name: back, with nothing asked after it. The
-    taxonomy is read only to know whether the group is new; the answer is
-    applied to the taxonomy read again under the lock.
+    `b` asks the question before again; at the name it is `None`, back to
+    the group sorted. The taxonomy is read only to know whether the group is
+    new; the answer is applied to the taxonomy read again under the lock.
     """
     _, document = _taxonomy(profile.input_file(TAXONOMY_FILE_NAME))
-    name = input(f"{INDENT}name: ").strip()
-    if name.lower() == BACK:
-        return None
-    group_answer = input(f"{INDENT}group: ").strip()
-    direction = None
-    if _existing_group(group_answer, document.get("group", {})) is None:
-        offered = _offered(group)
-        direction = input(f"{INDENT}direction [{offered}]: ").strip() or offered
-    return NewCategory(name, group_answer, direction)
+    while (name := _typed("name")) is not None:
+        while (group_answer := _typed("group")) is not None:
+            if _existing_group(group_answer, document.get("group", {})) is not None:
+                return NewCategory(name, group_answer, None)
+            offered = _offered(group)
+            direction = _typed(f"direction [{offered}]")
+            if direction is not None:
+                return NewCategory(name, group_answer, direction or offered)
+    return None
+
+
+def _typed(question: str) -> str | None:
+    """Ask one question of a new category; `None` if `b` goes back."""
+    typed = input(f"{INDENT}{question}: ").strip()
+    return None if typed.lower() == BACK else typed
 
 
 def _with_category(
