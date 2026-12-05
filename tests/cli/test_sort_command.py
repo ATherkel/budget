@@ -253,6 +253,8 @@ class ShowingAGroupTests(unittest.TestCase):
 # The terminal's escape codes, as ECMA-48 defines them.
 _BOLD = "\x1b[1m"
 _RESET = "\x1b[0m"
+_RED = "\x1b[31m"
+_GREEN = "\x1b[32m"
 # Asks for colour wherever the output goes (force-color.org).
 _FORCED = {"FORCE_COLOR": "1"}
 
@@ -268,6 +270,22 @@ class ColourTests(unittest.TestCase):
             assert stdout.splitlines()[0] == (
                 f'{_BOLD}"netto kbh": 4 transactions, -200.00 DKK in total{_RESET}'
             )
+
+    def test_money_out_is_red_and_money_in_green_in_the_examples(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "s\nq\n", environ=_FORCED)
+
+            lines = stdout.splitlines()
+            assert (
+                f"  2026-03-02  joint-current  {_RED}-45.00{_RESET}  NETTO 1234 KBH"
+                in (lines)
+            ), stdout
+            assert (
+                f"  2026-03-07  joint-savings  {_GREEN}100.00{_RESET}  Fra lønkonto"
+                in (lines)
+            ), stdout
 
     def test_a_terminal_gets_colour_unasked(self) -> None:
         with TemporaryDirectory() as directory:
