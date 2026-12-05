@@ -155,7 +155,7 @@ def _list(
             f"{key(str(number))} {mark} {out.transaction_date}  "
             f"{into.amount} {currencies[into.account_id]}  "
             f'{out.account_id} "{out.description}" '
-            f'→ {into.account_id} "{into.description}"'
+            f'-> {into.account_id} "{into.description}"'
         )
     say(_TOGETHER)
     say(keys(_NAVIGATION))
