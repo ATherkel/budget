@@ -1575,6 +1575,23 @@ class UndoTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert _saved(profile_file) == (rules, taxonomy, publication + 2)
 
+    def test_after_each_u_the_group_it_took_back_is_asked_next(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Skip two, sort "til opsparing", go back to "fra lønkonto" and
+            # sort it too, then undo both. "fra lønkonto" comes first by text,
+            # and was answered last, yet "til opsparing" is what was undone.
+            typed = "s\ns\ngroceries\n7\nb\nt\n7\nu\nu\nq\n"
+            status, stdout, stderr = sort(profile_file, typed)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert shown[-1].endswith(
+                '"til opsparing": 1 transaction, -100.00 DKK in total'
+            ), shown
+
 
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
