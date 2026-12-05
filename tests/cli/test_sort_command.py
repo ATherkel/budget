@@ -604,6 +604,42 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 "transfer",
             )
 
+    def test_a_save_whose_impact_changed_writes_nothing_and_lists_the_pairs_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # While `y` is typed, a rule sorts the savings pair's outgoing leg
+            # and is published, as an edit and `budget rebuild` would.
+            rules = (
+                'format = 1\n\n[[rule]]\nid = "r-hand"\n'
+                'when.description_contains = "opsparing"\n'
+                'then.category = "groceries"\n'
+            )
+            typed: list[None] = []
+
+            def sort_the_savings() -> None:
+                typed.append(None)
+                if len(typed) == 3:
+                    _write_input(profile_file, "rules.toml", rules)
+                    _republish(profile_file)
+
+            status, stdout, stderr = sort(
+                profile_file, "p\na\ny\nb\nq\n", each_line=sort_the_savings
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                "Save: What these rules change has changed since they were shown: "
+                "nothing was written. Here are the pairs again."
+            ) in stdout.splitlines(), stdout
+            # Read again, the list no longer holds the sorted savings pair.
+            listed = _sections(stdout, "TRANSFER PAIRS")[-1]
+            assert listed[:2] == [_PAIRS_LISTED[1], _PAIRS_LISTED[3]], stdout
+            written = load_profile_file(profile_file).input_file("rules.toml")
+            assert written.read_text(encoding="utf-8") == rules
+
     def test_an_accept_that_sorts_none_of_the_ticked_pairs_is_refused(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _two_pairs(Path(directory))
