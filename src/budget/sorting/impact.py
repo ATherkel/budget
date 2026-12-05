@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, Literal
 
 from budget.analytics import NothingPublishedError
@@ -296,15 +297,18 @@ def _classified(
     for item in classified.review_items:
         for transaction_id in item.transaction_ids:
             reviews.setdefault(transaction_id, item.kind)
-    return classified.transactions, {
-        t.transaction_id: Outcome(
-            t.transaction_type,
-            categories.get(t.transaction_id),
-            rules[t.transaction_id],
-            reviews.get(t.transaction_id),
-        )
-        for t in classified.transactions
-    }
+    # Read-only: a kept classification is handed to every caller that asks.
+    return classified.transactions, MappingProxyType(
+        {
+            t.transaction_id: Outcome(
+                t.transaction_type,
+                categories.get(t.transaction_id),
+                rules[t.transaction_id],
+                reviews.get(t.transaction_id),
+            )
+            for t in classified.transactions
+        }
+    )
 
 
 @contextmanager
