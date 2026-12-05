@@ -32,6 +32,8 @@ def choose(
     say(f"{key(str(last))} {back}")
     while True:
         typed = input(prompt).strip()
+        if typed.lower() == BACK:
+            return None
         if not _numbered(typed, last):
             say(f"Enter 1-{last}.")
         elif int(typed) == last:
