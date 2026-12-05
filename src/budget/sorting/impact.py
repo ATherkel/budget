@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, Literal
 
 from budget.analytics import NothingPublishedError
@@ -250,12 +251,39 @@ def _published(profile: Profile) -> dict[str, tuple[str, str | None]]:
     }
 
 
+type _Classified = tuple[tuple[GoldTransaction, ...], Mapping[str, Outcome]]
+
+# The last few classifications, by what they classified. Saving measures an
+# answer again under the lock, and a saved answer's files are the next
+# answer's "before", so a session asks for the same ones again and again.
+_RECENT: Final[dict[tuple[object, ...], _Classified]] = {}
+_KEPT: Final = 4
+
+
 def _outcomes(
     silver: SilverResult,
     configuration: ConfigurationSnapshot,
     decisions: Sequence[GoldDecision],
-) -> tuple[tuple[GoldTransaction, ...], dict[str, Outcome]]:
-    """Classify every booked transaction; return them and each one's outcome."""
+) -> _Classified:
+    """Classify every booked transaction; return them and each one's outcome.
+
+    A classification is kept by its transactions, the configuration's
+    fingerprint and the decisions, which are all it reads.
+    """
+    key = (tuple(silver.transactions), configuration.fingerprint, tuple(decisions))
+    if key not in _RECENT:
+        if len(_RECENT) >= _KEPT:
+            del _RECENT[next(iter(_RECENT))]
+        _RECENT[key] = _classified(silver, configuration, decisions)
+    return _RECENT[key]
+
+
+def _classified(
+    silver: SilverResult,
+    configuration: ConfigurationSnapshot,
+    decisions: Sequence[GoldDecision],
+) -> _Classified:
+    """Classify every booked transaction with Gold's own classifier."""
     classified = classify(
         gold_transactions(silver.transactions),
         silver.transactions,
@@ -269,15 +297,18 @@ def _outcomes(
     for item in classified.review_items:
         for transaction_id in item.transaction_ids:
             reviews.setdefault(transaction_id, item.kind)
-    return classified.transactions, {
-        t.transaction_id: Outcome(
-            t.transaction_type,
-            categories.get(t.transaction_id),
-            rules[t.transaction_id],
-            reviews.get(t.transaction_id),
-        )
-        for t in classified.transactions
-    }
+    # Read-only: a kept classification is handed to every caller that asks.
+    return classified.transactions, MappingProxyType(
+        {
+            t.transaction_id: Outcome(
+                t.transaction_type,
+                categories.get(t.transaction_id),
+                rules[t.transaction_id],
+                reviews.get(t.transaction_id),
+            )
+            for t in classified.transactions
+        }
+    )
 
 
 @contextmanager
