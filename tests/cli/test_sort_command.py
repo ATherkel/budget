@@ -1564,6 +1564,17 @@ class UndoTests(unittest.TestCase):
             assert rules.read_text("utf-8").endswith("# mine\n")
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
+    def test_u_takes_back_every_rule_one_accept_of_pairs_saved(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # Every pair accepted in one save, then undone.
+            status, _, stderr = sort(profile_file, "p\na\ny\nu\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _saved(profile_file) == (rules, taxonomy, publication + 2)
+
 
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
