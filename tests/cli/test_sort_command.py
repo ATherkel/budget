@@ -121,6 +121,20 @@ def _types(profile_file: Path) -> dict[str, str]:
     return {each.description: each.transaction_type for each in transactions}
 
 
+def _transaction_id(profile_file: Path, description: str) -> str:
+    """The ID of the one published transaction with the description."""
+    profile = load_profile_file(profile_file)
+    with GoldStore(profile, read_only=True) as store:
+        current = store.current()
+        assert current is not None
+        gold = store.open(current.publication_id)
+        transactions = gold.transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    (found,) = [t.transaction_id for t in transactions if t.description == description]
+    return found
+
+
 def _write_input(profile_file: Path, name: str, text: str) -> None:
     """Replace one of the household's input files."""
     load_profile_file(profile_file).input_file(name).write_text(text, encoding="utf-8")
@@ -664,7 +678,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[5:7] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[6:8] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1121,6 +1135,8 @@ _ADJUSTMENT_RULE = (
 _CONFIRM = "[y] save  [l] list every change  [n] cancel: "
 # The heading over the changes a draft makes to transactions already sorted.
 _SORTED_CHANGES = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+# The heading over each page of [6] Inspect direct and changed rows.
+_INSPECTED = "ALL MATCHES AND CLASSIFICATION CHANGES"
 
 
 def _republish(profile_file: Path) -> None:
@@ -1153,19 +1169,20 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 9] == [
+            assert lines[actions : actions + 10] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 10].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 11].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1182,9 +1199,10 @@ class DraftTests(unittest.TestCase):
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 3, 4, 5, 7 or 8.",
+                _ACTION + "Enter 1-8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1792,6 +1810,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
@@ -1918,6 +1937,54 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (
                 "1 more can be inspected with [6] Inspect direct and changed rows."
             ) in lines
+
+    def test_inspect_pages_every_match_and_change_with_its_rules(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # Inspect, page on past the last page, type a stray key, go back.
+            _, stdout, _ = sort(profile_file, "groceries\n6\nn\nn\nx\nb\n8\nq\n")
+
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith(_INSPECTED)]
+            assert headings == [f"{_INSPECTED} · page {n}/2" for n in (1, 2, 2)]
+            # Three cards a page: the fourth match, already sorted, is on page 2.
+            assert f"{_INSPECTED} · page 2/2" in lines, stdout
+            last = lines.index(f"{_INSPECTED} · page 2/2")
+            assert lines[last + 1 : last + 11] == [
+                _transaction_id(profile_file, "NETTO 2 KBH"),
+                '  Description: "NETTO 2 KBH"',
+                "  Booked / account: 2026-03-12; joint-current",
+                "  Amount / direction: -40.00 DKK; outgoing",
+                "  Match: Directly matched by the new rule.",
+                "  Location: outside selected group",
+                "  Change: sorted differently",
+                "  Now · full provenance: adjustment by r-hand-netto-2",
+                "  After · full provenance: expense Groceries by r-sort-netto-kbh",
+                "Navigation: n next; p previous; b back",
+            ]
+            assert "Impact: Enter n, p or b." in lines
+
+    def test_inspect_explains_the_other_leg_of_a_claimed_transfer(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # Claiming "fra lønkonto" pairs it with "til opsparing", its other leg.
+            _, stdout, _ = sort(profile_file, "s\nt\n6\nb\n8\nq\n")
+
+            lines = stdout.splitlines()
+            leg = _transaction_id(profile_file, "Til opsparing")
+            assert leg in lines, stdout
+            other = lines.index(leg)
+            assert lines[other + 4 : other + 8] == [
+                "  Match: Not matched directly; changed by an indirect effect.",
+                "  Location: outside selected group",
+                "  Why: This is the other side of the transfer claimed by the rule.",
+                "  Change: newly sorted",
+            ]
 
     def test_a_draft_changing_no_sorted_transaction_says_none(self) -> None:
         with TemporaryDirectory() as directory:
