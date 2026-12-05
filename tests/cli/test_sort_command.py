@@ -269,6 +269,16 @@ class ColourTests(unittest.TestCase):
                 f'{_BOLD}"netto kbh": 4 transactions, -200.00 DKK in total{_RESET}'
             )
 
+    def test_no_color_turns_colour_off_even_when_asked_for(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # no-color.org: any non-empty NO_COLOR wins.
+            environ = {**_FORCED, "NO_COLOR": "1"}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert "\x1b[" not in stdout, stdout
+
 
 class InspectingAGroupTests(unittest.TestCase):
     def test_i_pages_every_transaction_in_the_group_then_asks_again(self) -> None:
