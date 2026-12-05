@@ -38,6 +38,7 @@ from budget.sorting.suggestion import (
     Suggestion,
     bank_labels,
     categories,
+    numbers,
     suggest,
     suggest_transfer,
     taxonomy,
@@ -107,7 +108,9 @@ def _converse(profile: Profile) -> None:
         if group is None:
             say("No group is left to sort.")
             return
-        listed = categories(taxonomy(profile))
+        document = taxonomy(profile)
+        listed = categories(document)
+        numbered = numbers(document)
         _show(group, conflicts(profile))
         suggestion = suggest_transfer(group) or suggest(group, labels, listed)
         answer = _ask(suggestion, listed, picks)
@@ -119,7 +122,13 @@ def _converse(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.key)
         else:
-            _answer(profile, group, answer, listed, remainder=_rest(group, answered))
+            _answer(
+                profile,
+                group,
+                answer,
+                (listed, numbered),
+                remainder=_rest(group, answered),
+            )
             answered = group
 
 
@@ -203,16 +212,17 @@ def _answer(
     profile: Profile,
     group: UnknownGroup,
     answer: str,
-    listed: Listed,
+    offered: tuple[Listed, Mapping[str, int]],
     *,
     remainder: bool,
 ) -> None:
     """Show the list or the month table asked for, or classify the group.
 
-    `remainder` says the group is what a saved rule left of it.
+    `offered` is the categories by group and each one's number; `remainder`
+    says the group is what a saved rule left of it.
     """
     if answer == "?":
-        _open_category_list(listed)
+        _open_category_list(*offered)
     elif answer == "i":
         cards = [
             "\n".join(transaction_card(t, group.currencies[t.account_id]))
@@ -230,11 +240,11 @@ def _answer(
     say("")
 
 
-def _open_category_list(listed: Listed) -> None:
+def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
     """Write the categories to a temporary file and open it, or say there are none.
 
-    Each group's name heads its categories, each with its name and ID, so the
-    list is read beside the terminal instead of filling it.
+    Each group's name heads its categories, each with its number, name and
+    ID, so the list is read beside the terminal instead of filling it.
     """
     if not listed:
         say("No categories yet: type n to add one")
@@ -242,7 +252,10 @@ def _open_category_list(listed: Listed) -> None:
     lines = ["# Categories"]
     for group_name, members in listed:
         lines += ["", f"## {group_name}", ""]
-        lines += [f"- {name} ({category_id})" for category_id, name in members]
+        lines += [
+            f"- [{numbered[category_id]:03}] {name} ({category_id})"
+            for category_id, name in members
+        ]
     path = Path(tempfile.gettempdir()) / CATEGORY_LIST_NAME
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     open_in_default_app(path)
