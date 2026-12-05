@@ -2257,6 +2257,10 @@ class FilterTests(unittest.TestCase):
             ("3\n9\n4\n", "Direction: Enter 1-4."),
             ("4\n9\n3\n", "Outcome: Enter 1-3."),
             ("4\n1\nb\n", None),
+            # `b` goes back from a numbered menu as its Back number does.
+            ("1\nb\n", None),
+            ("3\nb\n", None),
+            ("4\nb\n", None),
         )
         for typed, refusal in cases:
             with (
