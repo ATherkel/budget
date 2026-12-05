@@ -36,7 +36,9 @@ def accept_pairs(profile: Profile) -> None:
             return
         if typed == "a":
             chosen = [pair for pair, tick in zip(pairs, ticked, strict=True) if tick]
-            if _accepted(profile, chosen):
+            if not chosen:
+                say("No pair is ticked.")
+            elif _accepted(profile, chosen):
                 return
             continue
         index = int(typed) - 1
