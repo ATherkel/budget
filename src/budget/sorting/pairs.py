@@ -9,13 +9,19 @@ from budget.sorting.cards import sorted_cards
 from budget.sorting.colour import heading, key, keys
 from budget.sorting.disclosure import impact_lines
 from budget.sorting.draft import SORTED_CHANGES, saved_as_shown
-from budget.sorting.grouping import Pair, transfer_pairs, unknown_groups
+from budget.sorting.grouping import (
+    Pair,
+    UnknownGroup,
+    transfer_pairs,
+    unknown_groups,
+)
 from budget.sorting.impact import assess
 from budget.sorting.reports import say
 from budget.sorting.saving import Replacements
 from budget.sorting.writing import transfer_rules
 
 _HEADING: Final = "TRANSFER PAIRS"
+_TOGETHER: Final = "Pairs that share a text tick together: one rule covers the text."
 _NAVIGATION: Final = (
     "Type a number to tick or untick it; [a] accept the ticked; [b] back"
 )
@@ -29,6 +35,7 @@ def accept_pairs(profile: Profile) -> None:
     and `y` saves them; `b` goes back writing nothing.
     """
     pairs, currencies = transfer_pairs(profile)
+    together = _sharing_a_text(pairs, unknown_groups(profile))
     ticked = [True] * len(pairs)
     while True:
         _list(pairs, ticked, currencies)
@@ -43,7 +50,34 @@ def accept_pairs(profile: Profile) -> None:
                 return
             continue
         index = int(typed) - 1
-        ticked[index] = not ticked[index]
+        tick = not ticked[index]
+        for each in together[index]:
+            ticked[each] = tick
+
+
+def _sharing_a_text(
+    pairs: Sequence[Pair], groups: Sequence[UnknownGroup]
+) -> tuple[frozenset[int], ...]:
+    """Return, for each pair, the pairs it ticks with: those sharing a text.
+
+    A rule covers a group's whole text, so a pair cannot be left unknown while
+    another of its text is sorted; sharing is followed from pair to pair.
+    """
+    text_of = {t.transaction_id: g.key for g in groups for t in g.transactions}
+    texts = [{text_of[t.transaction_id] for t in pair} for pair in pairs]
+    together: list[frozenset[int]] = []
+    for start in range(len(pairs)):
+        found = {start}
+        reached = set(texts[start])
+        grew = True
+        while grew:
+            more = {i for i, text in enumerate(texts) if text & reached} - found
+            grew = bool(more)
+            found |= more
+            for i in more:
+                reached |= texts[i]
+        together.append(frozenset(found))
+    return tuple(together)
 
 
 def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
@@ -101,4 +135,5 @@ def _list(
             f'{out.account_id} "{out.description}" '
             f'→ {into.account_id} "{into.description}"'
         )
+    say(_TOGETHER)
     say(keys(_NAVIGATION))
