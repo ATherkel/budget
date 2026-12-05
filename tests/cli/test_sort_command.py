@@ -1950,6 +1950,34 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 "  After: Transfer claim: waiting for the other leg",
             ]
 
+    def test_a_sorted_other_leg_of_a_claim_says_why_it_changes(self) -> None:
+        # "Til opsparing" is sorted by hand; claiming "fra lønkonto" pairs it.
+        by_hand = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-savings"\n'
+            'when.description_contains = "til opsparing"\n'
+            'then.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", by_hand)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "s\nt\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card + 4 : card + 8] == [
+                '  Description: "Til opsparing"',
+                "  Now: Expense: Groceries",
+                "  After: Transfer",
+                (
+                    "  Why: The new rule claims the other transaction as a transfer, "
+                    "and this transaction is now paired as its counterpart."
+                ),
+            ]
+
     def test_past_two_changed_cards_the_rest_are_left_to_inspect(self) -> None:
         # Three of the four groceries are already sorted as adjustments.
         three = _ADJUSTMENT_RULE.replace(
