@@ -174,9 +174,7 @@ def sort(
         redirect_stderr(stderr),
         mock.patch("sys.stdin", _ScriptedTerminal(typed, each_line)),
     ):
-        status = main(
-            ["--profile", str(profile_file), "sort"], environ=environ or {}
-        )
+        status = main(["--profile", str(profile_file), "sort"], environ=environ or {})
     return status, stdout.getvalue(), stderr.getvalue()
 
 
