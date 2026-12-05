@@ -57,8 +57,7 @@ def numbers(document: Mapping[str, Any]) -> dict[str, int]:
     """
     tables = document.get("category", {})
     return {
-        str(category_id): number
-        for number, category_id in enumerate(tables, start=1)
+        str(category_id): number for number, category_id in enumerate(tables, start=1)
     }
 
 
