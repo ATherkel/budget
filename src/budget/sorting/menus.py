@@ -38,30 +38,69 @@ def choose(
             return int(typed) - 1
 
 
+# The keys every page offers: next, previous and back.
+_NAVIGATION: Final = frozenset({"n", "p", "b"})
+
+
 def paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
     """Offer labels a page at a time; return the index chosen, or `None` for back.
 
     Next on the last page and previous on the first stay where they are.
     """
-    pages = max(1, -(-len(labels) // PAGE))
+    chosen = _pages(heading, labels, prompt, PAGE, None)
+    return None if isinstance(chosen, str) else chosen
+
+
+def paged_with(
+    heading: str,
+    labels: Sequence[str],
+    prompt: str,
+    *,
+    size: int,
+    key: tuple[str, str],
+) -> int | str | None:
+    """Offer labels by pages, and one more key; return an index, the key or `None`.
+
+    `key` is a letter and what it does, such as `("x", "exact priority")`.
+    """
+    letter = key[0]
+    if letter in _NAVIGATION or letter.isdecimal():
+        message = f"{letter!r} is a navigation key or a number"
+        raise ValueError(message)
+    return _pages(heading, labels, prompt, size, key)
+
+
+def _pages(
+    heading: str,
+    labels: Sequence[str],
+    prompt: str,
+    size: int,
+    extra: tuple[str, str] | None,
+) -> int | str | None:
+    """Offer labels a page at a time; return an index, the extra key or `None`."""
+    pages = max(1, -(-len(labels) // size))
+    keys = _NAVIGATION | ({extra[0]} if extra else set())
+    hint = f"{extra[0]} {extra[1]}; " if extra else ""
     page = 0
     while True:
-        shown = labels[page * PAGE : (page + 1) * PAGE]
+        shown = labels[page * size : (page + 1) * size]
         say("")
         say(f"{heading} · page {page + 1}/{pages}")
         for number, label in enumerate(shown, start=1):
             say(f"[{number}] {label}")
-        say("Navigation: a number; n next; p previous; b back")
-        while (typed := input(prompt).strip().lower()) not in {"n", "p", "b"} and not (
+        say(f"Navigation: a number; {hint}n next; p previous; b back")
+        while (typed := input(prompt).strip().lower()) not in keys and not (
             _numbered(typed, len(shown))
         ):
-            say(f"Enter 1-{len(shown)}, n, p or b.")
+            say(f"Enter 1-{len(shown)}, {', '.join(sorted(keys - {'b'}))} or b.")
         if typed == "b":
             return None
+        if extra and typed == extra[0]:
+            return typed
         if typed in {"n", "p"}:
             page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
             continue
-        return page * PAGE + int(typed) - 1
+        return page * size + int(typed) - 1
 
 
 def _numbered(typed: str, count: int) -> bool:

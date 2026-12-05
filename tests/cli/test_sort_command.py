@@ -664,7 +664,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[4:6] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[5:7] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1151,18 +1151,19 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 8] == [
+            assert lines[actions : actions + 9] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 9].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 10].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1178,9 +1179,10 @@ class DraftTests(unittest.TestCase):
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 3, 4, 7 or 8.",
+                _ACTION + "Enter 1, 2, 3, 4, 5, 7 or 8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1655,6 +1657,112 @@ class OutcomeTests(unittest.TestCase):
             assert then == {"transfer_claim": True}
 
 
+class PriorityTests(unittest.TestCase):
+    def test_a_draft_with_no_rule_to_rank_against_takes_an_exact_priority(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Change priority: no other rule matches, so type one; then save.
+            _, stdout, _ = sort(profile_file, "groceries\n5\n5\n7\nq\n")
+
+            assert "Current priority: 0" in stdout.splitlines()
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[4] == "  Priority: [changed; was 0] 5"
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert tomllib.loads(rules.read_text("utf-8"))["rule"][0]["priority"] == 5
+
+    def test_a_draft_can_rank_just_above_a_rule_it_overlaps(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+
+            # Change priority, rank against r-hand-a, just above it; save.
+            _, stdout, _ = sort(profile_file, "groceries\n5\n1\n3\n7\nq\n")
+
+            assert _section(stdout, "RELEVANT RULES · page 1/1")[:7] == [
+                "[1] r-hand-a · priority 0",
+                '  Conditions: when.description_contains = "netto"',
+                "  Overlap: 4 matching rows overall; 4 matching rows selected",
+                "[2] r-hand-b · priority 0",
+                '  Conditions: when.description_contains = "kbh"',
+                "  Overlap: 4 matching rows overall; 4 matching rows selected",
+                "Navigation: a number; x exact priority; n next; p previous; b back",
+            ]
+            relative = _section(stdout, "Priority relative to r-hand-a (currently 0)")
+            assert relative[:5] == [
+                "[1] Below: -10",
+                "[2] Same: 0 [current]",
+                "[3] Above: 1",
+                "[4] Enter exact integer",
+                "[5] Back",
+            ]
+            # Above both disagreeing rules, the draft's rule decides the group.
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert tomllib.loads(rules.read_text("utf-8"))["rule"][2]["priority"] == 1
+
+    def test_a_rule_cards_amount_is_quoted_as_rules_toml_needs(self) -> None:
+        big = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-big"\n'
+            'when.description_contains = "netto"\nwhen.amount_max = "-50.00"\n'
+            'then.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", big)
+            _republish(profile_file)
+
+            # The two big purchases are sorted; answer the rest, rank, go back.
+            _, stdout, _ = sort(profile_file, "groceries\n5\nb\n8\nq\n")
+
+            assert _section(stdout, "RELEVANT RULES · page 1/1")[1] == (
+                '  Conditions: when.description_contains = "netto"; '
+                'when.amount_max = "-50.00"'
+            )
+
+    def test_each_priority_choice_writes_its_priority_or_none(self) -> None:
+        # Against r-hand-a at 0: below, exact from its list, exact from the
+        # relative menu after a word that is no integer; then Back from the
+        # relative menu, from the rule cards and from the exact prompt, and
+        # Enter at the exact prompt, which keeps the current priority.
+        cases = (
+            ("1\n1\n", -10),
+            ("x\n7\n", 7),
+            ("1\n4\nhigh\n3\n", 3),
+            ("1\n5\n", None),
+            ("b\n", None),
+            ("x\nb\n", None),
+            ("x\n\n", 0),
+        )
+        for typed, priority in cases:
+            with (
+                self.subTest(typed=typed),
+                TemporaryDirectory() as directory,
+            ):
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+                _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+                _republish(profile_file)
+
+                _, stdout, _ = sort(profile_file, f"groceries\n5\n{typed}8\nq\n")
+
+                criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+                # Keeping 0 explicitly marks it chosen; Back leaves the default.
+                expected = {
+                    None: "  Priority: [default] 0",
+                    0: "  Priority: [chosen] 0",
+                }.get(priority, f"  Priority: [changed; was 0] {priority}")
+                assert criteria[4] == expected
+                refused = "Priority must be an integer, or b for Back."
+                assert ("high" in typed) == (refused in stdout)
+
+
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
         self,
@@ -1673,14 +1781,15 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a, "
                 "r-hand-b and r-sort-netto-kbh would match them at priority 0 and "
-                "disagree. Cancel the draft, then skip the group with s or change "
-                "those rules in rules.toml."
+                "disagree. Rank the draft above them with [5] Change priority, or "
+                "cancel the draft."
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
+                "[5] Change priority",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
@@ -1701,8 +1810,8 @@ class IneffectiveAnswerTests(unittest.TestCase):
 
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a and "
-                "r-hand-b match them at priority 5 and disagree. Cancel the draft, "
-                "then skip the group with s or change those rules in rules.toml."
+                "r-hand-b match them at priority 5 and disagree. Rank the draft "
+                "above them with [5] Change priority, or cancel the draft."
             ) in stdout.splitlines()
 
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(

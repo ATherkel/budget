@@ -112,6 +112,9 @@ class Impact:
     priorities: Mapping[str, int]
     # The transactions an added rule matches, whether or not it decides them.
     matched: frozenset[str]
+    # Each other rule that also matches some of them, with those it matches,
+    # the highest priority first.
+    overlapping: tuple[tuple[Rule, frozenset[str]], ...]
 
     def answers(self, transaction_ids: Collection[str]) -> bool:
         """Say whether it classifies any of them otherwise, not only by more rules.
@@ -168,6 +171,7 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
         raise UnpublishedInputsError
     _, new = _outcomes(silver, after, decisions)
     added = tuple(r for i, r in after.rules.items() if i not in before.rules)
+    matched = _matched(silver, new, added)
     return Impact(
         changes=tuple(
             Change(
@@ -183,12 +187,43 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
         names={i: c.name for i, c in after.taxonomy.categories.items()},
         after=new,
         priorities={i: r.priority for i, r in after.rules.items()},
-        matched=frozenset(
+        matched=matched,
+        overlapping=_overlapping(silver, matched, after, added),
+    )
+
+
+def _matched(
+    silver: SilverResult, booked: Mapping[str, Outcome], rules: Sequence[Rule]
+) -> frozenset[str]:
+    """Return the booked transactions any of the rules matches."""
+    return frozenset(
+        t.transaction_id
+        for t in silver.transactions
+        if t.transaction_id in booked and any(matches(r.when, t) for r in rules)
+    )
+
+
+def _overlapping(
+    silver: SilverResult,
+    matched: frozenset[str],
+    after: ConfigurationSnapshot,
+    added: Sequence[Rule],
+) -> tuple[tuple[Rule, frozenset[str]], ...]:
+    """Return each other rule matching any of `matched`, with those it matches.
+
+    The highest priority comes first, then by ID.
+    """
+    mine = {r.rule_id for r in added}
+    found = []
+    for rule in after.rules.values():
+        shared = frozenset(
             t.transaction_id
             for t in silver.transactions
-            if t.transaction_id in new and any(matches(r.when, t) for r in added)
-        ),
-    )
+            if t.transaction_id in matched and matches(rule.when, t)
+        )
+        if rule.rule_id not in mine and shared:
+            found.append((rule, shared))
+    return tuple(sorted(found, key=lambda each: (-each[0].priority, each[0].rule_id)))
 
 
 def _published(profile: Profile) -> dict[str, tuple[str, str | None]]:
