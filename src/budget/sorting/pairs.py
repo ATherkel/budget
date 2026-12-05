@@ -35,6 +35,16 @@ def accept_pairs(profile: Profile) -> None:
     and `y` saves them; `b` goes back writing nothing.
     """
     pairs, currencies = transfer_pairs(profile)
+    if not pairs:
+        say("No transfer pair waits.")
+        return
+    _tick_and_accept(profile, pairs, currencies)
+
+
+def _tick_and_accept(
+    profile: Profile, pairs: Sequence[Pair], currencies: Mapping[str, str]
+) -> None:
+    """Loop over the list until the ticked pairs are saved or `b` goes back."""
     together = _sharing_a_text(pairs, unknown_groups(profile))
     ticked = [True] * len(pairs)
     while True:
