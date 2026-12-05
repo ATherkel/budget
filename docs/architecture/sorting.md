@@ -18,7 +18,8 @@ type: architecture
 - **Asked without the lock, saved under it**: the impact is measured again
   under the writer lock, and an answer whose impact moved is asked again.
 - **Colour on a terminal**: group and section headings bold, the suggestion
-  green, money out red and in green, keys to type yellow. A dumb terminal,
+  green, money out red and in green in a group's examples, keys to type
+  yellow. A dumb terminal,
   a pipe or a file gets none, unless `FORCE_COLOR` asks; `NO_COLOR` always
   turns it off.
 - Rule conditions: [classification](classification.md#what-a-rule-may-test).
