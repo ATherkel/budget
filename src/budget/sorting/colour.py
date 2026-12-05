@@ -5,7 +5,9 @@ Each style is defined here and nowhere else: a heading, a suggestion, money
 and a key to type.
 """
 
+import ctypes
 import re
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -22,6 +24,11 @@ _YELLOW: Final = "\x1b[33m"
 # A key to type, as `sort` writes one in its own lines: `[s]`, `[Enter]`.
 _KEY: Final = re.compile(r"\[([^\]]+)\]")
 
+# The Windows console API's names for standard output and for reading
+# escape codes (`GetStdHandle`, `SetConsoleMode`).
+_STD_OUTPUT_HANDLE: Final = -11
+_VIRTUAL_TERMINAL_PROCESSING: Final = 0x0004
+
 _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
 
@@ -37,6 +44,21 @@ def wanted(environ: Mapping[str, str], *, terminal: bool) -> bool:
     if environ.get("FORCE_COLOR"):
         return True
     return terminal and environ.get("TERM") != "dumb"
+
+
+def let_the_console_colour() -> None:
+    """Ask a Windows console to read escape codes, which it prints as text by default.
+
+    Windows Terminal already reads them; an older console window needs
+    virtual terminal processing turned on for this process's output. Where
+    no console is attached, nothing changes.
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.windll.kernel32
+        output = kernel32.GetStdHandle(_STD_OUTPUT_HANDLE)
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(output, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(output, mode.value | _VIRTUAL_TERMINAL_PROCESSING)
 
 
 @contextmanager
