@@ -17,7 +17,7 @@ from budget.sorting.colour import heading, key
 from budget.sorting.disclosure import impact_lines, ineffective_reason
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
-from budget.sorting.menus import browse, choose, paged
+from budget.sorting.menus import BACK, browse, choose, paged
 from budget.sorting.priority import ask_priority
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
@@ -411,11 +411,11 @@ def _action(*, applicable: bool) -> str:
         say(f"{key(number)} {label}")
     numbers = list(_ACTIONS)
     offered = f"{numbers[0]}-{numbers[-1]}"
-    while (typed := input("Action: ").strip()) not in _ACTIONS or (
+    while (typed := input("Action: ").strip()) not in {*_ACTIONS, BACK} or (
         typed == _SAVE and not applicable
     ):
         say("This draft cannot apply." if typed == _SAVE else f"Enter {offered}.")
-    return typed
+    return _CANCEL if typed == BACK else typed
 
 
 def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
