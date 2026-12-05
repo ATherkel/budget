@@ -499,16 +499,17 @@ def _two_pairs(folder: Path) -> Path:
 
 # The question while transfer pairs wait, without the answer typed.
 _PAIRS_ASKED = "[Enter] transfer  [p] pairs  " + _ASKED
-# The list of pairs as `p` shows it, every pair ticked.
+# The list of pairs as `p` shows it, every pair ticked. The arrow is ASCII so
+# a Windows console page such as cp1252 can print it.
 _PAIRS_LISTED = [
     "TRANSFER PAIRS",
     (
         '[1] [x] 2026-03-07  50.00 DKK  joint-current "Overførsel" '
-        '→ joint-savings "Overførsel"'
+        '-> joint-savings "Overførsel"'
     ),
     (
         '[2] [x] 2026-03-08  30.00 DKK  joint-current "Opsparing marts" '
-        '→ joint-savings "Fra Anders"'
+        '-> joint-savings "Fra Anders"'
     ),
     "Pairs that share a text tick together: one rule covers the text.",
     "Type a number to tick or untick it; [a] accept the ticked; [b] back",
