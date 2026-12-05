@@ -284,8 +284,11 @@ def _resolve(
     if answer.isdecimal() and 1 <= int(answer) <= len(picks):
         return picks[int(answer) - 1]
     by_number = {number: category_id for category_id, number in numbered.items()}
-    if answer.isdecimal() and int(answer) in by_number:
-        return by_number[int(answer)]
+    if answer.isdecimal():
+        if int(answer) in by_number:
+            return by_number[int(answer)]
+        say(f"No category has number {answer}. Type ? for the list.")
+        return None
     matches = [
         (category_id, name)
         for _, members in listed
