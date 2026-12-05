@@ -4,11 +4,14 @@
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 from typing import Final
 
 # The terminal's escape codes (ECMA-48).
 BOLD: Final = "\x1b[1m"
 _RESET: Final = "\x1b[0m"
+_RED: Final = "\x1b[31m"
+_GREEN: Final = "\x1b[32m"
 
 _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
@@ -40,3 +43,12 @@ def colouring(*, on: bool) -> Iterator[None]:
 def paint(style: str, text: str) -> str:
     """Return the text in the style when colouring, else as it is."""
     return f"{style}{text}{_RESET}" if _ON.get() else text
+
+
+def money(amount: Decimal) -> str:
+    """Return an amount as written: money out red, money in green, zero plain."""
+    if amount < 0:
+        return paint(_RED, str(amount))
+    if amount > 0:
+        return paint(_GREEN, str(amount))
+    return str(amount)
