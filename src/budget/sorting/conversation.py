@@ -14,6 +14,7 @@ from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.cards import transaction_card
+from budget.sorting.colour import BOLD, colouring, paint
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -59,7 +60,7 @@ def open_in_default_app(path: Path) -> None:
         subprocess.run([opener, str(path)], check=False)  # noqa: S603
 
 
-def sort_unknowns(profile: Profile) -> None:
+def sort_unknowns(profile: Profile, *, colour: bool = False) -> None:
     """Hold the sorting conversation over the current publication's unknowns.
 
     The input ending quits, as `q` does: every answer is published as it is
@@ -71,7 +72,8 @@ def sort_unknowns(profile: Profile) -> None:
     if profile.name == PRODUCTION_PROFILE_NAME:
         require_backup_allowed(profile)
     try:
-        _converse(profile)
+        with colouring(on=colour):
+            _converse(profile)
     except EOFError:
         say("")
     unpaired = len(unpaired_claims(profile))
@@ -154,7 +156,7 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
         f"{total:,} {currency}" for currency, total in sorted(group.sums.items())
     )
     covers = "this one" if count == 1 else f"all {count}"
-    say(f'"{group.key}": {count} {noun}, {sums} in total')
+    say(paint(BOLD, f'"{group.key}": {count} {noun}, {sums} in total'))
     held = conflicts.get(group.transactions[0].transaction_id)
     if held:
         say(
