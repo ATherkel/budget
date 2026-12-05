@@ -327,6 +327,25 @@ class ColourTests(unittest.TestCase):
             assert f"{_YELLOW}[Enter]{_RESET} transfer" in stdout, stdout
             assert f"{_YELLOW}[7]{_RESET} Save" in stdout.splitlines(), stdout
 
+    def test_a_drafts_markers_stay_plain(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "\n8\nq\n", environ=_FORCED)
+
+            # A marker in brackets says what the draft holds; it is no key.
+            assert "  Priority: [default] 0" in stdout.splitlines(), stdout
+
+    def test_an_empty_no_color_leaves_colour_on(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # no-color.org: only a non-empty NO_COLOR turns colour off.
+            environ = {"NO_COLOR": ""}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert stdout.startswith(_BOLD), stdout
+
     def test_a_terminal_gets_colour_unasked(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
