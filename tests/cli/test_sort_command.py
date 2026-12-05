@@ -287,6 +287,15 @@ class ColourTests(unittest.TestCase):
                 in (lines)
             ), stdout
 
+    def test_the_suggestion_is_green(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "q\n", environ=_FORCED)
+
+            suggested = "Suggested: transfer (1 pair in and out on the same day)"
+            assert f"{_GREEN}{suggested}{_RESET}" in stdout.splitlines(), stdout
+
     def test_a_terminal_gets_colour_unasked(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
