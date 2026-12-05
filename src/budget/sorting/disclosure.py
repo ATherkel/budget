@@ -3,6 +3,7 @@
 
 from collections import defaultdict
 from dataclasses import fields
+from datetime import date
 from decimal import Decimal
 
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
@@ -22,12 +23,19 @@ def conditions(when: RuleConditions) -> str:
         if value in (None, ()):
             continue
         if isinstance(value, tuple) and len(value) > 1:
-            shown = "[" + ", ".join(toml_string(str(v)) for v in value) + "]"
+            shown = "[" + ", ".join(map(_toml_value, value)) + "]"
         else:
-            single = value[0] if isinstance(value, tuple) else value
-            shown = toml_string(str(single)) if isinstance(single, str) else str(single)
+            shown = _toml_value(value[0] if isinstance(value, tuple) else value)
         said.append(f"when.{field.name} = {shown}")
     return "; ".join(said)
+
+
+def _toml_value(value: object) -> str:
+    """Write one condition's value as `rules.toml` takes it.
+
+    A date is a TOML date; text and amounts are quoted, as amounts must be.
+    """
+    return str(value) if isinstance(value, date) else toml_string(str(value))
 
 
 def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:
