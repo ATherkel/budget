@@ -269,6 +269,23 @@ class ColourTests(unittest.TestCase):
                 f'{_BOLD}"netto kbh": 4 transactions, -200.00 DKK in total{_RESET}'
             )
 
+    def test_a_terminal_gets_colour_unasked(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "q\n", terminal=True)
+
+            assert stdout.startswith(_BOLD + '"netto kbh"'), stdout
+
+    def test_a_dumb_terminal_gets_no_colour(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            environ = {"TERM": "dumb"}
+            _, stdout, _ = sort(profile_file, "q\n", environ=environ, terminal=True)
+
+            assert "\x1b[" not in stdout, stdout
+
     def test_no_color_turns_colour_off_even_when_asked_for(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
