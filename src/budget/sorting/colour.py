@@ -13,14 +13,18 @@ _RESET: Final = "\x1b[0m"
 _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
 
-def wanted(environ: Mapping[str, str]) -> bool:
-    """Say whether the environment asks for colour.
+def wanted(environ: Mapping[str, str], *, terminal: bool) -> bool:
+    """Say whether to colour output going to a terminal, or elsewhere.
 
-    A non-empty `NO_COLOR` (no-color.org) refuses it, whatever else asks.
+    A terminal gets colour unless it is a dumb one; anywhere else, such as a
+    file or a pipe, only when `FORCE_COLOR` asks. A non-empty `NO_COLOR`
+    (no-color.org) refuses it, whatever else asks.
     """
     if environ.get("NO_COLOR"):
         return False
-    return bool(environ.get("FORCE_COLOR"))
+    if environ.get("FORCE_COLOR"):
+        return True
+    return terminal and environ.get("TERM") != "dumb"
 
 
 @contextmanager
