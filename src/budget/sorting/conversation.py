@@ -14,7 +14,14 @@ from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.cards import transaction_card
-from budget.sorting.colour import BOLD, GREEN, colouring, key, keys, money, paint
+from budget.sorting.colour import (
+    colouring,
+    heading,
+    key,
+    keys,
+    money,
+    suggested,
+)
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -156,7 +163,7 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
         f"{total:,} {currency}" for currency, total in sorted(group.sums.items())
     )
     covers = "this one" if count == 1 else f"all {count}"
-    say(paint(BOLD, f'"{group.key}": {count} {noun}, {sums} in total'))
+    say(heading(f'"{group.key}": {count} {noun}, {sums} in total'))
     held = conflicts.get(group.transactions[0].transaction_id)
     if held:
         say(
@@ -180,7 +187,7 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     """
     asked = keys(_ASK)
     if suggestion is not None:
-        say(paint(GREEN, f"Suggested: {suggestion.name} ({suggestion.label})"))
+        say(suggested(f"Suggested: {suggestion.name} ({suggestion.label})"))
         asked = f"{key('Enter')} {suggestion.name}  {asked}"
     say("")
     typed = input(asked).strip()
