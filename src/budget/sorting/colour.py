@@ -11,7 +11,7 @@ from typing import Final
 BOLD: Final = "\x1b[1m"
 _RESET: Final = "\x1b[0m"
 _RED: Final = "\x1b[31m"
-_GREEN: Final = "\x1b[32m"
+GREEN: Final = "\x1b[32m"
 
 _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
@@ -50,5 +50,5 @@ def money(amount: Decimal) -> str:
     if amount < 0:
         return paint(_RED, str(amount))
     if amount > 0:
-        return paint(_GREEN, str(amount))
+        return paint(GREEN, str(amount))
     return str(amount)
