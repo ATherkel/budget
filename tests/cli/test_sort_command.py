@@ -2828,6 +2828,20 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
 
+    def test_b_at_the_confirmation_goes_back_to_the_draft_kept(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # Back from the confirmation, then Save and confirm the same draft.
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nb\n7\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert len(_sections(stdout, "NEXT ACTIONS")) == 2, stdout
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+
     def test_an_impact_changed_since_it_was_confirmed_shows_the_draft_again(
         self,
     ) -> None:
