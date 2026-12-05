@@ -1124,6 +1124,29 @@ class CategoryListTests(unittest.TestCase):
                 _ASKED + "No category has number 004. Type ? for the list."
             ]
 
+    def test_a_category_the_list_leaves_out_has_no_number_to_pick(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            # Its group is missing, so the list leaves it out, yet it is first.
+            _write_input(
+                profile_file,
+                "taxonomy.toml",
+                TWO_GROUPS.replace(
+                    "[group.food]",
+                    '[category.orphan]\nname = "Orphan"\ngroup = "gone"\n\n'
+                    "[group.food]",
+                ),
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            before = rules.read_bytes()
+
+            _, stdout, _ = sort(profile_file, "1\nq\n")
+
+            assert rules.read_bytes() == before
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "No category has number 1. Type ? for the list."
+            ]
+
     def test_with_no_category_yet_a_question_mark_says_to_add_one(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
