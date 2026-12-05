@@ -1677,6 +1677,23 @@ class AnsweringANewCategoryTests(unittest.TestCase):
             }
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
+    def test_b_at_the_name_goes_back_to_the_group_writing_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "n\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert len(shown) == 2, stdout
+            assert all(
+                line.endswith('"netto kbh": 4 transactions, -200.00 DKK in total')
+                for line in shown
+            ), shown
+            assert "NEXT ACTIONS" not in stdout
+            assert _saved(profile_file) == before
+
 
 class AnsweringANewCategoryInAnExistingGroupTests(unittest.TestCase):
     def test_n_into_an_existing_group_typed_by_its_name_adds_no_group(
