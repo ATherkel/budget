@@ -74,7 +74,7 @@ class Change:
 type Kind = Literal["newly sorted", "sorted differently", "made unknown", "waiting"]
 
 # The review kinds of a transaction claimed as a transfer but not paired yet.
-_WAITING: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
+WAITING: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
 
 
 def kind(change: Change) -> Kind | None:
@@ -94,8 +94,8 @@ def kind(change: Change) -> Kind | None:
         return "made unknown"
     if now:
         return "newly sorted"
-    waiting = change.after.review_kind in _WAITING
-    return "waiting" if waiting and change.before.review_kind not in _WAITING else None
+    waiting = change.after.review_kind in WAITING
+    return "waiting" if waiting and change.before.review_kind not in WAITING else None
 
 
 @dataclass(frozen=True)

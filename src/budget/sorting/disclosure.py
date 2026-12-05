@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from budget.gold.models import GoldTransaction
 from budget.inputs.rules import RuleConditions
-from budget.sorting.impact import Change, Impact, Outcome, kind
+from budget.sorting.impact import WAITING, Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
 from budget.suggesting import toml_string
 
@@ -168,6 +168,8 @@ def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str
 
 def _plainly(outcome: Outcome, impact: Impact) -> str:
     """Name a classification as a person would: its type and category, no rules."""
+    if outcome.review_kind in WAITING:
+        return "Transfer claim: waiting for the other leg"
     if outcome.transaction_type == "unknown":
         conflict = outcome.review_kind == "rule-conflict"
         return "Unknown: rules disagree" if conflict else "Unknown"
