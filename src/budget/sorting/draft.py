@@ -251,11 +251,15 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     if not impact.matched & members:
         say(_unmatched(draft))
         return False
-    problem = ineffective_reason(impact, group.transactions[0].transaction_id)
-    say(
-        f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
-        "s or change those rules in rules.toml."
+    first = group.transactions[0].transaction_id
+    # A tie at one priority is broken by ranking the draft above it.
+    way_out = (
+        "Rank the draft above them with [5] Change priority, or cancel the draft."
+        if impact.after[first].review_kind == "rule-conflict"
+        else "Cancel the draft, then skip the group with s or change those rules "
+        "in rules.toml."
     )
+    say(f"CANNOT APPLY: {ineffective_reason(impact, first)} {way_out}")
     return False
 
 
