@@ -593,6 +593,35 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 "transfer",
             )
 
+    def test_an_accept_that_sorts_none_of_the_ticked_pairs_is_refused(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # Two rules disagree about "Overførsel", so a third cannot sort it.
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-a"\n'
+                'when.description_contains = "overførsel"\n'
+                'then.category = "groceries"\n\n'
+                '[[rule]]\nid = "r-hand-b"\n'
+                'when.description_contains = "overførsel"\n'
+                "then.transfer_claim = true\n",
+            )
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            # Untick the savings pair, so only "Overførsel" is accepted.
+            _, stdout, _ = sort(profile_file, "p\n2\na\nb\nq\n")
+
+            # Said after the typed `a`, so on the prompt's line.
+            assert (
+                "Pairs: CANNOT APPLY: the rules would sort none of the ticked pairs: "
+                "other rules hold them."
+            ) in stdout.splitlines(), stdout
+            assert "[y] save  [b] back" not in stdout, stdout
+            assert _saved(profile_file) == before
+
     def test_accepting_shows_one_impact_and_y_saves_only_the_ticked_pairs(
         self,
     ) -> None:
