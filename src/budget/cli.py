@@ -1142,7 +1142,8 @@ def _dispatch(
     elif arguments.command == "decide":
         _decide(profile, arguments)
     elif arguments.command == "sort":
-        sort_unknowns(profile, colour=colour_wanted(environ))
+        terminal = sys.stdout.isatty()
+        sort_unknowns(profile, colour=colour_wanted(environ, terminal=terminal))
     else:
         _migrate(profile, arguments.stage, new_store=arguments.new_store)
 
