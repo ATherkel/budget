@@ -2,6 +2,7 @@
 """Save an answer's input files under the writer lock, checked, then publish them."""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +16,16 @@ from budget.rebuilding import GoldRebuild, rebuild_from_gold
 from budget.sorting.reports import progress, say
 
 type Replacements = Mapping[Path, str]
+# Each file's exact bytes, or `None` for a file that is not there.
+type Contents = Mapping[Path, bytes | None]
+
+
+@dataclass(frozen=True)
+class Saved:
+    """What one save changed: each file's contents before it and after it."""
+
+    before: Contents
+    after: Contents
 
 
 class SortedWithoutBackupError(Exception):
@@ -79,15 +90,20 @@ class PublishedThenFailedError(Exception):
         super().__init__(message)
 
 
-def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> None:
+def save(
+    profile: Profile, replacements: Callable[[], Replacements | Contents | None]
+) -> Saved | None:
     """Write the files `replacements` returns, then publish them, all under the lock.
 
-    `replacements` is called once the lock is held, so it reads the inputs
-    no other command can change before they are replaced; it returns `None`
-    to write nothing, when what it reads is not what was confirmed. A refusal from
-    `check` is shown with every problem it names, and the files are put back,
-    so the same group is asked again. Any other refusal before Gold is
-    published puts the files back too, then ends the conversation with it.
+    Returns what was written, or `None` when nothing was. Contents in bytes
+    are written exactly, and `None` removes the file: an undo puts back what
+    a save replaced. `replacements` is called once the lock is held, so it
+    reads the inputs no other command can change before they are replaced;
+    it returns `None` to write nothing, when what it reads is not what was
+    confirmed. A refusal from `check` is shown with every problem it names,
+    and the files are put back, so the same group is asked again. Any other
+    refusal before Gold is published puts the files back too, then ends the
+    conversation with it.
     A failure or interrupt after Gold published keeps the files, which match
     the publication, backs them up in production and says what failed.
     """
@@ -100,7 +116,7 @@ def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> N
             require_backup_allowed(profile)
         writes = replacements()
         if writes is None:
-            return
+            return None
         # Only this lock's holder moves the pointer, so a pointer that moved
         # since here says Gold published, whatever failed after.
         current = _current_publication(profile)
@@ -115,7 +131,7 @@ def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> N
             _put_back(before, "check refused the answer")
             say("Nothing was written.")
             say("")
-            return
+            return None
         # Every production write is followed by a set covering it, as for
         # `budget rebuild`.
         if production and rebuilt.published:
@@ -124,6 +140,31 @@ def save(profile: Profile, replacements: Callable[[], Replacements | None]) -> N
                 raise SortedWithoutBackupError(failure)
     say(progress(profile))
     say("")
+    return Saved(before=before, after=_contents(writes))
+
+
+def undo(profile: Profile, journal: list[Saved]) -> None:
+    """Put back what the latest save in `journal` replaced, and publish that."""
+    if save(profile, lambda: journal[-1].before) is not None:
+        journal.pop()
+
+
+def _write(path: Path, content: str | bytes | None) -> None:
+    """Write text in UTF-8, bytes exactly, or remove the file for `None`."""
+    if content is None:
+        path.unlink(missing_ok=True)
+    elif isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8", newline="\n")
+
+
+def _contents(replaced: Replacements | Contents) -> Contents:
+    """Each file's exact new bytes: text is written as UTF-8, its lines unchanged."""
+    return {
+        path: text.encode("utf-8") if isinstance(text, str) else text
+        for path, text in replaced.items()
+    }
 
 
 def _recover(
@@ -166,17 +207,19 @@ def _current_publication(profile: Profile) -> int | None:
 
 
 def _publish_checked(
-    lock: WriterLock, writes: Replacements, before: dict[Path, bytes | None]
+    lock: WriterLock,
+    writes: Replacements | Contents,
+    before: dict[Path, bytes | None],
 ) -> GoldRebuild | None:
     """Write the files and publish Gold from them, or name what `check` refuses.
 
     Each file is added to `before`, with what it held, as it is about to be
     written. Returns `None` after a refusal, which leaves the files written.
     """
-    for path, text in writes.items():
+    for path, content in writes.items():
         before[path] = path.read_bytes() if path.exists() else None
         try:
-            path.write_text(text, encoding="utf-8", newline="\n")
+            _write(path, content)
         except OSError as error:
             raise InputNotWrittenError(path, error) from None
     found = checking.check(lock.profile)

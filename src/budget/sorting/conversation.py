@@ -33,6 +33,7 @@ from budget.sorting.grouping import (
 from budget.sorting.menus import BACK, browse
 from budget.sorting.pairs import accept_pairs
 from budget.sorting.reports import INDENT, month_table, say
+from budget.sorting.saving import Saved, undo
 from budget.sorting.suggestion import (
     Listed,
     Suggestion,
@@ -58,7 +59,9 @@ _ASK: Final = (
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
-_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p", BACK})
+# The key that takes back the latest answer saved.
+_UNDO: Final = "u"
+_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p", BACK, _UNDO})
 # How many transaction cards one page of `i` shows: each takes four lines.
 _CARD_PAGE: Final = 3
 # A search shows no more matches than one can read at a glance.
@@ -111,6 +114,8 @@ def _converse(profile: Profile) -> None:
     answered: UnknownGroup | None = None
     # The group `b` asks again, before any other.
     reopened: UnknownGroup | None = None
+    # Each answer saved, latest last, which `u` takes back in turn.
+    journal: list[Saved] = []
     while True:
         group = _next_group(profile, skipped.keys, reopened or answered)
         reopened = None
@@ -132,14 +137,11 @@ def _converse(profile: Profile) -> None:
             skipped.skip(group)
         elif answer == BACK:
             reopened = skipped.back() or _none_skipped()
+        elif answer == _UNDO:
+            undo(profile, journal)
         else:
-            _answer(
-                profile,
-                group,
-                answer,
-                offered,
-                remainder=_rest(group, answered),
-            )
+            remainder = _rest(group, answered)
+            _answer(profile, group, answer, offered, journal, remainder=remainder)
             answered = group
 
 
@@ -253,12 +255,14 @@ def _answer(
     group: UnknownGroup,
     answer: str,
     offered: Offered,
+    journal: list[Saved],
     *,
     remainder: bool,
 ) -> None:
     """Show the list or the month table asked for, or classify the group.
 
-    `remainder` says the group is what a saved rule left of it.
+    `remainder` says the group is what a saved rule left of it; a save is
+    added to `journal`.
     """
     if answer == "?":
         _open_category_list(offered)
@@ -274,7 +278,7 @@ def _answer(
     elif answer == "p":
         accept_pairs(profile)
     else:
-        classify(profile, group, answer, remainder=remainder)
+        classify(profile, group, answer, journal=journal, remainder=remainder)
         return
     say("")
 
