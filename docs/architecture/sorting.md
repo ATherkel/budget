@@ -9,7 +9,8 @@ type: architecture
   group at a time, the group moving the most money first, in or out alike.
   A group holding a transfer pair (the same amount out of one account and
   into another on the same day, whatever their texts) comes before the rest,
-  with a transfer suggested.
+  with a transfer suggested. While pairs wait, `p` lists them all, ticked;
+  one Save writes a transfer rule for each ticked pair's texts.
 - **An answer is a permanent rule**, appended to `rules.toml`. It covers the
   group and every later transaction with the same text, not only the ones
   shown.
@@ -41,6 +42,7 @@ type: architecture
 | `draft` | An answer as a draft: its criteria, its impact and its next actions |
 | `menus` | The draft's menus: a numbered list ending in Back, or a long list by pages |
 | `priority` | The draft's priority: ranked against a rule it overlaps, or typed exactly |
+| `pairs` | Every same-day transfer pair at once: ticked, then accepted together |
 | `saving` | Writing the files under the lock, checked, then published |
 | `reports` | The progress line and the month table |
 | `colour` | Whether to colour, and the styles: headings, suggestion, money and keys |
