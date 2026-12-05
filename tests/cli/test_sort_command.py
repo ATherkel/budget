@@ -1520,6 +1520,24 @@ class UndoTests(unittest.TestCase):
             assert _saved(profile_file) == (rules, taxonomy, publication + 2)
             assert _types(profile_file)["NETTO 1234 KBH"] == "unknown"
 
+    def test_u_takes_back_each_answer_in_turn_then_says_none_is_left(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # Two answers saved, both undone, then a third undo.
+            typed = "groceries\n7\nt\n7\nu\nu\nu\nq\n"
+            status, stdout, stderr = sort(profile_file, typed)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _saved(profile_file) == (rules, taxonomy, publication + 4)
+            assert (_ASKED + "No answer saved this session is left to undo.") in (
+                stdout.splitlines()
+            ), stdout
+
 
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
