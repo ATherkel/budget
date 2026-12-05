@@ -103,6 +103,9 @@ class Impact:
     """Every change an answer makes, the rules it adds and what it leaves alone."""
 
     changes: tuple[Change, ...]
+    # Every transaction an added rule matches or whose classification changes,
+    # as `changes` orders them; one left as it was has `before` equal to `after`.
+    rows: tuple[Change, ...]
     added: tuple[Rule, ...]
     # Each category's name by ID, as the answered taxonomy names it.
     names: Mapping[str, str]
@@ -172,16 +175,21 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
     _, new = _outcomes(silver, after, decisions)
     added = tuple(r for i, r in after.rules.items() if i not in before.rules)
     matched = _matched(silver, new, added)
+    each = tuple(
+        Change(
+            t,
+            after.accounts[t.account_id].currency,
+            old[t.transaction_id],
+            new[t.transaction_id],
+        )
+        for t in transactions
+    )
     return Impact(
-        changes=tuple(
-            Change(
-                t,
-                after.accounts[t.account_id].currency,
-                old[t.transaction_id],
-                new[t.transaction_id],
-            )
-            for t in transactions
-            if old[t.transaction_id] != new[t.transaction_id]
+        changes=tuple(c for c in each if c.before != c.after),
+        rows=tuple(
+            c
+            for c in each
+            if c.transaction.transaction_id in matched or kind(c) is not None
         ),
         added=added,
         names={i: c.name for i, c in after.taxonomy.categories.items()},
