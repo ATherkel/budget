@@ -7,7 +7,7 @@ import sys
 import tempfile
 from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
@@ -43,6 +43,14 @@ from budget.sorting.suggestion import (
     suggest_transfer,
     taxonomy,
 )
+
+
+class Offered(NamedTuple):
+    """The categories an answer can name: by group, and each one's number."""
+
+    listed: Listed
+    numbered: Mapping[str, int]
+
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
@@ -108,7 +116,7 @@ def _converse(profile: Profile) -> None:
             return
         document = taxonomy(profile)
         listed = categories(document)
-        offered = (listed, numbers(document))
+        offered = Offered(listed, numbers(document))
         _show(group, conflicts(profile))
         suggestion = suggest_transfer(group) or suggest(group, labels, listed)
         answer = _ask(suggestion, offered)
@@ -190,7 +198,7 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
 
 def _ask(
     suggestion: Suggestion | None,
-    offered: tuple[Listed, Mapping[str, int]],
+    offered: Offered,
 ) -> str | None:
     """Offer the suggestion, if any, ask once, and return what the answer names.
 
@@ -213,17 +221,16 @@ def _answer(
     profile: Profile,
     group: UnknownGroup,
     answer: str,
-    offered: tuple[Listed, Mapping[str, int]],
+    offered: Offered,
     *,
     remainder: bool,
 ) -> None:
     """Show the list or the month table asked for, or classify the group.
 
-    `offered` is the categories by group and each one's number; `remainder`
-    says the group is what a saved rule left of it.
+    `remainder` says the group is what a saved rule left of it.
     """
     if answer == "?":
-        _open_category_list(*offered)
+        _open_category_list(offered)
     elif answer == "i":
         cards = [
             "\n".join(transaction_card(t, group.currencies[t.account_id]))
@@ -241,20 +248,20 @@ def _answer(
     say("")
 
 
-def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
+def _open_category_list(offered: Offered) -> None:
     """Write the categories to a temporary file and open it, or say there are none.
 
     Each group's name heads its categories, each with its number, name and
     ID, so the list is read beside the terminal instead of filling it.
     """
-    if not listed:
+    if not offered.listed:
         say("No categories yet: type n to add one")
         return
     lines = ["# Categories"]
-    for group_name, members in listed:
+    for group_name, members in offered.listed:
         lines += ["", f"## {group_name}", ""]
         lines += [
-            f"- [{numbered[category_id]:03}] {name} ({category_id})"
+            f"- [{offered.numbered[category_id]:03}] {name} ({category_id})"
             for category_id, name in members
         ]
     path = Path(tempfile.gettempdir()) / CATEGORY_LIST_NAME
@@ -266,8 +273,8 @@ def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
     )
 
 
-def _resolve(answer: str, offered: tuple[Listed, Mapping[str, int]]) -> str | None:
-    """Return the command or category ID an answer names, or `None` after a search.
+def _resolve(answer: str, offered: Offered) -> str | None:
+    """Return the command or category ID an answer names, or `None` to ask again.
 
     A number picks the category with that number in the list, which a search
     shows too; any other text that is no command and no category ID searches.
