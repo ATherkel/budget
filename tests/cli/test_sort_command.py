@@ -1144,6 +1144,30 @@ class CategoryListTests(unittest.TestCase):
                 assert (status, stderr) == (EXIT_OK, "")
                 assert stdout.split("\n\n")[1].splitlines() == [_ASKED + said]
 
+    def test_a_category_whose_id_is_a_number_is_picked_by_its_id_first(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            # Its ID is "1", but groceries holds number 001.
+            _write_input(
+                profile_file,
+                "taxonomy.toml",
+                TWO_GROUPS + '\n[category.1]\nname = "One"\ngroup = "home"\n',
+            )
+
+            status, _, stderr = sort(profile_file, "1\n7\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            rules = tomllib.loads(
+                load_profile_file(profile_file)
+                .input_file("rules.toml")
+                .read_text(encoding="utf-8")
+            )
+            assert [rule["then"] for rule in rules.get("rule", [])] == [
+                {"category": "1"}
+            ]
+
     def test_a_category_the_list_leaves_out_has_no_number_to_pick(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
