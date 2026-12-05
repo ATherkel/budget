@@ -48,7 +48,10 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     grouped: defaultdict[tuple[str, bool], list[GoldTransaction]] = defaultdict(list)
     for transaction in unknown:
         grouped[group_key(transaction.description)].append(transaction)
-    pairs = _transfer_pairs(unknown)
+    pairs = [
+        frozenset({out.transaction_id, into.transaction_id})
+        for out, into in _transfer_pairs(unknown)
+    ]
     groups = [
         replace(
             _group(key, members, currencies, exact=exact),
@@ -61,6 +64,23 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     return tuple(sorted(groups, key=_order))
 
 
+type Pair = tuple[GoldTransaction, GoldTransaction]
+
+
+def transfer_pairs(profile: Profile) -> tuple[tuple[Pair, ...], Mapping[str, str]]:
+    """Return the unknowns' same-day transfer pairs, and each account's currency.
+
+    Each pair is its money out, then its money in; by date, then amount.
+    """
+    transactions, currencies = published(profile)
+    unknown = [t for t in transactions if t.transaction_type == "unknown"]
+    pairs = sorted(
+        _transfer_pairs(unknown),
+        key=lambda pair: (pair[0].transaction_date, pair[1].amount),
+    )
+    return tuple(pairs), currencies
+
+
 def _order(group: UnknownGroup) -> tuple[bool, Decimal, int, str]:
     """Order groups holding a transfer pair first, then by the money they move.
 
@@ -70,14 +90,12 @@ def _order(group: UnknownGroup) -> tuple[bool, Decimal, int, str]:
     return not group.transfer_pairs, -moved, -len(group.transactions), group.key
 
 
-def _transfer_pairs(
-    transactions: Sequence[GoldTransaction],
-) -> tuple[frozenset[str], ...]:
+def _transfer_pairs(transactions: Sequence[GoldTransaction]) -> tuple[Pair, ...]:
     """Pair the transactions that look like one transfer between two accounts.
 
     A pair is money out of one account and the same amount into another on
     the same day, whatever their texts. Each transaction is in one pair at
-    most; each pair is its two transaction IDs.
+    most; each pair is its money out, then its money in.
     """
     unpaired = [t for t in transactions if t.amount > 0]
     pairs = []
@@ -94,7 +112,7 @@ def _transfer_pairs(
         )
         if leg is not None:
             unpaired.remove(leg)
-            pairs.append(frozenset({out.transaction_id, leg.transaction_id}))
+            pairs.append((out, leg))
     return tuple(pairs)
 
 
