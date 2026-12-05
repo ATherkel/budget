@@ -6,7 +6,7 @@ type: architecture
 ## Summary
 
 - `budget sort` asks about the current publication's unknown transactions one
-  group at a time, biggest first.
+  group at a time, the group moving the most money first, in or out alike.
 - **An answer is a permanent rule**, appended to `rules.toml`. It covers the
   group and every later transaction with the same text, not only the ones
   shown.
