@@ -11,9 +11,11 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Literal
 
+from budget.inputs.rules import Rule
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
     change_line,
+    conditions,
     impact_lines,
     ineffective_reason,
     sorted_lines,
@@ -66,6 +68,11 @@ _DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
 )
 # A rule's priority when it names none, as `rules.toml` reads it.
 _PRIORITY: Final = 0
+# How far below or above a reference rule's priority the draft can rank.
+_BELOW: Final = 10
+_ABOVE: Final = 1
+# How many relevant rules one page shows: each takes three lines.
+_RULE_PAGE: Final = 4
 # The text strategies in the order they are offered, with their labels.
 _STRATEGIES: Final = (
     (Strategy.EXACT, "Exact whole description"),
@@ -143,12 +150,14 @@ def classify(
     new = ask_new_category(profile, group) if answer == "n" else None
     baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
+    impact: Impact | None = None
     edits: Mapping[str, Callable[[_Draft], _Draft]] = {
         _TEXT: lambda draft: _change_text(group, draft, baseline),
         _ACCOUNT: lambda draft: _change_account(group, draft),
         _DIRECTION: _change_direction,
         _OUTCOME: lambda draft: _change_outcome(profile, draft, new),
-        _PRIORITY_ACTION: _change_priority,
+        # The impact last shown names the rules the draft overlaps.
+        _PRIORITY_ACTION: lambda draft: _change_priority(draft, impact, group),
     }
 
     def writes() -> Replacements:
@@ -505,14 +514,74 @@ def _category(
     return None if index is None else offered[index][0]
 
 
-def _change_priority(draft: _Draft) -> _Draft:
-    """Ask the draft's priority as an exact integer; `b` keeps it as it was."""
+def _change_priority(
+    draft: _Draft, impact: Impact | None, group: UnknownGroup
+) -> _Draft:
+    """Rank the draft against a rule it overlaps, or ask an exact priority.
+
+    With no other rule matching what the draft matches, only an exact
+    priority is asked. Back keeps the draft as it was.
+    """
     say("")
     say(f"Current priority: {draft.priority}")
-    priority = _exact_priority(draft.priority)
+    overlapping = () if impact is None else impact.overlapping
+    if not overlapping:
+        priority = _exact_priority(draft.priority)
+    else:
+        members = {t.transaction_id for t in group.transactions}
+        labels = [_rule_card(rule, shared, members) for rule, shared in overlapping]
+        index = paged(
+            "RELEVANT RULES",
+            labels,
+            "Reference rule: ",
+            size=_RULE_PAGE,
+            extra=("x", "exact priority"),
+        )
+        if index is None:
+            return draft
+        if index == len(labels):
+            priority = _exact_priority(draft.priority)
+        else:
+            reference = overlapping[index][0]
+            priority = _relative_priority(
+                reference.rule_id, reference.priority, draft.priority
+            )
     if priority is None:
         return draft
     return replace(draft, priority=priority).marked(_Field.PRIORITY)
+
+
+def _rule_card(rule: Rule, shared: frozenset[str], members: set[str]) -> str:
+    """Say a rule the draft overlaps: its ID, priority, conditions and overlap."""
+    overlap = f"{_rows(len(shared))} overall; {_rows(len(shared & members))} selected"
+    return "\n".join(
+        (
+            f"{rule.rule_id} · priority {rule.priority}",
+            f"{INDENT}Conditions: {conditions(rule.when)}",
+            f"{INDENT}Overlap: {overlap}",
+        )
+    )
+
+
+def _rows(count: int) -> str:
+    """Count matching rows, as the overlap says them."""
+    return f"{count} matching row{'' if count == 1 else 's'}"
+
+
+def _relative_priority(rule_id: str, priority: int, current: int) -> int | None:
+    """Offer below, the same as, or just above a rule's priority, or an exact one."""
+    below, above = priority - _BELOW, priority + _ABOVE
+    say("")
+    say(f"Priority relative to {rule_id} (currently {priority})")
+    choices = (below, priority, above)
+    labels = [
+        f"{name}: {value}{' [current]' if value == current else ''}"
+        for name, value in zip(("Below", "Same", "Above"), choices, strict=True)
+    ]
+    index = choose([*labels, "Enter exact integer"], "Priority: ")
+    if index is None:
+        return None
+    return choices[index] if index < len(choices) else _exact_priority(current)
 
 
 def _exact_priority(current: int) -> int | None:

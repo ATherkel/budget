@@ -2,11 +2,32 @@
 """What `sort` says about an answer's impact before it is saved."""
 
 from collections import defaultdict
+from dataclasses import fields
 from decimal import Decimal
 
-from budget.inputs.rules import AssignCategory, Rule
+from budget.inputs.rules import AssignCategory, Rule, RuleConditions
 from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
+from budget.suggesting import toml_string
+
+
+def conditions(when: RuleConditions) -> str:
+    """Say the conditions a rule sets as `rules.toml` writes them, `; ` apart.
+
+    A list of patterns, any of which holds, is written as a TOML list.
+    """
+    said = []
+    for field in fields(when):
+        value = getattr(when, field.name)
+        if value in (None, ()):
+            continue
+        if isinstance(value, tuple) and len(value) > 1:
+            shown = "[" + ", ".join(toml_string(str(v)) for v in value) + "]"
+        else:
+            single = value[0] if isinstance(value, tuple) else value
+            shown = toml_string(str(single)) if isinstance(single, str) else str(single)
+        said.append(f"when.{field.name} = {shown}")
+    return "; ".join(said)
 
 
 def impact_lines(impact: Impact, matched: str) -> tuple[str, ...]:

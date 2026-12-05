@@ -38,30 +38,43 @@ def choose(
             return int(typed) - 1
 
 
-def paged(heading: str, labels: Sequence[str], prompt: str) -> int | None:
+def paged(
+    heading: str,
+    labels: Sequence[str],
+    prompt: str,
+    *,
+    size: int = PAGE,
+    extra: tuple[str, str] | None = None,
+) -> int | None:
     """Offer labels a page at a time; return the index chosen, or `None` for back.
 
+    `extra` is one more key and what it does, such as `("x", "exact
+    priority")`; typing it returns `len(labels)`, an index past every label.
     Next on the last page and previous on the first stay where they are.
     """
-    pages = max(1, -(-len(labels) // PAGE))
+    pages = max(1, -(-len(labels) // size))
+    keys = {"n", "p", "b", *([extra[0]] if extra else [])}
+    hint = f"{extra[0]} {extra[1]}; " if extra else ""
     page = 0
     while True:
-        shown = labels[page * PAGE : (page + 1) * PAGE]
+        shown = labels[page * size : (page + 1) * size]
         say("")
         say(f"{heading} · page {page + 1}/{pages}")
         for number, label in enumerate(shown, start=1):
             say(f"[{number}] {label}")
-        say("Navigation: a number; n next; p previous; b back")
-        while (typed := input(prompt).strip().lower()) not in {"n", "p", "b"} and not (
+        say(f"Navigation: a number; {hint}n next; p previous; b back")
+        while (typed := input(prompt).strip().lower()) not in keys and not (
             _numbered(typed, len(shown))
         ):
-            say(f"Enter 1-{len(shown)}, n, p or b.")
+            say(f"Enter 1-{len(shown)}, {', '.join(sorted(keys - {'b'}))} or b.")
         if typed == "b":
             return None
+        if extra and typed == extra[0]:
+            return len(labels)
         if typed in {"n", "p"}:
             page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
             continue
-        return page * PAGE + int(typed) - 1
+        return page * size + int(typed) - 1
 
 
 def _numbered(typed: str, count: int) -> bool:
