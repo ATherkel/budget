@@ -50,6 +50,18 @@ def categories(document: Mapping[str, Any]) -> Listed:
     return tuple(listed)
 
 
+def numbers(document: Mapping[str, Any]) -> dict[str, int]:
+    """Return each category's number, from 1 in file order.
+
+    `n` appends a category, so a number once shown never moves.
+    """
+    tables = document.get("category", {})
+    return {
+        str(category_id): number
+        for number, category_id in enumerate(tables, start=1)
+    }
+
+
 type Labels = tuple[str, str | None]
 
 # The bank categories that say the bank itself did not categorise, folded.
