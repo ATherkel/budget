@@ -573,6 +573,17 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_back_from_the_impact_writes_nothing_and_lists_them_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            assert "[y] save  [b] back" in stdout.splitlines(), stdout
+            assert len(_sections(stdout, "TRANSFER PAIRS")) == 2
+            assert _saved(profile_file) == before
+
     def test_accepting_with_no_pair_ticked_says_so_and_lists_them_again(
         self,
     ) -> None:
