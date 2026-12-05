@@ -1674,6 +1674,38 @@ class PriorityTests(unittest.TestCase):
             rules = load_profile_file(profile_file).input_file("rules.toml")
             assert tomllib.loads(rules.read_text("utf-8"))["rule"][0]["priority"] == 5
 
+    def test_a_draft_can_rank_just_above_a_rule_it_overlaps(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+            _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+            _republish(profile_file)
+
+            # Change priority, rank against r-hand-a, just above it; save.
+            _, stdout, _ = sort(profile_file, "groceries\n5\n1\n3\n7\nq\n")
+
+            assert _section(stdout, "RELEVANT RULES · page 1/1")[:7] == [
+                "[1] r-hand-a · priority 0",
+                '  Conditions: when.description_contains = "netto"',
+                "  Overlap: 4 matching rows overall; 4 matching rows selected",
+                "[2] r-hand-b · priority 0",
+                '  Conditions: when.description_contains = "kbh"',
+                "  Overlap: 4 matching rows overall; 4 matching rows selected",
+                "Navigation: a number; x exact priority; n next; p previous; b back",
+            ]
+            relative = _section(stdout, "Priority relative to r-hand-a (currently 0)")
+            assert relative[:5] == [
+                "[1] Below: -10",
+                "[2] Same: 0 [current]",
+                "[3] Above: 1",
+                "[4] Enter exact integer",
+                "[5] Back",
+            ]
+            # Above both disagreeing rules, the draft's rule decides the group.
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            assert tomllib.loads(rules.read_text("utf-8"))["rule"][2]["priority"] == 1
+
 
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
