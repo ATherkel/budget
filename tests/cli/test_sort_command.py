@@ -573,6 +573,21 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 "unknown",
             )
 
+    def test_accepting_with_no_pair_ticked_says_so_and_lists_them_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\n1\n2\na\nb\nq\n")
+
+            assert "WHAT WOULD CHANGE" not in stdout, stdout
+            # Said after the typed `a`, so on the prompt's line.
+            assert "Pairs: No pair is ticked." in stdout.splitlines(), stdout
+            assert len(_sections(stdout, "TRANSFER PAIRS")) == 4
+            assert _saved(profile_file) == before
+
 
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
