@@ -278,7 +278,7 @@ def _resolve(answer: str, offered: tuple[Listed, Mapping[str, int]]) -> str | No
         return answer
     if not answer:
         return None
-    if answer.isdecimal():
+    if answer.isascii() and answer.isdecimal():
         return _numbered(answer, numbered, ids)
     _search(answer, listed, numbered)
     return None
@@ -292,13 +292,14 @@ def _numbered(
     A category the list leaves out keeps its number, so the others' stay
     put, but cannot be picked by it.
     """
+    # Compared as text: int() refuses a few thousand digits.
     by_number = {
-        number: category_id
+        str(number): category_id
         for category_id, number in numbered.items()
         if category_id in ids
     }
-    if int(answer) in by_number:
-        return by_number[int(answer)]
+    if answer.lstrip("0") in by_number:
+        return by_number[answer.lstrip("0")]
     say(f"No category has number {answer}. Type ? for the list.")
     return None
 
