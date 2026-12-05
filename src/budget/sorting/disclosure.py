@@ -7,6 +7,7 @@ from dataclasses import fields
 from datetime import date
 from decimal import Decimal
 
+from budget.gold.models import GoldTransaction
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
 from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
@@ -124,6 +125,18 @@ def sorted_cards(impact: Impact, *, shown: int, more: str) -> tuple[str, ...]:
     return tuple(lines)
 
 
+def transaction_card(transaction: GoldTransaction, currency: str) -> tuple[str, ...]:
+    """Show one transaction in full: its ID, text, date, account and amount."""
+    t = transaction
+    direction = "incoming" if t.amount > 0 else "outgoing"
+    return (
+        t.transaction_id,
+        f"{INDENT}Description: {toml_string(t.description)}",
+        f"{INDENT}Booked / account: {t.transaction_date}; {t.account_id}",
+        f"{INDENT}Amount / direction: {t.amount} {currency}; {direction}",
+    )
+
+
 def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str:
     """Show one matched or changed transaction in full, IDs and rules included.
 
@@ -132,7 +145,6 @@ def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str
     """
     t = change.transaction
     direct = t.transaction_id in impact.matched
-    direction = "incoming" if t.amount > 0 else "outgoing"
     match = (
         "Directly matched by the new rule."
         if direct
@@ -140,10 +152,7 @@ def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str
     )
     inside = t.transaction_id in members
     lines = [
-        t.transaction_id,
-        f"{INDENT}Description: {toml_string(t.description)}",
-        f"{INDENT}Booked / account: {t.transaction_date}; {t.account_id}",
-        f"{INDENT}Amount / direction: {t.amount} {change.currency}; {direction}",
+        *transaction_card(t, change.currency),
         f"{INDENT}Match: {match}",
         f"{INDENT}Location: {'selected group' if inside else 'outside selected group'}",
     ]
