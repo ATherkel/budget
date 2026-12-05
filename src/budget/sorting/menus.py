@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from budget.sorting.colour import heading as bold_heading
+from budget.sorting.colour import key
 from budget.sorting.reports import say
 
 # How many choices one page of a long list offers.
@@ -24,9 +25,9 @@ def choose(
     it is asked again.
     """
     for number, label in enumerate(labels, start=1):
-        say(f"[{number}] {label}")
+        say(f"{key(str(number))} {label}")
     last = len(labels) + 1
-    say(f"[{last}] {back}")
+    say(f"{key(str(last))} {back}")
     while True:
         typed = input(prompt).strip()
         if not _numbered(typed, last):
@@ -88,7 +89,7 @@ def _pages(
         say("")
         say(f"{bold_heading(heading)} · page {page + 1}/{pages}")
         for number, label in enumerate(shown, start=1):
-            say(f"[{number}] {label}")
+            say(f"{key(str(number))} {label}")
         say(f"Navigation: a number; {hint}n next; p previous; b back")
         while (typed := input(prompt).strip().lower()) not in keys and not (
             _numbered(typed, len(shown))

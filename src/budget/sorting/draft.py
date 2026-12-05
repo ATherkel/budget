@@ -13,7 +13,7 @@ from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.cards import detail_card, sorted_cards
-from budget.sorting.colour import heading
+from budget.sorting.colour import heading, key
 from budget.sorting.disclosure import impact_lines, ineffective_reason
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
@@ -403,7 +403,7 @@ def _action(*, applicable: bool) -> str:
     say("")
     say(heading("NEXT ACTIONS"))
     for number, label in _ACTIONS.items():
-        say(f"[{number}] {label}")
+        say(f"{key(number)} {label}")
     numbers = list(_ACTIONS)
     offered = f"{numbers[0]}-{numbers[-1]}"
     while (typed := input("Action: ").strip()) not in _ACTIONS or (

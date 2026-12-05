@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """How `sort` colours what it says: only when colour is asked for."""
 
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,6 +13,10 @@ BOLD: Final = "\x1b[1m"
 _RESET: Final = "\x1b[0m"
 _RED: Final = "\x1b[31m"
 GREEN: Final = "\x1b[32m"
+_YELLOW: Final = "\x1b[33m"
+
+# A key to type, as `sort` writes one in its own lines: `[s]`, `[Enter]`.
+_KEY: Final = re.compile(r"\[([^\]]+)\]")
 
 _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
@@ -43,6 +48,20 @@ def colouring(*, on: bool) -> Iterator[None]:
 def paint(style: str, text: str) -> str:
     """Return the text in the style when colouring, else as it is."""
     return f"{style}{text}{_RESET}" if _ON.get() else text
+
+
+def key(typed: str) -> str:
+    """Return a key to type, in brackets, yellow."""
+    return paint(_YELLOW, f"[{typed}]")
+
+
+def keys(text: str) -> str:
+    """Return one of `sort`'s own lines with each bracketed key in it yellow.
+
+    Only for text `sort` writes itself: a bracket in a household's text is
+    no key.
+    """
+    return _KEY.sub(lambda found: key(found[1]), text)
 
 
 def heading(text: str) -> str:
