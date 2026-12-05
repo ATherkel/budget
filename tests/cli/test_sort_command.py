@@ -1124,6 +1124,26 @@ class CategoryListTests(unittest.TestCase):
                 _ASKED + "No category has number 004. Type ? for the list."
             ]
 
+    def test_only_ascii_digits_are_a_number_and_a_huge_one_is_just_unknown(
+        self,
+    ) -> None:
+        huge = "9" * 5000
+        answers = {
+            # Arabic-Indic three: a search, not category 003.
+            "٣": 'No category matches "٣".',
+            # Too long for int() by default: still only an unknown number.
+            huge: f"No category has number {huge}. Type ? for the list.",
+        }
+        for typed, said in answers.items():
+            with self.subTest(typed=typed[:5]), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+
+                status, stdout, stderr = sort(profile_file, f"{typed}\nq\n")
+
+                assert (status, stderr) == (EXIT_OK, "")
+                assert stdout.split("\n\n")[1].splitlines() == [_ASKED + said]
+
     def test_a_category_the_list_leaves_out_has_no_number_to_pick(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
