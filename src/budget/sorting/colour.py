@@ -45,6 +45,11 @@ def paint(style: str, text: str) -> str:
     return f"{style}{text}{_RESET}" if _ON.get() else text
 
 
+def heading(text: str) -> str:
+    """Return a heading, bold."""
+    return paint(BOLD, text)
+
+
 def money(amount: Decimal) -> str:
     """Return an amount as written: money out red, money in green, zero plain."""
     if amount < 0:
