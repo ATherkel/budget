@@ -14,7 +14,7 @@ from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.cards import transaction_card
-from budget.sorting.colour import BOLD, colouring, paint
+from budget.sorting.colour import BOLD, colouring, money, paint
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -169,7 +169,7 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
     for example in group.transactions[:_EXAMPLES]:
         say(
             f"{INDENT}{example.transaction_date}  {example.account_id}  "
-            f"{example.amount}  {example.description}"
+            f"{money(example.amount)}  {example.description}"
         )
 
 
