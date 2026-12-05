@@ -476,6 +476,54 @@ class TransferPairTests(unittest.TestCase):
             assert "Suggested: transfer" not in stdout
 
 
+def _two_pairs(folder: Path) -> Path:
+    """Publish the household with two same-day transfers between its accounts.
+
+    "Overførsel" leaves and lands with one text; the savings transfer has a
+    text on each side.
+    """
+    return _sortable(
+        folder,
+        current=(
+            *CURRENT_ROWS,
+            ("07.03.2026", "Overførsel", "-50,00"),
+            ("08.03.2026", "Opsparing marts", "-30,00"),
+        ),
+        savings=(
+            *SAVINGS_ROWS,
+            ("07.03.2026", "Overførsel", "50,00"),
+            ("08.03.2026", "Fra Anders", "30,00"),
+        ),
+    )
+
+
+# The question while transfer pairs wait, without the answer typed.
+_PAIRS_ASKED = "[Enter] transfer  [p] pairs  " + _ASKED
+# The list of pairs as `p` shows it, every pair ticked.
+_PAIRS_LISTED = [
+    "TRANSFER PAIRS",
+    (
+        '[1] [x] 2026-03-07  50.00 DKK  joint-current "Overførsel" '
+        '→ joint-savings "Overførsel"'
+    ),
+    (
+        '[2] [x] 2026-03-08  30.00 DKK  joint-current "Opsparing marts" '
+        '→ joint-savings "Fra Anders"'
+    ),
+    "Type a number to tick or untick it; [a] accept the ticked; [b] back",
+]
+
+
+class AcceptingTransferPairsTests(unittest.TestCase):
+    def test_the_question_offers_every_pair_while_pairs_wait(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert _PAIRS_ASKED in stdout, stdout
+
+
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
         self,
