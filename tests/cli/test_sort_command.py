@@ -554,6 +554,25 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 _PAIRS_LISTED[1:3],
             ]
 
+    def test_accepting_shows_one_impact_and_y_saves_only_the_ticked_pairs(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            # Untick the savings pair, accept the rest, then save.
+            status, stdout, stderr = sort(profile_file, "p\n2\na\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            changed = _section(stdout, "WHAT WOULD CHANGE")
+            assert changed[0].startswith("Newly sorted 2, sorted differently 0,")
+            types = _types(profile_file)
+            assert types["Overførsel"] == "transfer"
+            assert (types["Opsparing marts"], types["Fra Anders"]) == (
+                "unknown",
+                "unknown",
+            )
+
 
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
