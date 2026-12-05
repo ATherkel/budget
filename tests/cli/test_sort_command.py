@@ -35,7 +35,8 @@ EXIT_INTERRUPTED = 130
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [u] undo  [i] inspect  "
+    "[m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
@@ -275,7 +276,8 @@ class ShowingAGroupTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             assert (
-                _ASKED + "No skipped group to go back to; saved answers stay saved."
+                _ASKED
+                + "No skipped group to go back to; u undoes the last answer saved."
             ) in stdout.splitlines(), stdout
 
 
