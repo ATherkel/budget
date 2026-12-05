@@ -736,6 +736,44 @@ class AcceptingTransferPairsTests(unittest.TestCase):
             changed = _section(stdout, "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE")
             assert changed[0] == "  Count: 1 transaction in total.", stdout
 
+    def test_the_impact_shows_two_changed_rows_and_l_pages_them_all(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # Sorted already, by a rule for this text from the 12th.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                    ("13.03.2026", "Overførsel", "-21,00"),
+                    ("14.03.2026", "Overførsel", "-22,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-late"\n'
+                'when.description_contains = "overførsel"\n'
+                "when.date_from = 2026-03-12\n"
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+
+            # Accept, list the changes, back to the save, back, back.
+            _, stdout, _ = sort(profile_file, "p\na\nl\nb\nb\nb\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 2 of 3" in lines, stdout
+            assert "  Change: 3 of 3" not in lines, stdout
+            assert "1 more can be inspected with [l] List the changes." in lines
+            assert (
+                "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE · page 1/1" in lines
+            ), stdout
+            # Back from the pages, the save is asked again.
+            assert stdout.count("[y] save  [b] back") == 2, stdout
+
     def test_back_from_the_impact_writes_nothing_and_lists_them_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _two_pairs(Path(directory))
