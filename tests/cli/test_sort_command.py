@@ -1075,10 +1075,12 @@ class CategoryListTests(unittest.TestCase):
             ):
                 _, stdout, _ = sort(profile_file, "?\nq\n")
 
+            # Numbered in taxonomy.toml's order, so rent, declared second, is 002.
             listed = (
                 "# Categories\n"
-                "\n## Food\n\n- Groceries (groceries)\n- Eating out (eating-out)\n"
-                "\n## Home\n\n- Rent (rent)\n"
+                "\n## Food\n\n"
+                "- [001] Groceries (groceries)\n- [003] Eating out (eating-out)\n"
+                "\n## Home\n\n- [002] Rent (rent)\n"
             )
             assert opened == [listed]
             assert stdout.split("\n\n")[1].splitlines() == [
