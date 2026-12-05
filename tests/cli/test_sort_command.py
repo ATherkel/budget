@@ -541,6 +541,19 @@ class AcceptingTransferPairsTests(unittest.TestCase):
             # Back asks the same group again.
             assert stdout.count('"overførsel": 2 transactions') == 2, stdout
 
+    def test_a_number_unticks_its_pair_and_ticks_it_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "p\n1\n1\nb\nq\n")
+
+            listed = _sections(stdout, "TRANSFER PAIRS")
+            assert [section[:2] for section in listed] == [
+                _PAIRS_LISTED[1:3],
+                [_PAIRS_LISTED[1].replace("[x]", "[ ]"), _PAIRS_LISTED[2]],
+                _PAIRS_LISTED[1:3],
+            ]
+
 
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
