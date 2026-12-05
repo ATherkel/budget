@@ -188,7 +188,9 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     asked = keys(_ASK)
     if suggestion is not None:
         say(suggested(f"Suggested: {suggestion.name} ({suggestion.label})"))
-        asked = f"{key('Enter')} {suggestion.name}  {asked}"
+        # Only a transfer pair suggests a transfer, and pairs are asked first.
+        pairs = f"{key('p')} pairs  " if suggestion.category_id == "t" else ""
+        asked = f"{key('Enter')} {suggestion.name}  {pairs}{asked}"
     say("")
     typed = input(asked).strip()
     if not typed and suggestion is not None:
