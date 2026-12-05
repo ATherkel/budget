@@ -250,6 +250,26 @@ class ShowingAGroupTests(unittest.TestCase):
             )
 
 
+# The terminal's escape codes, as ECMA-48 defines them.
+_BOLD = "\x1b[1m"
+_RESET = "\x1b[0m"
+# Asks for colour wherever the output goes (force-color.org).
+_FORCED = {"FORCE_COLOR": "1"}
+
+
+class ColourTests(unittest.TestCase):
+    def test_asked_for_colour_the_group_heading_is_bold(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "q\n", environ=_FORCED)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert stdout.splitlines()[0] == (
+                f'{_BOLD}"netto kbh": 4 transactions, -200.00 DKK in total{_RESET}'
+            )
+
+
 class InspectingAGroupTests(unittest.TestCase):
     def test_i_pages_every_transaction_in_the_group_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
