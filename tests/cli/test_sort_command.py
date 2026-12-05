@@ -2052,6 +2052,17 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 "  Change: newly sorted",
             ]
 
+    def test_inspecting_a_draft_that_matches_nothing_says_so(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "zzz", which no description holds; inspect, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nzzz\n6\n8\nq\n")
+
+            assert _ACTION + "No matching transactions." in stdout.splitlines()
+            assert _INSPECTED not in stdout
+
     def test_a_draft_changing_no_sorted_transaction_says_none(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
