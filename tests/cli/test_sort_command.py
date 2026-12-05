@@ -476,6 +476,331 @@ class TransferPairTests(unittest.TestCase):
             assert "Suggested: transfer" not in stdout
 
 
+def _two_pairs(folder: Path) -> Path:
+    """Publish the household with two same-day transfers between its accounts.
+
+    "Overførsel" leaves and lands with one text; the savings transfer has a
+    text on each side.
+    """
+    return _sortable(
+        folder,
+        current=(
+            *CURRENT_ROWS,
+            ("07.03.2026", "Overførsel", "-50,00"),
+            ("08.03.2026", "Opsparing marts", "-30,00"),
+        ),
+        savings=(
+            *SAVINGS_ROWS,
+            ("07.03.2026", "Overførsel", "50,00"),
+            ("08.03.2026", "Fra Anders", "30,00"),
+        ),
+    )
+
+
+# The question while transfer pairs wait, without the answer typed.
+_PAIRS_ASKED = "[Enter] transfer  [p] pairs  " + _ASKED
+# The list of pairs as `p` shows it, every pair ticked. The arrow is ASCII so
+# a Windows console page such as cp1252 can print it.
+_PAIRS_LISTED = [
+    "TRANSFER PAIRS",
+    (
+        '[1] [x] 2026-03-07  50.00 DKK  joint-current "Overførsel" '
+        '-> joint-savings "Overførsel"'
+    ),
+    (
+        '[2] [x] 2026-03-08  30.00 DKK  joint-current "Opsparing marts" '
+        '-> joint-savings "Fra Anders"'
+    ),
+    "Pairs that share a text tick together: one rule covers the text.",
+    "Type a number to tick or untick it; [a] accept the ticked; [b] back",
+]
+
+
+def _monthly_pairs(folder: Path) -> Path:
+    """Publish `_two_pairs`' household with "Overførsel" made again on the 14th."""
+    return _sortable(
+        folder,
+        current=(
+            *CURRENT_ROWS,
+            ("07.03.2026", "Overførsel", "-50,00"),
+            ("08.03.2026", "Opsparing marts", "-30,00"),
+            ("14.03.2026", "Overførsel", "-50,00"),
+        ),
+        savings=(
+            *SAVINGS_ROWS,
+            ("07.03.2026", "Overførsel", "50,00"),
+            ("08.03.2026", "Fra Anders", "30,00"),
+            ("14.03.2026", "Overførsel", "50,00"),
+        ),
+    )
+
+
+class AcceptingTransferPairsTests(unittest.TestCase):
+    def test_the_question_offers_every_pair_while_pairs_wait(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert _PAIRS_ASKED in stdout, stdout
+
+    def test_p_says_so_when_no_pair_waits(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "p\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert "No transfer pair waits." in stdout, stdout
+            assert "TRANSFER PAIRS" not in stdout, stdout
+
+    def test_p_lists_every_pair_ticked_and_b_goes_back_writing_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "p\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            lines = stdout.splitlines()
+            assert "TRANSFER PAIRS" in lines, stdout
+            start = lines.index("TRANSFER PAIRS")
+            assert lines[start : start + 5] == _PAIRS_LISTED
+            assert _saved(profile_file) == before
+            # Back asks the same group again.
+            assert stdout.count('"overførsel": 2 transactions') == 2, stdout
+
+    def test_a_number_unticks_its_pair_and_ticks_it_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "p\n1\n1\nb\nq\n")
+
+            listed = _sections(stdout, "TRANSFER PAIRS")
+            assert [section[:2] for section in listed] == [
+                _PAIRS_LISTED[1:3],
+                [_PAIRS_LISTED[1].replace("[x]", "[ ]"), _PAIRS_LISTED[2]],
+                _PAIRS_LISTED[1:3],
+            ]
+
+    def test_unticking_a_pair_unticks_every_pair_sharing_its_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _monthly_pairs(Path(directory))
+
+            # Untick the second "Overførsel", accept the rest, then save.
+            _, stdout, _ = sort(profile_file, "p\n3\na\ny\nq\n")
+
+            unticked = _sections(stdout, "TRANSFER PAIRS")[1]
+            assert [line[:7] for line in unticked[:3]] == [
+                "[1] [ ]",
+                "[2] [x]",
+                "[3] [ ]",
+            ], stdout
+            types = _types(profile_file)
+            assert (types["Overførsel"], types["Fra Anders"]) == (
+                "unknown",
+                "transfer",
+            )
+
+    def test_a_save_whose_impact_changed_writes_nothing_and_lists_the_pairs_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # While `y` is typed, a rule sorts the savings pair's outgoing leg
+            # and is published, as an edit and `budget rebuild` would.
+            rules = (
+                'format = 1\n\n[[rule]]\nid = "r-hand"\n'
+                'when.description_contains = "opsparing"\n'
+                'then.category = "groceries"\n'
+            )
+            typed: list[None] = []
+
+            def sort_the_savings() -> None:
+                typed.append(None)
+                if len(typed) == 3:
+                    _write_input(profile_file, "rules.toml", rules)
+                    _republish(profile_file)
+
+            status, stdout, stderr = sort(
+                profile_file, "p\na\ny\nb\nq\n", each_line=sort_the_savings
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                "Save: What these rules change has changed since they were shown: "
+                "nothing was written. Here are the pairs again."
+            ) in stdout.splitlines(), stdout
+            # Read again, the list no longer holds the sorted savings pair.
+            listed = _sections(stdout, "TRANSFER PAIRS")[-1]
+            assert listed[:2] == [_PAIRS_LISTED[1], _PAIRS_LISTED[3]], stdout
+            written = load_profile_file(profile_file).input_file("rules.toml")
+            assert written.read_text(encoding="utf-8") == rules
+
+    def test_an_accept_that_sorts_none_of_the_ticked_pairs_is_refused(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # Two rules disagree about "Overførsel", so a third cannot sort it.
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-a"\n'
+                'when.description_contains = "overførsel"\n'
+                'then.category = "groceries"\n\n'
+                '[[rule]]\nid = "r-hand-b"\n'
+                'when.description_contains = "overførsel"\n'
+                "then.transfer_claim = true\n",
+            )
+            _republish(profile_file)
+            before = _saved(profile_file)
+
+            # Untick the savings pair, so only "Overførsel" is accepted.
+            _, stdout, _ = sort(profile_file, "p\n2\na\nb\nq\n")
+
+            # Said after the typed `a`, so on the prompt's line.
+            assert (
+                "Pairs: CANNOT APPLY: the rules would sort none of the ticked pairs: "
+                "other rules hold them."
+            ) in stdout.splitlines(), stdout
+            assert "[y] save  [b] back" not in stdout, stdout
+            assert _saved(profile_file) == before
+
+    def test_the_impact_says_how_far_the_rules_reach_past_the_pairs(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # No leg lands for it, but its text is a pair's.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            assert (
+                "Direct matches: the rules would match 3 transactions directly: "
+                "2 in the ticked pairs and 1 elsewhere."
+            ) in _section(stdout, "WHAT WOULD CHANGE"), stdout
+
+    def test_accepting_shows_one_impact_and_y_saves_only_the_ticked_pairs(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+
+            # Untick the savings pair, accept the rest, then save.
+            status, stdout, stderr = sort(profile_file, "p\n2\na\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            changed = _section(stdout, "WHAT WOULD CHANGE")
+            assert changed[0].startswith("Newly sorted 2, sorted differently 0,")
+            types = _types(profile_file)
+            assert types["Overførsel"] == "transfer"
+            assert (types["Opsparing marts"], types["Fra Anders"]) == (
+                "unknown",
+                "unknown",
+            )
+
+    def test_accepting_lists_the_sorted_transactions_it_would_change(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # Sorted already, by a rule for this text from the 12th.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-late"\n'
+                'when.description_contains = "overførsel"\n'
+                "when.date_from = 2026-03-12\n"
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            changed = _section(stdout, "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE")
+            assert changed[0] == "  Count: 1 transaction in total.", stdout
+
+    def test_the_impact_shows_two_changed_rows_and_l_pages_them_all(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(
+                Path(directory),
+                current=(
+                    *CURRENT_ROWS,
+                    ("07.03.2026", "Overførsel", "-50,00"),
+                    # Sorted already, by a rule for this text from the 12th.
+                    ("12.03.2026", "Overførsel", "-20,00"),
+                    ("13.03.2026", "Overførsel", "-21,00"),
+                    ("14.03.2026", "Overførsel", "-22,00"),
+                ),
+                savings=(*SAVINGS_ROWS, ("07.03.2026", "Overførsel", "50,00")),
+            )
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(
+                profile_file,
+                "rules.toml",
+                'format = 1\n\n[[rule]]\nid = "r-hand-late"\n'
+                'when.description_contains = "overførsel"\n'
+                "when.date_from = 2026-03-12\n"
+                'then.category = "groceries"\n',
+            )
+            _republish(profile_file)
+
+            # Accept, list the changes, back to the save, back, back.
+            _, stdout, _ = sort(profile_file, "p\na\nl\nb\nb\nb\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 2 of 3" in lines, stdout
+            assert "  Change: 3 of 3" not in lines, stdout
+            assert "1 more can be inspected with [l] List the changes." in lines
+            assert (
+                "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE · page 1/1" in lines
+            ), stdout
+            # Back from the pages, the save is asked again.
+            assert stdout.count("[y] save  [b] back") == 2, stdout
+
+    def test_back_from_the_impact_writes_nothing_and_lists_them_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\na\nb\nb\nq\n")
+
+            assert "[y] save  [b] back" in stdout.splitlines(), stdout
+            assert len(_sections(stdout, "TRANSFER PAIRS")) == 2
+            assert _saved(profile_file) == before
+
+    def test_accepting_with_no_pair_ticked_says_so_and_lists_them_again(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            _, stdout, _ = sort(profile_file, "p\n1\n2\na\nb\nq\n")
+
+            assert "WHAT WOULD CHANGE" not in stdout, stdout
+            # Said after the typed `a`, so on the prompt's line.
+            assert "Pairs: No pair is ticked." in stdout.splitlines(), stdout
+            assert len(_sections(stdout, "TRANSFER PAIRS")) == 4
+            assert _saved(profile_file) == before
+
+
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
         self,
