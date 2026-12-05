@@ -17,6 +17,7 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
+from budget.sorting.text_match import condition, group_text
 from budget.suggesting import slug, toml_string, unique_id
 
 
@@ -130,12 +131,34 @@ def _with_category(
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
 
 
-def _with_rule(path: Path, group: UnknownGroup, lines: Sequence[str], then: str) -> str:
-    """Return `rules.toml` with one more rule, named for the group.
+def transfer_rules(profile: Profile, groups: Sequence[UnknownGroup]) -> Replacements:
+    """Read `rules.toml` and return it with a transfer rule for each group.
 
-    Its ID is suffixed past every ID the file already holds.
+    Each rule matches its group's own text, as an answer's draft starts.
     """
-    text = path.read_text(encoding="utf-8") if path.exists() else "format = 1\n"
+    path = profile.input_file(RULES_FILE_NAME)
+    text = _rules_text(path)
+    for group in groups:
+        lines = (condition(group_text(group)),)
+        text = _rule_added(text, group, lines, "then.transfer_claim = true")
+    return {path: text}
+
+
+def _rules_text(path: Path) -> str:
+    """Return `rules.toml` as it is, or an empty one when it is missing."""
+    return path.read_text(encoding="utf-8") if path.exists() else "format = 1\n"
+
+
+def _with_rule(path: Path, group: UnknownGroup, lines: Sequence[str], then: str) -> str:
+    """Return `rules.toml` with one more rule, named for the group."""
+    return _rule_added(_rules_text(path), group, lines, then)
+
+
+def _rule_added(text: str, group: UnknownGroup, lines: Sequence[str], then: str) -> str:
+    """Return the rules text with one more rule, named for the group.
+
+    Its ID is suffixed past every ID the text already holds.
+    """
     try:
         entries = tomllib.loads(text).get("rule", [])
     except tomllib.TOMLDecodeError:
