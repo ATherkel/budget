@@ -1932,6 +1932,24 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                 "",
             ]
 
+    def test_a_sorted_transaction_claimed_as_transfer_reads_as_waiting(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # No other account holds a leg the groceries could pair with.
+            _, stdout, _ = sort(profile_file, "t\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card + 5 : card + 7] == [
+                "  Now: Adjustment",
+                "  After: Transfer claim: waiting for the other leg",
+            ]
+
     def test_past_two_changed_cards_the_rest_are_left_to_inspect(self) -> None:
         # Three of the four groceries are already sorted as adjustments.
         three = _ADJUSTMENT_RULE.replace(
