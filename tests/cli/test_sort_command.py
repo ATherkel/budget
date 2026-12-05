@@ -543,6 +543,16 @@ class AcceptingTransferPairsTests(unittest.TestCase):
 
             assert _PAIRS_ASKED in stdout, stdout
 
+    def test_p_says_so_when_no_pair_waits(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "p\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert "No transfer pair waits." in stdout, stdout
+            assert "TRANSFER PAIRS" not in stdout, stdout
+
     def test_p_lists_every_pair_ticked_and_b_goes_back_writing_nothing(
         self,
     ) -> None:
