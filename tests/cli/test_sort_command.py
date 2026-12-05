@@ -1109,6 +1109,21 @@ class CategoryListTests(unittest.TestCase):
                     {"category": "rent"}
                 ]
 
+    def test_a_number_no_category_has_says_so_and_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            before = rules.read_bytes()
+
+            # The list numbers three categories: 004 is none of them.
+            _, stdout, _ = sort(profile_file, "004\nq\n")
+
+            assert rules.read_bytes() == before
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "No category has number 004. Type ? for the list."
+            ]
+
     def test_with_no_category_yet_a_question_mark_says_to_add_one(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
