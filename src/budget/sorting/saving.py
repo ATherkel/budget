@@ -145,6 +145,9 @@ def save(
 
 def undo(profile: Profile, journal: list[Saved]) -> None:
     """Put back what the latest save in `journal` replaced, and publish that."""
+    if not journal:
+        say("No answer saved this session is left to undo.")
+        return
     if save(profile, lambda: journal[-1].before) is not None:
         journal.pop()
 
