@@ -55,7 +55,8 @@ class Offered(NamedTuple):
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
-    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [u] undo  [i] inspect  "
+    "[m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
@@ -169,7 +170,7 @@ class _Saves:
 
 def _none_skipped() -> None:
     """Say `b` has no skipped group to ask again; the same group is asked."""
-    say("No skipped group to go back to; saved answers stay saved.")
+    say("No skipped group to go back to; u undoes the last answer saved.")
 
 
 class _Skipped:
