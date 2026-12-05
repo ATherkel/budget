@@ -35,7 +35,7 @@ EXIT_INTERRUPTED = 130
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
@@ -1928,7 +1928,7 @@ _ADJUSTMENT_RULE = (
     'when.description_contains = "netto 2 kbh"\nthen.adjustment = "store credit"\n'
 )
 # The question an answer that changes sorted transactions asks before saving.
-_CONFIRM = "[y] save  [l] list every change  [n] cancel: "
+_CONFIRM = "[y] save  [l] list every change  [b] back  [n] cancel: "
 # The heading over the changes a draft makes to transactions already sorted.
 _SORTED_CHANGES = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
 # The heading over each page of [6] Inspect direct and changed rows.
@@ -2013,7 +2013,7 @@ class DraftTests(unittest.TestCase):
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1-8.",
+                _ACTION + "Enter 1-8 or b.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -2325,8 +2325,8 @@ class FilterTests(unittest.TestCase):
         # Each menu's Back, some after an entry it does not offer.
         cases = (
             ("2\nx\nb\n", "Account: Enter 1-2, n, p or b."),
-            ("3\n9\n4\n", "Direction: Enter 1-4."),
-            ("4\n9\n3\n", "Outcome: Enter 1-3."),
+            ("3\n9\n4\n", "Direction: Enter 1-4 or b."),
+            ("4\n9\n3\n", "Outcome: Enter 1-3 or b."),
             ("4\n1\nb\n", None),
             # `b` goes back from a numbered menu as its Back number does.
             ("1\nb\n", None),
