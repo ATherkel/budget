@@ -35,7 +35,11 @@ class UnknownGroup:
 
 
 def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
-    """Return the current publication's unknowns by group, the biggest first."""
+    """Return the current publication's unknowns by group, the most money first.
+
+    A group's money is its amounts' absolute values added up, in or out
+    alike and across currencies; a tie goes to the bigger group, then by text.
+    """
     transactions, currencies = published(profile)
     grouped: defaultdict[tuple[str, bool], list[GoldTransaction]] = defaultdict(list)
     for transaction in transactions:
@@ -45,9 +49,13 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
         _group(key, members, currencies, exact=exact)
         for (key, exact), members in grouped.items()
     ]
-    return tuple(
-        sorted(groups, key=lambda group: (-len(group.transactions), group.key))
-    )
+    return tuple(sorted(groups, key=_order))
+
+
+def _order(group: UnknownGroup) -> tuple[Decimal, int, str]:
+    """Order groups by the money they move, then their size, then their text."""
+    moved = sum((abs(t.amount) for t in group.transactions), Decimal(0))
+    return -moved, -len(group.transactions), group.key
 
 
 # The review kinds of a transaction a claim marks as a transfer, though it

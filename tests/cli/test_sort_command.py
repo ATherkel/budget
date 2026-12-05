@@ -49,10 +49,11 @@ CURRENT_ROWS: tuple[Row, ...] = (
     ("05.03.2026", "NETTO 5678 KBH", "-55,00"),
     ("09.03.2026", "Netto 91 KBH", "-60,00"),
     ("12.03.2026", "NETTO 2 KBH", "-40,00"),
-    ("06.03.2026", "Til opsparing", "-500,00"),
-    ("10.03.2026", "Løn marts 2026", "20000,00"),
+    ("06.03.2026", "Til opsparing", "-100,00"),
+    # Small, so the groceries move the most money and are asked first.
+    ("10.03.2026", "Løn marts 2026", "50,00"),
 )
-SAVINGS_ROWS: tuple[Row, ...] = (("06.03.2026", "Fra lønkonto", "500,00"),)
+SAVINGS_ROWS: tuple[Row, ...] = (("06.03.2026", "Fra lønkonto", "100,00"),)
 # The bank's own labels: most groceries say supermarket, one says baker.
 LABELS: dict[str, tuple[str, str]] = {
     "NETTO 1234 KBH": ("Dagligvarer", "Supermarked"),
@@ -214,6 +215,18 @@ class ShowingAGroupTests(unittest.TestCase):
                 "  2026-03-09  joint-current  -60.00  Netto 91 KBH",
             ]
 
+    def test_a_group_moving_more_money_comes_before_a_bigger_group(self) -> None:
+        # One salary moves more money than the four groceries together.
+        salary = (*CURRENT_ROWS[:5], ("10.03.2026", "Løn marts 2026", "20000,00"))
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=salary)
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.splitlines()[0] == (
+                '"løn marts": 1 transaction, 20,000.00 DKK in total'
+            )
+
     def test_skipping_shows_each_next_group_until_none_is_left(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
@@ -222,11 +235,12 @@ class ShowingAGroupTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             blocks = [block.splitlines() for block in stdout.split("\n\n")]
+            # The most money moved first, in or out alike; a tie by its text.
             assert [block[0] for block in blocks] == [
                 '"netto kbh": 4 transactions, -200.00 DKK in total',
-                _ASKED + '"fra lønkonto": 1 transaction, 500.00 DKK in total',
-                _ASKED + '"løn marts": 1 transaction, 20,000.00 DKK in total',
-                _ASKED + '"til opsparing": 1 transaction, -500.00 DKK in total',
+                _ASKED + '"fra lønkonto": 1 transaction, 100.00 DKK in total',
+                _ASKED + '"til opsparing": 1 transaction, -100.00 DKK in total',
+                _ASKED + '"løn marts": 1 transaction, 50.00 DKK in total',
                 _ASKED + "No group is left to sort.",
             ]
             assert blocks[1][1] == (
@@ -655,7 +669,7 @@ class SuggestionTests(unittest.TestCase):
             _, stdout, _ = sort(profile_file, "s\nq\n")
 
             leg = stdout.split("\n\n")[1].splitlines()
-            assert leg[0].endswith('"fra lønkonto": 1 transaction, 500.00 DKK in total')
+            assert leg[0].endswith('"fra lønkonto": 1 transaction, 100.00 DKK in total')
             assert not any(line.startswith("Suggested:") for line in leg)
 
     def test_enter_accepts_the_suggestion(self) -> None:
@@ -720,7 +734,7 @@ class MonthTableTests(unittest.TestCase):
             assert lines[start : start + 2] == [
                 _ASKED
                 + "Month    Currency    In      Out  Transfer  Unknown in  Unknown out",
-                "2026-03  DKK       0.00  -200.00      0.00    20500.00      -500.00",
+                "2026-03  DKK       0.00  -200.00      0.00      150.00      -100.00",
             ]
 
 
@@ -1041,11 +1055,10 @@ class AnsweringACategoryTests(unittest.TestCase):
             ("03.03.2026", "Straße 7", "-12,00"),
         )
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=street)
+            profile_file = _sortable(Path(directory), current=street, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
-            # Skip the savings leg, the only other group.
-            _, stdout, _ = sort(profile_file, "groceries\n7\ns\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\n")
 
             types = _types(profile_file)
             assert (types["STRAßE 12"], types["Straße 7"]) == ("expense", "expense")
@@ -1061,12 +1074,12 @@ class AnsweringACategoryTests(unittest.TestCase):
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
             # 4 of the 7 are groceries; the salary and both transfer legs are
-            # left, 20000.00 + 500.00 in and 500.00 out, never netted.
+            # left, 50.00 + 100.00 in and 100.00 out, never netted.
             # The answer's impact comes first, then Save and the one progress line.
             progress = _section(stdout, "NEXT ACTIONS")[-1]
             assert progress == (
                 _ACTION + "Sorted 4 of 7 (57%), 3 unknown left: "
-                "in 20500.00 DKK, out -500.00 DKK"
+                "in 150.00 DKK, out -100.00 DKK"
             )
 
 
@@ -1352,7 +1365,7 @@ class TextMatchTests(unittest.TestCase):
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            profile_file = _sortable(Path(directory), current=_REFERENCES, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             # Normalised, refused, then back without changing the text.
@@ -1749,7 +1762,7 @@ class PriorityTests(unittest.TestCase):
     def test_a_rule_cards_amount_is_quoted_as_rules_toml_needs(self) -> None:
         big = (
             'format = 1\n\n[[rule]]\nid = "r-hand-big"\n'
-            'when.description_contains = "netto"\nwhen.amount_max = "-50.00"\n'
+            'when.description_contains = "netto"\nwhen.amount_max = "-60.00"\n'
             'then.category = "groceries"\n'
         )
         with TemporaryDirectory() as directory:
@@ -1758,12 +1771,12 @@ class PriorityTests(unittest.TestCase):
             _write_input(profile_file, "rules.toml", big)
             _republish(profile_file)
 
-            # The two big purchases are sorted; answer the rest, rank, go back.
+            # The biggest purchase is sorted; answer the rest, rank, go back.
             _, stdout, _ = sort(profile_file, "groceries\n5\nb\n8\nq\n")
 
             assert _section(stdout, "RELEVANT RULES · page 1/1")[1] == (
                 '  Conditions: when.description_contains = "netto"; '
-                'when.amount_max = "-50.00"'
+                'when.amount_max = "-60.00"'
             )
 
     def test_each_priority_choice_writes_its_priority_or_none(self) -> None:
@@ -2172,8 +2185,8 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
 
 # Two references that hold only numbers: each normalises to nothing.
 _REFERENCES: tuple[Row, ...] = (
-    ("02.03.2026", "123456", "-10,00"),
-    ("03.03.2026", "789012", "-20,00"),
+    ("02.03.2026", "123456", "-20,00"),
+    ("03.03.2026", "789012", "-10,00"),
 )
 _COVERS_EXACTLY = (
     "Your answer applies to this one, and to future ones with exactly this text."
@@ -2185,23 +2198,23 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            profile_file = _sortable(Path(directory), current=_REFERENCES, savings=())
 
             status, stdout, stderr = sort(profile_file, "s\ns\ns\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             blocks = [block.splitlines() for block in stdout.split("\n\n")]
             assert [block[:2] for block in blocks[:2]] == [
-                ['"123456": 1 transaction, -10.00 DKK in total', _COVERS_EXACTLY],
+                ['"123456": 1 transaction, -20.00 DKK in total', _COVERS_EXACTLY],
                 [
-                    _ASKED + '"789012": 1 transaction, -20.00 DKK in total',
+                    _ASKED + '"789012": 1 transaction, -10.00 DKK in total',
                     _COVERS_EXACTLY,
                 ],
             ]
 
     def test_answering_one_reference_leaves_another_reference_unknown(self) -> None:
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            profile_file = _sortable(Path(directory), current=_REFERENCES, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
@@ -2213,12 +2226,12 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
     def test_a_repeated_reference_is_one_group_sorted_by_one_answer(self) -> None:
         repeated = (*_REFERENCES, ("04.03.2026", "123456", "-30,00"))
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=repeated)
+            profile_file = _sortable(Path(directory), current=repeated, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            assert stdout.startswith('"123456": 2 transactions, -40.00 DKK in total')
+            assert stdout.startswith('"123456": 2 transactions, -50.00 DKK in total')
             profile = load_profile_file(profile_file)
             with GoldStore(profile, read_only=True) as store:
                 current = store.current()
@@ -2234,16 +2247,16 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
 
     def test_a_date_only_description_is_sorted_by_its_exact_text_alone(self) -> None:
         dates = (
-            ("02.03.2026", "01-03-2026", "-10,00"),
-            ("03.03.2026", "02-03-2026", "-20,00"),
+            ("02.03.2026", "01-03-2026", "-20,00"),
+            ("03.03.2026", "02-03-2026", "-10,00"),
         )
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=dates)
+            profile_file = _sortable(Path(directory), current=dates, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            assert stdout.startswith('"01-03-2026": 1 transaction, -10.00 DKK')
+            assert stdout.startswith('"01-03-2026": 1 transaction, -20.00 DKK')
             types = _types(profile_file)
             assert (types["01-03-2026"], types["02-03-2026"]) == ("expense", "unknown")
 
@@ -2256,7 +2269,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             ("03.03.2026", "1.234,56", "-20,00"),
         )
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=amounts)
+            profile_file = _sortable(Path(directory), current=amounts, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
@@ -2267,7 +2280,7 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
 
     def test_the_criteria_say_future_matches_need_exactly_this_text(self) -> None:
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), current=_REFERENCES)
+            profile_file = _sortable(Path(directory), current=_REFERENCES, savings=())
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
