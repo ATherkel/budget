@@ -14,7 +14,12 @@ _ON: Final[ContextVar[bool]] = ContextVar("colour", default=False)
 
 
 def wanted(environ: Mapping[str, str]) -> bool:
-    """Say whether the environment asks for colour."""
+    """Say whether the environment asks for colour.
+
+    A non-empty `NO_COLOR` (no-color.org) refuses it, whatever else asks.
+    """
+    if environ.get("NO_COLOR"):
+        return False
     return bool(environ.get("FORCE_COLOR"))
 
 
