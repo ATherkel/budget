@@ -1085,7 +1085,7 @@ class CategoryListTests(unittest.TestCase):
             assert opened == [listed]
             assert stdout.split("\n\n")[1].splitlines() == [
                 _ASKED + "Opened the category list in your editor. "
-                "Type a word to search, or an id."
+                "Type a number from it, a word to search, or an id."
             ]
 
     def test_a_number_from_the_list_picks_its_category_with_or_without_zeros(
