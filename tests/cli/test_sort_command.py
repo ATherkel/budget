@@ -1909,6 +1909,21 @@ class DraftTests(unittest.TestCase):
             assert _saved(profile_file) == before
             assert lines[actions + 11].startswith('"netto kbh": 4 transactions')
 
+    def test_b_at_the_actions_goes_back_to_the_group_writing_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            lines = stdout.splitlines()
+            assert _ACTION + "Nothing was written." in lines, stdout
+            back = lines.index(_ACTION + "Nothing was written.")
+            assert lines[back + 2].startswith('"netto kbh": 4 transactions')
+            assert _saved(profile_file) == before
+
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
     ) -> None:
