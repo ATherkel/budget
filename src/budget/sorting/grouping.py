@@ -37,8 +37,9 @@ class UnknownGroup:
 def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     """Return the current publication's unknowns by group, the most money first.
 
-    A group's money is its amounts' absolute values added up, in or out
-    alike and across currencies; a tie goes to the bigger group, then by text.
+    A group holding a transfer pair comes before the rest. A group's money is
+    its amounts' absolute values added up, in or out alike and across
+    currencies; a tie goes to the bigger group, then by text.
     """
     transactions, currencies = published(profile)
     grouped: defaultdict[tuple[str, bool], list[GoldTransaction]] = defaultdict(list)
@@ -52,10 +53,39 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     return tuple(sorted(groups, key=_order))
 
 
-def _order(group: UnknownGroup) -> tuple[Decimal, int, str]:
-    """Order groups by the money they move, then their size, then their text."""
+def _order(group: UnknownGroup) -> tuple[bool, Decimal, int, str]:
+    """Order groups holding a transfer pair first, then by the money they move.
+
+    A tie goes to the bigger group, then by text.
+    """
     moved = sum((abs(t.amount) for t in group.transactions), Decimal(0))
-    return -moved, -len(group.transactions), group.key
+    return not transfer_pairs(group), -moved, -len(group.transactions), group.key
+
+
+def transfer_pairs(group: UnknownGroup) -> int:
+    """Count the group's pairs that look like one transfer between two accounts.
+
+    A pair is money out of one account and the same amount into another on
+    the same day, with the same text. Each transaction is in one pair at most.
+    """
+    unpaired = [t for t in group.transactions if t.amount > 0]
+    pairs = 0
+    for out in (t for t in group.transactions if t.amount < 0):
+        leg = next(
+            (
+                t
+                for t in unpaired
+                if t.amount == -out.amount
+                and t.transaction_date == out.transaction_date
+                and t.description == out.description
+                and t.account_id != out.account_id
+            ),
+            None,
+        )
+        if leg is not None:
+            unpaired.remove(leg)
+            pairs += 1
+    return pairs
 
 
 # The review kinds of a transaction a claim marks as a transfer, though it
