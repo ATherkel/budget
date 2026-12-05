@@ -99,8 +99,6 @@ def _converse(profile: Profile) -> None:
     skipped: set[str] = set()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
-    # The category IDs of the last search, which a number picks from.
-    picks: list[str] = []
     # The group last answered: what a narrowed rule left of it is asked next.
     answered: UnknownGroup | None = None
     while True:
@@ -113,7 +111,7 @@ def _converse(profile: Profile) -> None:
         offered = (listed, numbers(document))
         _show(group, conflicts(profile))
         suggestion = suggest_transfer(group) or suggest(group, labels, listed)
-        answer = _ask(suggestion, offered, picks)
+        answer = _ask(suggestion, offered)
         if answer is None:
             say("")
             continue
@@ -193,7 +191,6 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
 def _ask(
     suggestion: Suggestion | None,
     offered: tuple[Listed, Mapping[str, int]],
-    picks: list[str],
 ) -> str | None:
     """Offer the suggestion, if any, ask once, and return what the answer names.
 
@@ -209,7 +206,7 @@ def _ask(
     typed = input(asked).strip()
     if not typed and suggestion is not None:
         return suggestion.category_id
-    return _resolve(typed, offered, picks)
+    return _resolve(typed, offered)
 
 
 def _answer(
@@ -266,14 +263,11 @@ def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
     say("Opened the category list in your editor. Type a word to search, or an id.")
 
 
-def _resolve(
-    answer: str, offered: tuple[Listed, Mapping[str, int]], picks: list[str]
-) -> str | None:
+def _resolve(answer: str, offered: tuple[Listed, Mapping[str, int]]) -> str | None:
     """Return the command or category ID an answer names, or `None` after a search.
 
-    A number picks from the last search, else the category with that number
-    in the list; any other text that is no command and no category ID
-    searches, and its matches become what a number picks.
+    A number picks the category with that number in the list, which a search
+    shows too; any other text that is no command and no category ID searches.
     """
     listed, numbered = offered
     ids = {category_id for _, members in listed for category_id, _ in members}
@@ -281,14 +275,23 @@ def _resolve(
         return answer
     if not answer:
         return None
-    if answer.isdecimal() and 1 <= int(answer) <= len(picks):
-        return picks[int(answer) - 1]
-    by_number = {number: category_id for category_id, number in numbered.items()}
     if answer.isdecimal():
-        if int(answer) in by_number:
-            return by_number[int(answer)]
-        say(f"No category has number {answer}. Type ? for the list.")
-        return None
+        return _numbered(answer, numbered)
+    _search(answer, listed, numbered)
+    return None
+
+
+def _numbered(answer: str, numbered: Mapping[str, int]) -> str | None:
+    """Return the ID of the category with the number typed, or say none has it."""
+    by_number = {number: category_id for category_id, number in numbered.items()}
+    if int(answer) in by_number:
+        return by_number[int(answer)]
+    say(f"No category has number {answer}. Type ? for the list.")
+    return None
+
+
+def _search(answer: str, listed: Listed, numbered: Mapping[str, int]) -> None:
+    """Show the categories whose ID or name holds the word, with their numbers."""
     matches = [
         (category_id, name)
         for _, members in listed
@@ -297,13 +300,11 @@ def _resolve(
     ]
     more = len(matches) - _MATCHES
     matches = matches[:_MATCHES]
-    picks[:] = [category_id for category_id, _ in matches]
     if not matches:
         say(f'No category matches "{answer}".')
-        return None
+        return
     say(f'Matches for "{answer}":')
-    for number, (category_id, name) in enumerate(matches, start=1):
-        say(f"{INDENT}{number} {name} ({category_id})")
+    for category_id, name in matches:
+        say(f"{INDENT}[{numbered[category_id]:03}] {name} ({category_id})")
     if more > 0:
         say(f"{INDENT}and {more} more: type more of the word")
-    return None
