@@ -523,6 +523,24 @@ class AcceptingTransferPairsTests(unittest.TestCase):
 
             assert _PAIRS_ASKED in stdout, stdout
 
+    def test_p_lists_every_pair_ticked_and_b_goes_back_writing_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "p\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            lines = stdout.splitlines()
+            assert "TRANSFER PAIRS" in lines, stdout
+            start = lines.index("TRANSFER PAIRS")
+            assert lines[start : start + 4] == _PAIRS_LISTED
+            assert _saved(profile_file) == before
+            # Back asks the same group again.
+            assert stdout.count('"overførsel": 2 transactions') == 2, stdout
+
 
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
