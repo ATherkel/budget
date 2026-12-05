@@ -83,7 +83,7 @@ def sort_unknowns(profile: Profile) -> None:
 
 
 def _converse(profile: Profile) -> None:
-    """Ask about each group, the biggest first, until none is left or `q`."""
+    """Ask about each group, the most money first, until none is left or `q`."""
     skipped: set[str] = set()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
@@ -125,7 +125,7 @@ def _next_group(
 ) -> UnknownGroup | None:
     """Return the group to ask next: what is left of the one answered, if any.
 
-    Otherwise the biggest not skipped; a group only of claims waiting for
+    Otherwise the first not skipped; a group only of claims waiting for
     their other leg is not asked, since no answer can pair them.
     """
     unpaired = unpaired_claims(profile)
