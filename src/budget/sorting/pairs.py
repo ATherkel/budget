@@ -107,6 +107,12 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
     say(heading("WHAT WOULD CHANGE"))
     for line in impact_lines(impact):
         say(line)
+    inside = len(impact.matched & legs)
+    total = len(impact.matched)
+    say(
+        f"Direct matches: the rules would match {total} transactions directly: "
+        f"{inside} in the ticked pairs and {total - inside} elsewhere."
+    )
     say("")
     say(heading(SORTED_CHANGES))
     # Every one is shown: the pairs have no inspect action to page them.
