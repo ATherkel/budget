@@ -13,7 +13,6 @@ from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
-    change_line,
     detail_card,
     impact_lines,
     ineffective_reason,
@@ -183,7 +182,7 @@ def classify(
         if action in edits:
             draft = edits[action](draft, impact)
             continue
-        if action == _CANCEL or not _reclassifying_confirmed(impact):
+        if action == _CANCEL or not _reclassifying_confirmed(impact, group):
             say("Nothing was written.")
             say("")
             return
@@ -288,18 +287,16 @@ def _direct(impact: Impact, group: UnknownGroup) -> str:
     )
 
 
-def _reclassifying_confirmed(impact: Impact | None) -> bool:
+def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool:
     """After Save, ask once more if the draft changes transactions already sorted.
 
-    `l` lists every change and asks again; anything but `y` or `l` declines,
-    so an answer never re-sorts by default.
+    `l` pages through every change, as [6] does, and asks again; anything but
+    `y` or `l` declines, so an answer never re-sorts by default.
     """
     if impact is None or not impact.of_sorted:
         return True
     while (typed := input(_CONFIRM).strip().lower()) == "l":
-        say("Every change:")
-        for change in impact.changes:
-            say(change_line(change, impact))
+        _browse_rows(impact, group)
     return typed == "y"
 
 
@@ -536,10 +533,15 @@ def _inspected(draft: _Draft, impact: Impact | None, group: UnknownGroup) -> _Dr
     if impact is None:
         say("Nothing to inspect: the input files do not load.")
         return draft
+    _browse_rows(impact, group)
+    return draft
+
+
+def _browse_rows(impact: Impact, group: UnknownGroup) -> None:
+    """Page through every row the draft matches or changes, IDs and rules included."""
     members = {t.transaction_id for t in group.transactions}
     cards = [detail_card(row, impact, members) for row in impact.rows]
     browse(_INSPECTED, cards, "Impact: ", size=_CARD_PAGE)
-    return draft
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:

@@ -194,16 +194,6 @@ def _plainly(outcome: Outcome, impact: Impact) -> str:
     return f"{said}: {impact.names.get(outcome.category_id, outcome.category_id)}"
 
 
-def change_line(change: Change, impact: Impact) -> str:
-    """Show one changed transaction: what it was and becomes, and by which rules."""
-    t = change.transaction
-    return (
-        f"{INDENT}{t.transaction_date}  {t.account_id}  {t.amount}  "
-        f"{t.description}: was {_outcome(change.before, impact)}, "
-        f"now {_outcome(change.after, impact)}"
-    )
-
-
 def _outcome(outcome: Outcome, impact: Impact) -> str:
     """Name a classification: its type, its category and the rules behind it."""
     words = [outcome.transaction_type]
