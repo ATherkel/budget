@@ -131,7 +131,7 @@ def _converse(profile: Profile) -> None:
         if answer == "s":
             skipped.skip(group)
         elif answer == BACK:
-            reopened = skipped.back()
+            reopened = skipped.back() or _none_skipped()
         else:
             _answer(
                 profile,
@@ -141,6 +141,11 @@ def _converse(profile: Profile) -> None:
                 remainder=_rest(group, answered),
             )
             answered = group
+
+
+def _none_skipped() -> None:
+    """Say `b` has no skipped group to ask again; the same group is asked."""
+    say("No skipped group to go back to; saved answers stay saved.")
 
 
 class _Skipped:
