@@ -5,9 +5,10 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from budget.profiles import Profile
+from budget.sorting.cards import sorted_cards
 from budget.sorting.colour import heading, key, keys
 from budget.sorting.disclosure import impact_lines
-from budget.sorting.draft import saved_as_shown
+from budget.sorting.draft import SORTED_CHANGES, saved_as_shown
 from budget.sorting.grouping import Pair, transfer_pairs, unknown_groups
 from budget.sorting.impact import assess
 from budget.sorting.reports import say
@@ -65,6 +66,11 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
     say("")
     say(heading("WHAT WOULD CHANGE"))
     for line in impact_lines(impact):
+        say(line)
+    say("")
+    say(heading(SORTED_CHANGES))
+    # Every one is shown: the pairs have no inspect action to page them.
+    for line in sorted_cards(impact, shown=len(impact.of_sorted), more=""):
         say(line)
     say(keys(_SAVE))
     while (typed := input("Save: ").strip().lower()) not in {"y", "b"}:
