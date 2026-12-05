@@ -1706,6 +1706,37 @@ class PriorityTests(unittest.TestCase):
             rules = load_profile_file(profile_file).input_file("rules.toml")
             assert tomllib.loads(rules.read_text("utf-8"))["rule"][2]["priority"] == 1
 
+    def test_each_priority_choice_writes_its_priority_or_none(self) -> None:
+        # Against r-hand-a at 0: below, exact from its list, exact from the
+        # relative menu after a word that is no integer, and back.
+        cases = (
+            ("1\n1\n", -10),
+            ("x\n7\n", 7),
+            ("1\n4\nhigh\n3\n", 3),
+            ("1\n5\nb\n", None),
+        )
+        for typed, priority in cases:
+            with (
+                self.subTest(typed=typed),
+                TemporaryDirectory() as directory,
+            ):
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+                _write_input(profile_file, "rules.toml", _CONFLICTING_RULES)
+                _republish(profile_file)
+
+                _, stdout, _ = sort(profile_file, f"groceries\n5\n{typed}8\nq\n")
+
+                criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+                expected = (
+                    "  Priority: [default] 0"
+                    if priority is None
+                    else f"  Priority: [changed; was 0] {priority}"
+                )
+                assert criteria[4] == expected
+                refused = "Priority must be an integer, or b for Back."
+                assert ("high" in typed) == (refused in stdout)
+
 
 class IneffectiveAnswerTests(unittest.TestCase):
     def test_a_draft_that_sorts_none_of_the_group_says_why_and_cannot_be_saved(
