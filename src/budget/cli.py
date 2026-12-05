@@ -145,6 +145,7 @@ from budget.reviewing import (
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sorting import sort_unknowns
+from budget.sorting.colour import wanted as colour_wanted
 from budget.sorting.impact import UnpublishedInputsError
 from budget.sorting.saving import (
     InputNotWrittenError,
@@ -1097,7 +1098,6 @@ _PROFILE_ONLY_COMMANDS: Final[Mapping[str, Callable[[Profile], None]]] = {
     "undo": _undo,
     "set-passphrase": _set_passphrase,
     "serve": _serve,
-    "sort": sort_unknowns,
 }
 
 
@@ -1119,11 +1119,13 @@ def _run(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
         return _status(profile)
     if arguments.command == "check":
         return _check(profile)
-    _dispatch(profile, arguments)
+    _dispatch(profile, arguments, environ)
     return EXIT_OK
 
 
-def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
+def _dispatch(
+    profile: Profile, arguments: argparse.Namespace, environ: Mapping[str, str]
+) -> None:
     """Run one store-backed command after profile and restore checks."""
     if arguments.command in _PROFILE_ONLY_COMMANDS:
         _PROFILE_ONLY_COMMANDS[arguments.command](profile)
@@ -1139,6 +1141,8 @@ def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
         _suggest_rules(profile, arguments.out)
     elif arguments.command == "decide":
         _decide(profile, arguments)
+    elif arguments.command == "sort":
+        sort_unknowns(profile, colour=colour_wanted(environ))
     else:
         _migrate(profile, arguments.stage, new_store=arguments.new_store)
 
