@@ -296,6 +296,25 @@ class ColourTests(unittest.TestCase):
             suggested = "Suggested: transfer (1 pair in and out on the same day)"
             assert f"{_GREEN}{suggested}{_RESET}" in stdout.splitlines(), stdout
 
+    def test_a_drafts_headings_are_bold(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            # Enter drafts the transfer, 6 inspects its rows, b goes back,
+            # 8 cancels the draft.
+            _, stdout, _ = sort(profile_file, "\n6\nb\n8\nq\n", environ=_FORCED)
+
+            lines = stdout.splitlines()
+            for heading in (
+                "FUTURE MATCHING CRITERIA",
+                "WHAT WOULD CHANGE",
+                "NEXT ACTIONS",
+            ):
+                assert f"{_BOLD}{heading}{_RESET}" in lines, heading
+            # A paged heading is bold, and its page number plain.
+            inspected = "ALL MATCHES AND CLASSIFICATION CHANGES"
+            assert f"{_BOLD}{inspected}{_RESET} · page 1/1" in lines, stdout
+
     def test_a_terminal_gets_colour_unasked(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
