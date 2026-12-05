@@ -510,8 +510,28 @@ _PAIRS_LISTED = [
         '[2] [x] 2026-03-08  30.00 DKK  joint-current "Opsparing marts" '
         '→ joint-savings "Fra Anders"'
     ),
+    "Pairs that share a text tick together: one rule covers the text.",
     "Type a number to tick or untick it; [a] accept the ticked; [b] back",
 ]
+
+
+def _monthly_pairs(folder: Path) -> Path:
+    """Publish `_two_pairs`' household with "Overførsel" made again on the 14th."""
+    return _sortable(
+        folder,
+        current=(
+            *CURRENT_ROWS,
+            ("07.03.2026", "Overførsel", "-50,00"),
+            ("08.03.2026", "Opsparing marts", "-30,00"),
+            ("14.03.2026", "Overførsel", "-50,00"),
+        ),
+        savings=(
+            *SAVINGS_ROWS,
+            ("07.03.2026", "Overførsel", "50,00"),
+            ("08.03.2026", "Fra Anders", "30,00"),
+            ("14.03.2026", "Overførsel", "50,00"),
+        ),
+    )
 
 
 class AcceptingTransferPairsTests(unittest.TestCase):
@@ -536,7 +556,7 @@ class AcceptingTransferPairsTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "TRANSFER PAIRS" in lines, stdout
             start = lines.index("TRANSFER PAIRS")
-            assert lines[start : start + 4] == _PAIRS_LISTED
+            assert lines[start : start + 5] == _PAIRS_LISTED
             assert _saved(profile_file) == before
             # Back asks the same group again.
             assert stdout.count('"overførsel": 2 transactions') == 2, stdout
@@ -553,6 +573,25 @@ class AcceptingTransferPairsTests(unittest.TestCase):
                 [_PAIRS_LISTED[1].replace("[x]", "[ ]"), _PAIRS_LISTED[2]],
                 _PAIRS_LISTED[1:3],
             ]
+
+    def test_unticking_a_pair_unticks_every_pair_sharing_its_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _monthly_pairs(Path(directory))
+
+            # Untick the second "Overførsel", accept the rest, then save.
+            _, stdout, _ = sort(profile_file, "p\n3\na\ny\nq\n")
+
+            unticked = _sections(stdout, "TRANSFER PAIRS")[1]
+            assert [line[:7] for line in unticked[:3]] == [
+                "[1] [ ]",
+                "[2] [x]",
+                "[3] [ ]",
+            ], stdout
+            types = _types(profile_file)
+            assert (types["Overførsel"], types["Fra Anders"]) == (
+                "unknown",
+                "transfer",
+            )
 
     def test_accepting_shows_one_impact_and_y_saves_only_the_ticked_pairs(
         self,
