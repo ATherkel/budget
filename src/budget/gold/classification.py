@@ -467,18 +467,18 @@ def matches(when: RuleConditions, transaction: Transaction) -> bool:
     """Say whether the transaction meets every condition the rule sets.
 
     A condition the rule leaves unset holds, but a rule that sets none
-    matches nothing, so it cannot silently classify every transaction.
+    matches nothing, so it cannot silently classify every transaction. The
+    cheap conditions are tested first, and the text last.
     """
-    return when.sets_a_condition and all(
-        (
-            when.account is None or when.account == transaction.account_id,
-            when.matches_description(transaction.description),
-            when.amount_sign is None or when.amount_sign == _sign(transaction.amount),
-            _within(transaction.amount, when.amount_min, when.amount_max),
-            _within(transaction.transaction_date, when.date_from, when.date_to),
-            _label_holds(when.bank_category, transaction.bank_category),
-            _label_holds(when.bank_subcategory, transaction.bank_subcategory),
-        )
+    return (
+        when.sets_a_condition
+        and (when.account is None or when.account == transaction.account_id)
+        and (when.amount_sign is None or when.amount_sign == _sign(transaction.amount))
+        and _within(transaction.amount, when.amount_min, when.amount_max)
+        and _within(transaction.transaction_date, when.date_from, when.date_to)
+        and _label_holds(when.bank_category, transaction.bank_category)
+        and _label_holds(when.bank_subcategory, transaction.bank_subcategory)
+        and when.matches_description(transaction.description)
     )
 
 
