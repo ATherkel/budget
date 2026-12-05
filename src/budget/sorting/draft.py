@@ -183,7 +183,7 @@ def classify(
             say("Nothing was written.")
             say("")
             return
-        if _saved_as_shown(profile, impact, writes):
+        if saved_as_shown(profile, impact, writes):
             return
 
 
@@ -297,10 +297,10 @@ def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool
     return typed == "y"
 
 
-def _saved_as_shown(
+def saved_as_shown(
     profile: Profile, impact: Impact | None, writes: Callable[[], Replacements]
 ) -> bool:
-    """Save the draft under the lock; say `False` if its impact had changed."""
+    """Save the writes under the lock; say `False` if their impact had changed."""
     unchanged = True
 
     def confirmed() -> Replacements | None:
