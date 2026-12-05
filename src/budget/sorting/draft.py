@@ -56,6 +56,10 @@ _ACTIONS: Final = {
 # The heading over the changes to transactions already sorted, how many of
 # them show as cards, and the action that shows them all.
 SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+_STALE: Final = (
+    "What this draft changes has changed since it was shown: nothing was written. "
+    "Here is the draft again."
+)
 _CARDS: Final = 2
 _INSPECT_SHOWN: Final = f"[{_INSPECT}] {_ACTIONS[_INSPECT]}"
 # The heading over each page of the inspected rows, and how many cards a page
@@ -298,9 +302,13 @@ def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool
 
 
 def saved_as_shown(
-    profile: Profile, impact: Impact | None, writes: Callable[[], Replacements]
+    profile: Profile,
+    impact: Impact | None,
+    writes: Callable[[], Replacements],
+    *,
+    stale: str = _STALE,
 ) -> bool:
-    """Save the writes under the lock; say `False` if their impact had changed."""
+    """Save the writes under the lock; say `stale` and `False` if it changed."""
     unchanged = True
 
     def confirmed() -> Replacements | None:
@@ -310,10 +318,7 @@ def saved_as_shown(
         # Compared even with no impact shown: files that did not load then
         # may load now, with an impact nobody saw.
         if assess(profile, made) != impact:
-            say(
-                "What this draft changes has changed since it was shown: nothing "
-                "was written. Here is the draft again."
-            )
+            say(stale)
             unchanged = False
             return None
         return made

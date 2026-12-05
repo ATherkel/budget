@@ -2,7 +2,7 @@
 """What `p` does: every same-day transfer pair at once, to tick and accept."""
 
 from collections.abc import Mapping, Sequence
-from typing import Final
+from typing import Final, Literal
 
 from budget.profiles import Profile
 from budget.sorting.cards import sorted_cards
@@ -26,6 +26,14 @@ _NAVIGATION: Final = (
     "Type a number to tick or untick it; [a] accept the ticked; [b] back"
 )
 _SAVE: Final = "[y] save  [b] back"
+_STALE: Final = (
+    "What these rules change has changed since they were shown: nothing was "
+    "written. Here are the pairs again."
+)
+
+# What an accept came to: saved, not saved as its impact changed, or kept
+# on the list (refused, or `b` at the save).
+type _Accept = Literal["saved", "stale", "kept"]
 
 
 def accept_pairs(profile: Profile) -> None:
@@ -34,30 +42,33 @@ def accept_pairs(profile: Profile) -> None:
     `a` shows what transfer rules for the ticked pairs' texts would change,
     and `y` saves them; `b` goes back writing nothing.
     """
-    pairs, currencies = transfer_pairs(profile)
-    if not pairs:
-        say("No transfer pair waits.")
-        return
-    _tick_and_accept(profile, pairs, currencies)
+    while True:
+        pairs, currencies = transfer_pairs(profile)
+        if not pairs:
+            say("No transfer pair waits.")
+            return
+        # A save whose impact changed meanwhile reads the pairs again.
+        if not _tick_and_accept(profile, pairs, currencies):
+            return
 
 
 def _tick_and_accept(
     profile: Profile, pairs: Sequence[Pair], currencies: Mapping[str, str]
-) -> None:
-    """Loop over the list until the ticked pairs are saved or `b` goes back."""
+) -> bool:
+    """Loop over the list until saved or `b`; say `True` to read it again."""
     together = _sharing_a_text(pairs, unknown_groups(profile))
     ticked = [True] * len(pairs)
     while True:
         _list(pairs, ticked, currencies)
         typed = _typed(len(pairs))
         if typed == "b":
-            return
+            return False
         if typed == "a":
             chosen = [pair for pair, tick in zip(pairs, ticked, strict=True) if tick]
             if not chosen:
                 say("No pair is ticked.")
-            elif _accepted(profile, chosen):
-                return
+            elif (outcome := _accepted(profile, chosen)) != "kept":
+                return outcome == "stale"
             continue
         index = int(typed) - 1
         tick = not ticked[index]
@@ -90,8 +101,8 @@ def _sharing_a_text(
     return tuple(together)
 
 
-def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
-    """Show the transfer rules' impact and save them on `y`; say if saved."""
+def _accepted(profile: Profile, chosen: Sequence[Pair]) -> _Accept:
+    """Show the transfer rules' impact and save them on `y`; say how it went."""
     legs = {t.transaction_id for pair in chosen for t in pair}
     groups = [
         group
@@ -106,13 +117,13 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
     impact = assess(profile, writes())
     if impact is None:
         say("The input files do not load: run budget check to see why.")
-        return False
+        return "kept"
     if all(impact.after[leg].transaction_type == "unknown" for leg in legs):
         say(
             "CANNOT APPLY: the rules would sort none of the ticked pairs: "
             "other rules hold them."
         )
-        return False
+        return "kept"
     say("")
     say(heading("WHAT WOULD CHANGE"))
     for line in impact_lines(impact):
@@ -131,7 +142,9 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
     say(keys(_SAVE))
     while (typed := input("Save: ").strip().lower()) not in {"y", "b"}:
         say("Enter y or b.")
-    return typed == "y" and saved_as_shown(profile, impact, writes)
+    if typed == "b":
+        return "kept"
+    return "saved" if saved_as_shown(profile, impact, writes, stale=_STALE) else "stale"
 
 
 def _typed(count: int) -> str:
