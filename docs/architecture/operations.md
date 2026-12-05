@@ -558,6 +558,7 @@ fills in `supersedes` itself.
 | 3 | Refused input: a configuration error, including a consumed account missing from `accounts.toml`; a rejected decision; a misfiled export; an import run Bronze refused; a retained payload that `rebuild --from bronze` finds declared as more than one source format or in a format this code cannot parse; an inbox file a cross-account duplicate refused; or a refused `suggest-rules --out` folder. `import` still publishes the files it stored. |
 | 4 | Refused environment: no profile, a store from another profile or stage, a missing or newer migration, SQLite below the version floor, uncommitted code in production, running code other than the version a replayed recipe names (ADR-014), Silver that is unbuilt or has unknown, incompatible, or stale provenance (ADR-020), another writing command running, a store locked past its busy timeout, or `restore` into a profile that has stores. |
 | 5 | Verification failed: a fingerprint mismatch, a failed integrity check, a backup set whose checksums do not match its manifest, or an import log that disagrees with Bronze. |
+| 130 | Stopped by Ctrl+C: one line on stderr and no traceback, unless `BUDGET_DEBUG` is set to anything. `sort` says every answer saved so far is kept. |
 
 ### Error reporting
 
