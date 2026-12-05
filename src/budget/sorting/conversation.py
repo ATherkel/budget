@@ -111,13 +111,11 @@ def _converse(profile: Profile) -> None:
     skipped = _Skipped()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
-    # The group last answered: what a narrowed rule left of it is asked next.
-    answered: UnknownGroup | None = None
-    # The group `b` asks again, before any other.
+    # The group `b` or `u` asks again, before any other.
     reopened: UnknownGroup | None = None
-    saves = _Saves()
+    answers = _Answers()
     while True:
-        group = _next_group(profile, skipped.keys, reopened or answered)
+        group = _next_group(profile, skipped.keys, reopened or answers.last)
         reopened = None
         if group is None:
             say("No group is left to sort.")
@@ -138,26 +136,26 @@ def _converse(profile: Profile) -> None:
         elif answer == BACK:
             reopened = skipped.back() or _none_skipped()
         elif answer == _UNDO:
-            reopened = saves.undo(profile)
+            reopened = answers.undo(profile)
         else:
-            remainder = _rest(group, answered)
-            journal = saves.journal
-            _answer(profile, group, answer, offered, journal, remainder=remainder)
-            saves.note(group)
-            answered = group
+            _answer(profile, group, answer, offered, answers)
+            answers.note(group)
 
 
-class _Saves:
-    """Each answer saved this session, and its group, which `u` takes back."""
+class _Answers:
+    """The group last answered, and each save, which `u` takes back in turn."""
 
     def __init__(self) -> None:
-        """Start with none saved."""
+        """Start with nothing answered."""
+        # The group last answered: what a narrowed rule left of it is asked next.
+        self.last: UnknownGroup | None = None
         # Every save, latest last, as `draft` and `pairs` add them.
         self.journal: list[Saved] = []
         self._groups: list[UnknownGroup] = []
 
     def note(self, group: UnknownGroup) -> None:
-        """Mark each save since the last note as an answer about `group`."""
+        """Mark `group` as answered last, and each save since as about it."""
+        self.last = group
         self._groups += [group] * (len(self.journal) - len(self._groups))
 
     def undo(self, profile: Profile) -> UnknownGroup | None:
@@ -278,15 +276,13 @@ def _answer(
     group: UnknownGroup,
     answer: str,
     offered: Offered,
-    journal: list[Saved],
-    *,
-    remainder: bool,
+    answers: "_Answers",
 ) -> None:
     """Show the list or the month table asked for, or classify the group.
 
-    `remainder` says the group is what a saved rule left of it; a save is
-    added to `journal`.
+    A save is added to the answers' journal, which `u` takes back from.
     """
+    journal = answers.journal
     if answer == "?":
         _open_category_list(offered)
     elif answer == "i":
@@ -301,6 +297,7 @@ def _answer(
     elif answer == "p":
         accept_pairs(profile, journal)
     else:
+        remainder = _rest(group, answers.last)
         classify(profile, group, answer, journal=journal, remainder=remainder)
         return
     say("")
