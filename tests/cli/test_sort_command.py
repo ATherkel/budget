@@ -33,8 +33,8 @@ EXIT_REFUSED_ENVIRONMENT = 4
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
-    "[q] quit  or type a word to search: "
+    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
 _ACTION = "Action: "
@@ -119,6 +119,20 @@ def _types(profile_file: Path) -> dict[str, str]:
             start_date=date.min, end_date=date.max, account_ids=None
         )
     return {each.description: each.transaction_type for each in transactions}
+
+
+def _transaction_id(profile_file: Path, description: str) -> str:
+    """The ID of the one published transaction with the description."""
+    profile = load_profile_file(profile_file)
+    with GoldStore(profile, read_only=True) as store:
+        current = store.current()
+        assert current is not None
+        gold = store.open(current.publication_id)
+        transactions = gold.transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    (found,) = [t.transaction_id for t in transactions if t.description == description]
+    return found
 
 
 def _write_input(profile_file: Path, name: str, text: str) -> None:
@@ -218,6 +232,29 @@ class ShowingAGroupTests(unittest.TestCase):
             assert blocks[1][1] == (
                 "Your answer applies to this one, and to future ones with this text."
             )
+
+
+class InspectingAGroupTests(unittest.TestCase):
+    def test_i_pages_every_transaction_in_the_group_then_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            _, stdout, _ = sort(profile_file, "i\nn\nb\nq\n")
+
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith("TRANSACTIONS")]
+            assert headings == ["TRANSACTIONS · page 1/2", "TRANSACTIONS · page 2/2"]
+            # Three a page: the fourth grocery, the latest, is alone on page 2.
+            last = lines.index("TRANSACTIONS · page 2/2")
+            assert lines[last + 1 : last + 6] == [
+                _transaction_id(profile_file, "NETTO 2 KBH"),
+                '  Description: "NETTO 2 KBH"',
+                "  Booked / account: 2026-03-12; joint-current",
+                "  Amount / direction: -40.00 DKK; outgoing",
+                "Navigation: n next; p previous; b back",
+            ]
+            # Back asks about the same group again.
+            assert stdout.count('"netto kbh": 4 transactions') == 2
 
 
 class SortingEverythingTests(unittest.TestCase):
@@ -664,7 +701,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[5:7] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[6:8] == ["[7] Save", "[8] Cancel draft"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1034,7 +1071,7 @@ class AnsweringACategoryTests(unittest.TestCase):
 
 
 class ImpactTests(unittest.TestCase):
-    def test_an_answer_shows_what_it_sorts_now_and_in_future_before_saving(
+    def test_an_answer_shows_what_it_changes_now_before_saving(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
@@ -1043,13 +1080,10 @@ class ImpactTests(unittest.TestCase):
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            # The 4 groceries were unknown; the other 3 stay as they were.
+            # The 4 groceries were unknown; the other 3 stay as they were. What
+            # it matches in future is left to the criteria above.
             impact = _section(stdout, "WHAT WOULD CHANGE")
             assert impact == [
-                (
-                    "Future transactions whose normalised description is "
-                    '"netto kbh" are sorted as Groceries too.'
-                ),
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
                 (
@@ -1091,7 +1125,7 @@ class ImpactTests(unittest.TestCase):
             # No other account holds a leg the groceries could pair with.
             _, stdout, _ = sort(profile_file, "t\n7\nq\n")
 
-            impact = _section(stdout, "WHAT WOULD CHANGE")[1:3]
+            impact = _section(stdout, "WHAT WOULD CHANGE")[0:2]
             assert impact == [
                 "Newly sorted 0, sorted differently 0, made unknown 0, unchanged 3",
                 "Marked as transfer, waiting for the other leg: 4",
@@ -1119,6 +1153,10 @@ _ADJUSTMENT_RULE = (
 )
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM = "[y] save  [l] list every change  [n] cancel: "
+# The heading over the changes a draft makes to transactions already sorted.
+_SORTED_CHANGES = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+# The heading over each page of [6] Inspect direct and changed rows.
+_INSPECTED = "ALL MATCHES AND CLASSIFICATION CHANGES"
 
 
 def _republish(profile_file: Path) -> None:
@@ -1151,19 +1189,20 @@ class DraftTests(unittest.TestCase):
             lines = stdout.splitlines()
             assert "NEXT ACTIONS" in lines, stdout
             actions = lines.index("NEXT ACTIONS")
-            assert lines[actions : actions + 9] == [
+            assert lines[actions : actions + 10] == [
                 "NEXT ACTIONS",
                 "[1] Change text match",
                 "[2] Change account",
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
-            assert lines[actions + 10].startswith('"netto kbh": 4 transactions')
+            assert lines[actions + 11].startswith('"netto kbh": 4 transactions')
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1180,9 +1219,10 @@ class DraftTests(unittest.TestCase):
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
-                _ACTION + "Enter 1, 2, 3, 4, 5, 7 or 8.",
+                _ACTION + "Enter 1-8.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -1247,7 +1287,7 @@ class TextMatchTests(unittest.TestCase):
             )
             # Every description holds an "n", so the draft now sorts all 7.
             impact = _sections(stdout, "WHAT WOULD CHANGE")[-1]
-            assert impact[1] == (
+            assert impact[0] == (
                 "Newly sorted 7, sorted differently 0, made unknown 0, unchanged 0"
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
@@ -1790,6 +1830,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[3] Change direction",
                 "[4] Change outcome",
                 "[5] Change priority",
+                "[6] Inspect direct and changed rows",
                 "[7] Save",
                 "[8] Cancel draft",
                 _ACTION + "This draft cannot apply.",
@@ -1850,18 +1891,16 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             # The group holds 3 unknowns, but its rule also matches the fourth.
             answered = _section(stdout, "WHAT WOULD CHANGE")
-            assert answered[1:] == [
+            assert answered == [
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
                 (
                     "Direct matches: the rule would match 4 transactions directly: "
                     "3 in this group and 1 elsewhere."
                 ),
-                "It also changes 1 transaction already sorted:",
-                (
-                    "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
-                    "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh"
-                ),
+            ]
+            assert _section(stdout, _SORTED_CHANGES) == [
+                "  Count: 1 transaction in total."
             ]
             # Save asks once more, since a sorted transaction changes.
             assert _section(stdout, "NEXT ACTIONS")[-1] == (
@@ -1869,6 +1908,169 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             )
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
+
+    def test_a_change_to_a_sorted_transaction_is_a_card_without_ids(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card : card + 8] == [
+                "  Change: 1 of 1",
+                "  Date: 2026-03-12",
+                "  Account: joint-current",
+                "  Amount: -40.00 DKK",
+                '  Description: "NETTO 2 KBH"',
+                "  Now: Adjustment",
+                "  After: Expense: Groceries",
+                "",
+            ]
+
+    def test_a_sorted_transaction_claimed_as_transfer_reads_as_waiting(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # No other account holds a leg the groceries could pair with.
+            _, stdout, _ = sort(profile_file, "t\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card + 5 : card + 7] == [
+                "  Now: Adjustment",
+                "  After: Transfer claim: waiting for the other leg",
+            ]
+
+    def test_a_sorted_other_leg_of_a_claim_says_why_it_changes(self) -> None:
+        # "Til opsparing" is sorted by hand; claiming "fra lønkonto" pairs it.
+        by_hand = (
+            'format = 1\n\n[[rule]]\nid = "r-hand-savings"\n'
+            'when.description_contains = "til opsparing"\n'
+            'then.category = "groceries"\n'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", by_hand)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "s\nt\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card + 4 : card + 8] == [
+                '  Description: "Til opsparing"',
+                "  Now: Expense: Groceries",
+                "  After: Transfer",
+                (
+                    "  Why: The new rule claims the other transaction as a transfer, "
+                    "and this transaction is now paired as its counterpart."
+                ),
+            ]
+
+    def test_past_two_changed_cards_the_rest_are_left_to_inspect(self) -> None:
+        # Three of the four groceries are already sorted as adjustments.
+        three = _ADJUSTMENT_RULE.replace(
+            '"netto 2 kbh"', '["1234", "5678", "netto 2 kbh"]'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", three)
+            _republish(profile_file)
+
+            # One grocery is left; skip the two single groups before it.
+            _, stdout, _ = sort(profile_file, "s\ns\ngroceries\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert _section(stdout, _SORTED_CHANGES) == [
+                "  Count: 3 transactions in total."
+            ]
+            assert [line for line in lines if line.startswith("  Change: ")] == [
+                "  Change: 1 of 3",
+                "  Change: 2 of 3",
+            ]
+            assert (
+                "1 more can be inspected with [6] Inspect direct and changed rows."
+            ) in lines
+
+    def test_inspect_pages_every_match_and_change_with_its_rules(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # Inspect, page on past the last page, type a stray key, go back.
+            _, stdout, _ = sort(profile_file, "groceries\n6\nn\nn\nx\nb\n8\nq\n")
+
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith(_INSPECTED)]
+            assert headings == [f"{_INSPECTED} · page {n}/2" for n in (1, 2, 2)]
+            # Three cards a page: the fourth match, already sorted, is on page 2.
+            assert f"{_INSPECTED} · page 2/2" in lines, stdout
+            last = lines.index(f"{_INSPECTED} · page 2/2")
+            assert lines[last + 1 : last + 11] == [
+                _transaction_id(profile_file, "NETTO 2 KBH"),
+                '  Description: "NETTO 2 KBH"',
+                "  Booked / account: 2026-03-12; joint-current",
+                "  Amount / direction: -40.00 DKK; outgoing",
+                "  Match: Directly matched by the new rule.",
+                "  Location: outside selected group",
+                "  Change: sorted differently",
+                "  Now · full provenance: adjustment by r-hand-netto-2",
+                "  After · full provenance: expense Groceries by r-sort-netto-kbh",
+                "Navigation: n next; p previous; b back",
+            ]
+            assert "Impact: Enter n, p or b." in lines
+
+    def test_inspect_explains_the_other_leg_of_a_claimed_transfer(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            # Claiming "fra lønkonto" pairs it with "til opsparing", its other leg.
+            _, stdout, _ = sort(profile_file, "s\nt\n6\nb\n8\nq\n")
+
+            lines = stdout.splitlines()
+            leg = _transaction_id(profile_file, "Til opsparing")
+            assert leg in lines, stdout
+            other = lines.index(leg)
+            assert lines[other + 4 : other + 8] == [
+                "  Match: Not matched directly; changed by an indirect effect.",
+                "  Location: outside selected group",
+                "  Why: This is the other side of the transfer claimed by the rule.",
+                "  Change: newly sorted",
+            ]
+
+    def test_inspecting_a_draft_that_matches_nothing_says_so(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Contains "zzz", which no description holds; inspect, then cancel.
+            _, stdout, _ = sort(profile_file, "groceries\n1\n2\nzzz\n6\n8\nq\n")
+
+            assert _ACTION + "No matching transactions." in stdout.splitlines()
+            assert _INSPECTED not in stdout
+
+    def test_a_draft_changing_no_sorted_transaction_says_none(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
+
+            assert _section(stdout, _SORTED_CHANGES) == ["None."]
 
     def test_a_sorted_row_that_only_gains_an_agreeing_rule_is_not_asked_about(
         self,
@@ -1938,7 +2140,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             lines = stdout.splitlines()
             changes = [i for i, line in enumerate(lines) if line == "WHAT WOULD CHANGE"]
             assert len(changes) == 2, stdout
-            assert lines[changes[1] + 2] == (
+            assert lines[changes[1] + 1] == (
                 "Newly sorted 0, sorted differently 4, made unknown 0, unchanged 3"
             )
             rules = load_profile_file(profile_file).input_file("rules.toml")
@@ -1946,31 +2148,25 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             # Only the widened rule's own rebuild published.
             assert _saved(profile_file)[2] == publication + 1
 
-    def test_l_lists_every_change_before_and_after_then_asks_again(self) -> None:
+    def test_l_pages_every_change_with_its_rules_then_asks_again(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
             _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
             _republish(profile_file)
 
-            _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nq\n")
+            _, stdout, _ = sort(profile_file, "groceries\n7\nl\nn\nb\nn\nq\n")
 
-            # The list follows the first question, and the question comes again.
-            listed = _section(stdout, "NEXT ACTIONS")[-6:]
-            changes = (
-                ("2026-03-02", "-45.00", "NETTO 1234 KBH", "unknown"),
-                ("2026-03-05", "-55.00", "NETTO 5678 KBH", "unknown"),
-                ("2026-03-09", "-60.00", "Netto 91 KBH", "unknown"),
-                ("2026-03-12", "-40.00", "NETTO 2 KBH", "adjustment by r-hand-netto-2"),
-            )
-            assert listed == [
-                _ACTION + _CONFIRM + "Every change:",
-                *(
-                    f"  {day}  joint-current  {amount}  {text}: was {was}, "
-                    "now expense Groceries by r-sort-netto-kbh"
-                    for day, amount, text, was in changes
-                ),
-                _CONFIRM + "Nothing was written.",
+            # The same pages as [6], three cards a page, then the question again.
+            lines = stdout.splitlines()
+            headings = [line for line in lines if line.startswith(_INSPECTED)]
+            assert headings == [f"{_INSPECTED} · page {n}/2" for n in (1, 2)]
+            last = lines.index(f"{_INSPECTED} · page 2/2")
+            assert lines[last + 8 : last + 12] == [
+                "  Now · full provenance: adjustment by r-hand-netto-2",
+                "  After · full provenance: expense Groceries by r-sort-netto-kbh",
+                "Navigation: n next; p previous; b back",
+                "Impact: " + _CONFIRM + "Nothing was written.",
             ]
 
 
@@ -2069,15 +2265,14 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             types = _types(profile_file)
             assert (types["1.234,56"], types["250,00"]) == ("expense", "unknown")
 
-    def test_the_impact_says_future_matches_need_exactly_this_text(self) -> None:
+    def test_the_criteria_say_future_matches_need_exactly_this_text(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory), current=_REFERENCES)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            impact = _section(stdout, "WHAT WOULD CHANGE")
-            assert impact[0] == (
-                'Future transactions whose description is exactly "123456" '
-                "are sorted as Groceries too."
-            )
+            criteria = _section(stdout, "FUTURE MATCHING CRITERIA")
+            assert criteria[0] == '  Text: [default] exact "123456"'
+            # The impact does not say it again.
+            assert "Future transactions" not in stdout

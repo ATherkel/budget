@@ -29,6 +29,8 @@ class UnknownGroup:
     transactions: tuple[GoldTransaction, ...]
     # The signed sum in each currency, never added across currencies.
     sums: Mapping[str, Decimal]
+    # Each of its accounts' currency, by account ID.
+    currencies: Mapping[str, str]
     exact: bool = False
 
 
@@ -133,5 +135,9 @@ def _group(
         key=lambda t: (t.transaction_date, t.account_id, t.account_sequence),
     )
     return UnknownGroup(
-        key=key, transactions=tuple(ordered), sums=dict(sums), exact=exact
+        key=key,
+        transactions=tuple(ordered),
+        sums=dict(sums),
+        exact=exact,
+        currencies={m.account_id: currencies[m.account_id] for m in members},
     )
