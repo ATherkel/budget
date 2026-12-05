@@ -1,5 +1,9 @@
 # Copyright 2026 Therkel
-"""How `sort` colours what it says: only when colour is asked for."""
+"""How `sort` colours what it says: only when colour is asked for.
+
+Each style is defined here and nowhere else: a heading, a suggestion, money
+and a key to type.
+"""
 
 import re
 from collections.abc import Iterator, Mapping
@@ -9,10 +13,10 @@ from decimal import Decimal
 from typing import Final
 
 # The terminal's escape codes (ECMA-48).
-BOLD: Final = "\x1b[1m"
+_BOLD: Final = "\x1b[1m"
 _RESET: Final = "\x1b[0m"
 _RED: Final = "\x1b[31m"
-GREEN: Final = "\x1b[32m"
+_GREEN: Final = "\x1b[32m"
 _YELLOW: Final = "\x1b[33m"
 
 # A key to type, as `sort` writes one in its own lines: `[s]`, `[Enter]`.
@@ -37,7 +41,7 @@ def wanted(environ: Mapping[str, str], *, terminal: bool) -> bool:
 
 @contextmanager
 def colouring(*, on: bool) -> Iterator[None]:
-    """Colour what is painted inside, or leave it plain."""
+    """Colour what is styled inside, or leave it plain."""
     token = _ON.set(on)
     try:
         yield
@@ -45,14 +49,14 @@ def colouring(*, on: bool) -> Iterator[None]:
         _ON.reset(token)
 
 
-def paint(style: str, text: str) -> str:
+def _paint(style: str, text: str) -> str:
     """Return the text in the style when colouring, else as it is."""
     return f"{style}{text}{_RESET}" if _ON.get() else text
 
 
 def key(typed: str) -> str:
     """Return a key to type, in brackets, yellow."""
-    return paint(_YELLOW, f"[{typed}]")
+    return _paint(_YELLOW, f"[{typed}]")
 
 
 def keys(text: str) -> str:
@@ -66,13 +70,18 @@ def keys(text: str) -> str:
 
 def heading(text: str) -> str:
     """Return a heading, bold."""
-    return paint(BOLD, text)
+    return _paint(_BOLD, text)
+
+
+def suggested(text: str) -> str:
+    """Return what Enter would answer, green."""
+    return _paint(_GREEN, text)
 
 
 def money(amount: Decimal) -> str:
     """Return an amount as written: money out red, money in green, zero plain."""
     if amount < 0:
-        return paint(_RED, str(amount))
+        return _paint(_RED, str(amount))
     if amount > 0:
-        return paint(GREEN, str(amount))
+        return _paint(_GREEN, str(amount))
     return str(amount)
