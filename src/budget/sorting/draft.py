@@ -539,6 +539,9 @@ def _inspected(draft: _Draft, impact: Impact | None, group: UnknownGroup) -> _Dr
 
 def _browse_rows(impact: Impact, group: UnknownGroup) -> None:
     """Page through every row the draft matches or changes, IDs and rules included."""
+    if not impact.rows:
+        say("No matching transactions.")
+        return
     members = {t.transaction_id for t in group.transactions}
     cards = [detail_card(row, impact, members) for row in impact.rows]
     browse(_INSPECTED, cards, "Impact: ", size=_CARD_PAGE)
