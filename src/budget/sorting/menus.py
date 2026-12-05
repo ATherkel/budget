@@ -10,6 +10,8 @@ from budget.sorting.reports import say
 
 # How many choices one page of a long list offers.
 PAGE: Final = 6
+# The key that goes back one step at any question, writing nothing.
+BACK: Final = "b"
 
 
 def choose(
