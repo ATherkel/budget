@@ -1506,6 +1506,21 @@ class RuleIdTests(unittest.TestCase):
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
 
+class UndoTests(unittest.TestCase):
+    def test_u_takes_the_last_answers_rule_and_category_back_out(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # A new category for the groceries, saved, then undone.
+            status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\n7\nu\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            # Saving published once, and undoing once more.
+            assert _saved(profile_file) == (rules, taxonomy, publication + 2)
+            assert _types(profile_file)["NETTO 1234 KBH"] == "unknown"
+
+
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
         self,
