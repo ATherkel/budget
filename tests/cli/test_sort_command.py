@@ -251,6 +251,22 @@ class ShowingAGroupTests(unittest.TestCase):
                 "Your answer applies to this one, and to future ones with this text."
             )
 
+    def test_b_asks_each_group_skipped_again_latest_first(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "s\ns\nb\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert [line.removeprefix(_ASKED) for line in shown] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total',
+                '"til opsparing": 1 transaction, -100.00 DKK in total',
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total',
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+            ]
+
 
 # The terminal's escape codes, as ECMA-48 defines them.
 _BOLD = "\x1b[1m"
