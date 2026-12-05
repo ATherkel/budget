@@ -260,7 +260,10 @@ def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
     path = Path(tempfile.gettempdir()) / CATEGORY_LIST_NAME
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     open_in_default_app(path)
-    say("Opened the category list in your editor. Type a word to search, or an id.")
+    say(
+        "Opened the category list in your editor. "
+        "Type a number from it, a word to search, or an id."
+    )
 
 
 def _resolve(answer: str, offered: tuple[Listed, Mapping[str, int]]) -> str | None:
