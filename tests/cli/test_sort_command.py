@@ -1728,12 +1728,17 @@ class PriorityTests(unittest.TestCase):
 
     def test_each_priority_choice_writes_its_priority_or_none(self) -> None:
         # Against r-hand-a at 0: below, exact from its list, exact from the
-        # relative menu after a word that is no integer, and back.
+        # relative menu after a word that is no integer; then Back from the
+        # relative menu, from the rule cards and from the exact prompt, and
+        # Enter at the exact prompt, which keeps the current priority.
         cases = (
             ("1\n1\n", -10),
             ("x\n7\n", 7),
             ("1\n4\nhigh\n3\n", 3),
-            ("1\n5\nb\n", None),
+            ("1\n5\n", None),
+            ("b\n", None),
+            ("x\nb\n", None),
+            ("x\n\n", 0),
         )
         for typed, priority in cases:
             with (
@@ -1748,11 +1753,11 @@ class PriorityTests(unittest.TestCase):
                 _, stdout, _ = sort(profile_file, f"groceries\n5\n{typed}8\nq\n")
 
                 criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
-                expected = (
-                    "  Priority: [default] 0"
-                    if priority is None
-                    else f"  Priority: [changed; was 0] {priority}"
-                )
+                # Keeping 0 explicitly marks it chosen; Back leaves the default.
+                expected = {
+                    None: "  Priority: [default] 0",
+                    0: "  Priority: [chosen] 0",
+                }.get(priority, f"  Priority: [changed; was 0] {priority}")
                 assert criteria[4] == expected
                 refused = "Priority must be an integer, or b for Back."
                 assert ("high" in typed) == (refused in stdout)
