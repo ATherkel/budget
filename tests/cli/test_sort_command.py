@@ -293,24 +293,24 @@ class InspectingAGroupTests(unittest.TestCase):
             assert stdout.count('"netto kbh": 4 transactions') == 2
 
 
-def _with_transfer(day_out: str, day_in: str) -> dict[str, tuple[Row, ...]]:
-    """The household's rows with one more transfer, "Overførsel", each leg its day.
+def _with_transfer(folder: Path, day_out: str, day_in: str) -> Path:
+    """Publish the household with one more transfer, "Overførsel", each leg its day.
 
     It moves less money than the groceries, so money alone asks it later.
     """
-    return {
-        "current": (*CURRENT_ROWS, (day_out, "Overførsel", "-50,00")),
-        "savings": (*SAVINGS_ROWS, (day_in, "Overførsel", "50,00")),
-    }
+    return _sortable(
+        folder,
+        current=(*CURRENT_ROWS, (day_out, "Overførsel", "-50,00")),
+        savings=(*SAVINGS_ROWS, (day_in, "Overførsel", "50,00")),
+    )
 
 
 class TransferPairTests(unittest.TestCase):
     def test_a_same_day_pair_with_one_text_is_asked_first_as_a_transfer(
         self,
     ) -> None:
-        rows = _with_transfer("07.03.2026", "07.03.2026")
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), **rows)
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
 
             _, stdout, _ = sort(profile_file, "q\n")
 
@@ -319,9 +319,8 @@ class TransferPairTests(unittest.TestCase):
             assert "Suggested: transfer (1 pair in and out on the same day)" in first
 
     def test_enter_and_save_sort_both_legs_as_one_transfer(self) -> None:
-        rows = _with_transfer("07.03.2026", "07.03.2026")
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), **rows)
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
 
             # Enter takes the suggestion; Save applies it.
             status, _, stderr = sort(profile_file, "\n7\nq\n")
@@ -364,9 +363,8 @@ class TransferPairTests(unittest.TestCase):
             )
 
     def test_a_pair_on_different_days_is_not_suggested_as_a_transfer(self) -> None:
-        rows = _with_transfer("07.03.2026", "08.03.2026")
         with TemporaryDirectory() as directory:
-            profile_file = _sortable(Path(directory), **rows)
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "08.03.2026")
 
             _, stdout, _ = sort(profile_file, "q\n")
 
