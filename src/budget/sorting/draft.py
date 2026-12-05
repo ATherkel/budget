@@ -183,7 +183,10 @@ def classify(
         if action in edits:
             draft = edits[action](draft, impact)
             continue
-        if action == _CANCEL or not _reclassifying_confirmed(impact, group):
+        confirmed = action != _CANCEL and _reclassifying_confirmed(impact, group)
+        if confirmed is None:
+            continue
+        if not confirmed:
             say("Nothing was written.")
             say("")
             return
@@ -288,17 +291,20 @@ def _direct(impact: Impact, group: UnknownGroup) -> str:
     )
 
 
-def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool:
+def _reclassifying_confirmed(
+    impact: Impact | None, group: UnknownGroup
+) -> bool | None:
     """After Save, ask once more if the draft changes transactions already sorted.
 
-    `l` pages through every change, as [6] does, and asks again; anything but
-    `y` or `l` declines, so an answer never re-sorts by default.
+    `l` pages through every change, as [6] does, and asks again; `b` is
+    `None`, back to the draft. Anything else but `y` declines, so an answer
+    never re-sorts by default.
     """
     if impact is None or not impact.of_sorted:
         return True
     while (typed := input(_CONFIRM).strip().lower()) == "l":
         _browse_rows(impact, group)
-    return typed == "y"
+    return None if typed == BACK else typed == "y"
 
 
 def saved_as_shown(
