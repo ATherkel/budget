@@ -255,6 +255,7 @@ _BOLD = "\x1b[1m"
 _RESET = "\x1b[0m"
 _RED = "\x1b[31m"
 _GREEN = "\x1b[32m"
+_YELLOW = "\x1b[33m"
 # Asks for colour wherever the output goes (force-color.org).
 _FORCED = {"FORCE_COLOR": "1"}
 
@@ -314,6 +315,17 @@ class ColourTests(unittest.TestCase):
             # A paged heading is bold, and its page number plain.
             inspected = "ALL MATCHES AND CLASSIFICATION CHANGES"
             assert f"{_BOLD}{inspected}{_RESET} · page 1/1" in lines, stdout
+
+    def test_the_keys_to_type_are_yellow(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "\n8\nq\n", environ=_FORCED)
+
+            # The group's question, and the draft's next actions.
+            assert f"{_YELLOW}[s]{_RESET} skip" in stdout, stdout
+            assert f"{_YELLOW}[Enter]{_RESET} transfer" in stdout, stdout
+            assert f"{_YELLOW}[7]{_RESET} Save" in stdout.splitlines(), stdout
 
     def test_a_terminal_gets_colour_unasked(self) -> None:
         with TemporaryDirectory() as directory:
