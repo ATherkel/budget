@@ -54,7 +54,7 @@ class Offered(NamedTuple):
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
-    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"

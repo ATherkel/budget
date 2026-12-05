@@ -33,7 +33,7 @@ from budget.sorting.writing import NewCategory, ask_new_category, replacements
 from budget.suggesting import toml_string
 
 # The question an answer that changes sorted transactions asks before saving.
-_CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
+_CONFIRM: Final = "[y] save  [l] list every change  [b] back  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
 _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
@@ -435,7 +435,11 @@ def _action(*, applicable: bool) -> str:
     while (typed := input("Action: ").strip()) not in {*_ACTIONS, BACK} or (
         typed == _SAVE and not applicable
     ):
-        say("This draft cannot apply." if typed == _SAVE else f"Enter {offered}.")
+        say(
+            "This draft cannot apply."
+            if typed == _SAVE
+            else f"Enter {offered} or {BACK}."
+        )
     return _CANCEL if typed == BACK else typed
 
 
