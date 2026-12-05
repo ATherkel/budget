@@ -12,12 +12,8 @@ from enum import StrEnum
 from typing import Final, Literal
 
 from budget.profiles import Profile
-from budget.sorting.disclosure import (
-    detail_card,
-    impact_lines,
-    ineffective_reason,
-    sorted_cards,
-)
+from budget.sorting.cards import detail_card, sorted_cards
+from budget.sorting.disclosure import impact_lines, ineffective_reason
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.menus import browse, choose, paged
