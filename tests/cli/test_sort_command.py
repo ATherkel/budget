@@ -1119,6 +1119,8 @@ _ADJUSTMENT_RULE = (
 )
 # The question an answer that changes sorted transactions asks before saving.
 _CONFIRM = "[y] save  [l] list every change  [n] cancel: "
+# The heading over the changes a draft makes to transactions already sorted.
+_SORTED_CHANGES = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
 
 
 def _republish(profile_file: Path) -> None:
@@ -1857,11 +1859,9 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
                     "Direct matches: the rule would match 4 transactions directly: "
                     "3 in this group and 1 elsewhere."
                 ),
-                "It also changes 1 transaction already sorted:",
-                (
-                    "  2026-03-12  joint-current  -40.00  NETTO 2 KBH: was adjustment "
-                    "by r-hand-netto-2, now expense Groceries by r-sort-netto-kbh"
-                ),
+            ]
+            assert _section(stdout, _SORTED_CHANGES) == [
+                "  Count: 1 transaction in total."
             ]
             # Save asks once more, since a sorted transaction changes.
             assert _section(stdout, "NEXT ACTIONS")[-1] == (
@@ -1869,6 +1869,64 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             )
             assert _saved(profile_file) == before
             assert _types(profile_file)["NETTO 2 KBH"] == "adjustment"
+
+    def test_a_change_to_a_sorted_transaction_is_a_card_without_ids(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert "  Change: 1 of 1" in lines, stdout
+            card = lines.index("  Change: 1 of 1")
+            assert lines[card : card + 8] == [
+                "  Change: 1 of 1",
+                "  Date: 2026-03-12",
+                "  Account: joint-current",
+                "  Amount: -40.00 DKK",
+                '  Description: "NETTO 2 KBH"',
+                "  Now: Adjustment",
+                "  After: Expense: Groceries",
+                "",
+            ]
+
+    def test_past_two_changed_cards_the_rest_are_left_to_inspect(self) -> None:
+        # Three of the four groceries are already sorted as adjustments.
+        three = _ADJUSTMENT_RULE.replace(
+            '"netto 2 kbh"', '["1234", "5678", "netto 2 kbh"]'
+        )
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", three)
+            _republish(profile_file)
+
+            # One grocery is left; skip the two single groups before it.
+            _, stdout, _ = sort(profile_file, "s\ns\ngroceries\n8\nq\n")
+
+            lines = stdout.splitlines()
+            assert _section(stdout, _SORTED_CHANGES) == [
+                "  Count: 3 transactions in total."
+            ]
+            assert [line for line in lines if line.startswith("  Change: ")] == [
+                "  Change: 1 of 3",
+                "  Change: 2 of 3",
+            ]
+            assert (
+                "1 more can be inspected with [6] Inspect direct and changed rows."
+            ) in lines
+
+    def test_a_draft_changing_no_sorted_transaction_says_none(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            _, stdout, _ = sort(profile_file, "groceries\n8\nq\n")
+
+            assert _section(stdout, _SORTED_CHANGES) == ["None."]
 
     def test_a_sorted_row_that_only_gains_an_agreeing_rule_is_not_asked_about(
         self,
