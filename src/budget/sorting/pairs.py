@@ -97,6 +97,12 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> bool:
     if impact is None:
         say("The input files do not load: run budget check to see why.")
         return False
+    if all(impact.after[leg].transaction_type == "unknown" for leg in legs):
+        say(
+            "CANNOT APPLY: the rules would sort none of the ticked pairs: "
+            "other rules hold them."
+        )
+        return False
     say("")
     say(heading("WHAT WOULD CHANGE"))
     for line in impact_lines(impact):
