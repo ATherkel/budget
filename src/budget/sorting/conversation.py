@@ -276,7 +276,7 @@ def _answer(
         for line in month_table(profile):
             say(line)
     elif answer == "p":
-        accept_pairs(profile)
+        accept_pairs(profile, journal)
     else:
         classify(profile, group, answer, journal=journal, remainder=remainder)
         return

@@ -18,7 +18,7 @@ from budget.sorting.grouping import (
 from budget.sorting.impact import Impact, assess
 from budget.sorting.menus import browse
 from budget.sorting.reports import say
-from budget.sorting.saving import Replacements
+from budget.sorting.saving import Replacements, Saved
 from budget.sorting.writing import transfer_rules
 
 _HEADING: Final = "TRANSFER PAIRS"
@@ -42,11 +42,12 @@ _STALE: Final = (
 type _Accept = Literal["saved", "stale", "kept"]
 
 
-def accept_pairs(profile: Profile) -> None:
+def accept_pairs(profile: Profile, journal: list[Saved]) -> None:
     """List every pair, ticked; a number unticks or reticks one.
 
     `a` shows what transfer rules for the ticked pairs' texts would change,
-    and `y` saves them; `b` goes back writing nothing.
+    and `y` saves them, as one save added to `journal`; `b` goes back
+    writing nothing.
     """
     while True:
         pairs, currencies = transfer_pairs(profile)
@@ -54,12 +55,15 @@ def accept_pairs(profile: Profile) -> None:
             say("No transfer pair waits.")
             return
         # A save whose impact changed meanwhile reads the pairs again.
-        if not _tick_and_accept(profile, pairs, currencies):
+        if not _tick_and_accept(profile, pairs, currencies, journal):
             return
 
 
 def _tick_and_accept(
-    profile: Profile, pairs: Sequence[Pair], currencies: Mapping[str, str]
+    profile: Profile,
+    pairs: Sequence[Pair],
+    currencies: Mapping[str, str],
+    journal: list[Saved],
 ) -> bool:
     """Loop over the list until saved or `b`; say `True` to read it again."""
     together = _sharing_a_text(pairs, unknown_groups(profile))
@@ -73,7 +77,7 @@ def _tick_and_accept(
             chosen = [pair for pair, tick in zip(pairs, ticked, strict=True) if tick]
             if not chosen:
                 say("No pair is ticked.")
-            elif (outcome := _accepted(profile, chosen)) != "kept":
+            elif (outcome := _accepted(profile, chosen, journal)) != "kept":
                 return outcome == "stale"
             continue
         index = int(typed) - 1
@@ -107,7 +111,9 @@ def _sharing_a_text(
     return tuple(together)
 
 
-def _accepted(profile: Profile, chosen: Sequence[Pair]) -> _Accept:
+def _accepted(
+    profile: Profile, chosen: Sequence[Pair], journal: list[Saved]
+) -> _Accept:
     """Show the transfer rules' impact and save them on `y`; say how it went."""
     legs = {t.transaction_id for pair in chosen for t in pair}
     groups = [
@@ -146,7 +152,8 @@ def _accepted(profile: Profile, chosen: Sequence[Pair]) -> _Accept:
         say(line)
     if _save_answer(impact, legs) == "b":
         return "kept"
-    return "saved" if saved_as_shown(profile, impact, writes, stale=_STALE) else "stale"
+    saved = saved_as_shown(profile, impact, writes, journal=journal, stale=_STALE)
+    return "saved" if saved else "stale"
 
 
 def _save_answer(impact: Impact, legs: Collection[str]) -> str:

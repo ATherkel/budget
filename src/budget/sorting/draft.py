@@ -327,12 +327,12 @@ def saved_as_shown(
     impact: Impact | None,
     writes: Callable[[], Replacements],
     *,
-    journal: list[Saved] | None = None,
+    journal: list[Saved],
     stale: str = _STALE,
 ) -> bool:
     """Save the writes under the lock; say `stale` and `False` if it changed.
 
-    A save is added to `journal`, if one is given.
+    A save is added to `journal`.
     """
     unchanged = True
 
@@ -349,7 +349,7 @@ def saved_as_shown(
         return made
 
     saved = save(profile, confirmed)
-    if saved is not None and journal is not None:
+    if saved is not None:
         journal.append(saved)
     return unchanged
 
