@@ -2,6 +2,7 @@
 """What `sort` says about an answer's impact before it is saved."""
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import fields
 from datetime import date
 from decimal import Decimal
@@ -121,6 +122,41 @@ def sorted_cards(impact: Impact, *, shown: int, more: str) -> tuple[str, ...]:
     if len(changed) > shown:
         lines.append(f"{len(changed) - shown} more can be inspected with {more}.")
     return tuple(lines)
+
+
+def detail_card(change: Change, impact: Impact, members: Collection[str]) -> str:
+    """Show one matched or changed transaction in full, IDs and rules included.
+
+    `members` are the group's own transactions. The other leg of a claimed
+    transfer says why it changes though the rule does not match it.
+    """
+    t = change.transaction
+    direct = t.transaction_id in impact.matched
+    direction = "incoming" if t.amount > 0 else "outgoing"
+    match = (
+        "Directly matched by the new rule."
+        if direct
+        else "Not matched directly; changed by an indirect effect."
+    )
+    inside = t.transaction_id in members
+    lines = [
+        t.transaction_id,
+        f"{INDENT}Description: {toml_string(t.description)}",
+        f"{INDENT}Booked / account: {t.transaction_date}; {t.account_id}",
+        f"{INDENT}Amount / direction: {t.amount} {change.currency}; {direction}",
+        f"{INDENT}Match: {match}",
+        f"{INDENT}Location: {'selected group' if inside else 'outside selected group'}",
+    ]
+    if not direct and change.after.transaction_type == "transfer":
+        lines.append(
+            f"{INDENT}Why: This is the other side of the transfer claimed by the rule."
+        )
+    lines += [
+        f"{INDENT}Change: {kind(change) or 'unchanged'}",
+        f"{INDENT}Now · full provenance: {_outcome(change.before, impact)}",
+        f"{INDENT}After · full provenance: {_outcome(change.after, impact)}",
+    ]
+    return "\n".join(lines)
 
 
 def _plainly(outcome: Outcome, impact: Impact) -> str:

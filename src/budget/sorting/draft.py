@@ -14,13 +14,14 @@ from typing import Final, Literal
 from budget.profiles import Profile
 from budget.sorting.disclosure import (
     change_line,
+    detail_card,
     impact_lines,
     ineffective_reason,
     sorted_cards,
 )
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
-from budget.sorting.menus import choose, paged
+from budget.sorting.menus import browse, choose, paged
 from budget.sorting.priority import ask_priority
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
@@ -43,6 +44,7 @@ _ACCOUNT: Final = "2"
 _DIRECTION: Final = "3"
 _OUTCOME: Final = "4"
 _PRIORITY_ACTION: Final = "5"
+_INSPECT: Final = "6"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
 _ACTIONS: Final = {
@@ -51,6 +53,7 @@ _ACTIONS: Final = {
     _DIRECTION: "Change direction",
     _OUTCOME: "Change outcome",
     _PRIORITY_ACTION: "Change priority",
+    _INSPECT: "Inspect direct and changed rows",
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
@@ -58,7 +61,11 @@ _ACTIONS: Final = {
 # them show as cards, and the action that shows them all.
 _SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
 _CARDS: Final = 2
-_INSPECT_SHOWN: Final = "[6] Inspect direct and changed rows"
+_INSPECT_SHOWN: Final = f"[{_INSPECT}] {_ACTIONS[_INSPECT]}"
+# The heading over each page of the inspected rows, and how many cards a page
+# shows: each takes nine or ten lines.
+_INSPECTED: Final = "ALL MATCHES AND CLASSIFICATION CHANGES"
+_CARD_PAGE: Final = 3
 # What the criteria say of a field left as the group's default.
 _ANY_ACCOUNT: Final = "any account"
 
@@ -159,6 +166,7 @@ def classify(
         _DIRECTION: lambda draft, _: _change_direction(draft),
         _OUTCOME: lambda draft, _: _change_outcome(profile, draft, new),
         _PRIORITY_ACTION: lambda draft, impact: _change_priority(draft, impact, group),
+        _INSPECT: lambda draft, impact: _inspected(draft, impact, group),
     }
 
     def writes() -> Replacements:
@@ -416,7 +424,7 @@ def _action(*, applicable: bool) -> str:
     for number, label in _ACTIONS.items():
         say(f"[{number}] {label}")
     numbers = list(_ACTIONS)
-    offered = f"{', '.join(numbers[:-1])} or {numbers[-1]}"
+    offered = f"{numbers[0]}-{numbers[-1]}"
     while (typed := input("Action: ").strip()) not in _ACTIONS or (
         typed == _SAVE and not applicable
     ):
@@ -534,6 +542,17 @@ def _change_priority(
     if priority is None:
         return draft
     return replace(draft, priority=priority).marked(_Field.PRIORITY)
+
+
+def _inspected(draft: _Draft, impact: Impact | None, group: UnknownGroup) -> _Draft:
+    """Page through every row the draft matches or changes; return it as it was."""
+    if impact is None:
+        say("Nothing to inspect: the input files do not load.")
+        return draft
+    members = {t.transaction_id for t in group.transactions}
+    cards = [detail_card(row, impact, members) for row in impact.rows]
+    browse(_INSPECTED, cards, "Impact: ", size=_CARD_PAGE)
+    return draft
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
