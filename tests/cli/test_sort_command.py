@@ -1071,7 +1071,7 @@ class AnsweringACategoryTests(unittest.TestCase):
 
 
 class ImpactTests(unittest.TestCase):
-    def test_an_answer_shows_what_it_sorts_now_and_in_future_before_saving(
+    def test_an_answer_shows_what_it_changes_now_before_saving(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
@@ -1080,13 +1080,10 @@ class ImpactTests(unittest.TestCase):
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            # The 4 groceries were unknown; the other 3 stay as they were.
+            # The 4 groceries were unknown; the other 3 stay as they were. What
+            # it matches in future is left to the criteria above.
             impact = _section(stdout, "WHAT WOULD CHANGE")
             assert impact == [
-                (
-                    "Future transactions whose normalised description is "
-                    '"netto kbh" are sorted as Groceries too.'
-                ),
                 "Newly sorted 4, sorted differently 0, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
                 (
@@ -1128,7 +1125,7 @@ class ImpactTests(unittest.TestCase):
             # No other account holds a leg the groceries could pair with.
             _, stdout, _ = sort(profile_file, "t\n7\nq\n")
 
-            impact = _section(stdout, "WHAT WOULD CHANGE")[1:3]
+            impact = _section(stdout, "WHAT WOULD CHANGE")[0:2]
             assert impact == [
                 "Newly sorted 0, sorted differently 0, made unknown 0, unchanged 3",
                 "Marked as transfer, waiting for the other leg: 4",
@@ -1290,7 +1287,7 @@ class TextMatchTests(unittest.TestCase):
             )
             # Every description holds an "n", so the draft now sorts all 7.
             impact = _sections(stdout, "WHAT WOULD CHANGE")[-1]
-            assert impact[1] == (
+            assert impact[0] == (
                 "Newly sorted 7, sorted differently 0, made unknown 0, unchanged 0"
             )
             assert _whens(profile_file) == [{"description_contains": "n"}]
@@ -1894,7 +1891,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             # The group holds 3 unknowns, but its rule also matches the fourth.
             answered = _section(stdout, "WHAT WOULD CHANGE")
-            assert answered[1:] == [
+            assert answered == [
                 "Newly sorted 3, sorted differently 1, made unknown 0, unchanged 3",
                 "Money affected: in 0.00 DKK, out -200.00 DKK",
                 (
@@ -2086,7 +2083,7 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             lines = stdout.splitlines()
             changes = [i for i, line in enumerate(lines) if line == "WHAT WOULD CHANGE"]
             assert len(changes) == 2, stdout
-            assert lines[changes[1] + 2] == (
+            assert lines[changes[1] + 1] == (
                 "Newly sorted 0, sorted differently 4, made unknown 0, unchanged 3"
             )
             rules = load_profile_file(profile_file).input_file("rules.toml")
@@ -2217,15 +2214,14 @@ class NumbersOnlyDescriptionTests(unittest.TestCase):
             types = _types(profile_file)
             assert (types["1.234,56"], types["250,00"]) == ("expense", "unknown")
 
-    def test_the_impact_says_future_matches_need_exactly_this_text(self) -> None:
+    def test_the_criteria_say_future_matches_need_exactly_this_text(self) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory), current=_REFERENCES)
             _write_input(profile_file, "taxonomy.toml", TAXONOMY)
 
             _, stdout, _ = sort(profile_file, "groceries\n7\nq\n")
 
-            impact = _section(stdout, "WHAT WOULD CHANGE")
-            assert impact[0] == (
-                'Future transactions whose description is exactly "123456" '
-                "are sorted as Groceries too."
-            )
+            criteria = _section(stdout, "FUTURE MATCHING CRITERIA")
+            assert criteria[0] == '  Text: [default] exact "123456"'
+            # The impact does not say it again.
+            assert "Future transactions" not in stdout
