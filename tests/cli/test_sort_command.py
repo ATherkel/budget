@@ -1694,6 +1694,33 @@ class AnsweringANewCategoryTests(unittest.TestCase):
             assert "NEXT ACTIONS" not in stdout
             assert _saved(profile_file) == before
 
+    def test_b_at_the_group_or_direction_asks_the_question_before_again(
+        self,
+    ) -> None:
+        cases = (
+            # Back from the group to the name, which is typed again.
+            "n\nSnacks\nb\nNosh\nMad\n\n7\nq\n",
+            # Back from the direction to the group, which is typed again.
+            "n\nNosh\nDrinks\nb\nMad\n\n7\nq\n",
+        )
+        for typed in cases:
+            with self.subTest(typed=typed), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+
+                status, _, stderr = sort(profile_file, typed)
+
+                assert (status, stderr) == (EXIT_OK, "")
+                taxonomy = tomllib.loads(
+                    load_profile_file(profile_file)
+                    .input_file("taxonomy.toml")
+                    .read_text(encoding="utf-8")
+                )
+                assert taxonomy == {
+                    "format": 1,
+                    "group": {"mad": {"name": "Mad", "direction": "expense"}},
+                    "category": {"nosh": {"name": "Nosh", "group": "mad"}},
+                }
+
 
 class AnsweringANewCategoryInAnExistingGroupTests(unittest.TestCase):
     def test_n_into_an_existing_group_typed_by_its_name_adds_no_group(
