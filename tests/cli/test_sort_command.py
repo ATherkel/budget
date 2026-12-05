@@ -267,6 +267,17 @@ class ShowingAGroupTests(unittest.TestCase):
                 '"netto kbh": 4 transactions, -200.00 DKK in total',
             ]
 
+    def test_b_with_no_group_skipped_says_so_and_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "b\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                _ASKED + "No skipped group to go back to; saved answers stay saved."
+            ) in stdout.splitlines(), stdout
+
 
 # The terminal's escape codes, as ECMA-48 defines them.
 _BOLD = "\x1b[1m"
