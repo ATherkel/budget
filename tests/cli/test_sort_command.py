@@ -1538,6 +1538,32 @@ class UndoTests(unittest.TestCase):
                 stdout.splitlines()
             ), stdout
 
+    def test_u_after_the_files_changed_elsewhere_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            typed = 0
+
+            def edit_before_undo() -> None:
+                """Edit the rules by hand while `u`, the third answer, is typed."""
+                nonlocal typed
+                typed += 1
+                if typed == 3:
+                    rules.write_text(rules.read_text("utf-8") + "# mine\n", "utf-8")
+
+            status, stdout, stderr = sort(
+                profile_file, "groceries\n7\nu\nq\n", each_line=edit_before_undo
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                f"{_ASKED}{rules} changed since that answer was saved: "
+                "nothing was undone."
+            ) in stdout.splitlines(), stdout
+            assert rules.read_text("utf-8").endswith("# mine\n")
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
 
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
