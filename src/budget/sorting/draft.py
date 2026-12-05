@@ -151,11 +151,28 @@ def classify(
 ) -> None:
     """Ask what `n` needs, then show the draft and save it if Save is chosen.
 
+    `b` while `n` asks goes back to the group, with no draft shown.
+    """
+    new = ask_new_category(profile, group) if answer == "n" else None
+    if answer == "n" and new is None:
+        return
+    _drafted(profile, group, answer, new, remainder=remainder)
+
+
+def _drafted(
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    new: NewCategory | None,
+    *,
+    remainder: bool,
+) -> None:
+    """Show the draft and its actions until it is saved or cancelled.
+
     The draft for what a saved rule left of a group starts from the account
     and direction all of it shares, so its rule does not also match what the
     saved rule just sorted.
     """
-    new = ask_new_category(profile, group) if answer == "n" else None
     baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
     # Each edit takes the draft and the impact last shown, which names the
@@ -291,9 +308,7 @@ def _direct(impact: Impact, group: UnknownGroup) -> str:
     )
 
 
-def _reclassifying_confirmed(
-    impact: Impact | None, group: UnknownGroup
-) -> bool | None:
+def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool | None:
     """After Save, ask once more if the draft changes transactions already sorted.
 
     `l` pages through every change, as [6] does, and asks again; `b` is
