@@ -10,7 +10,7 @@ from typing import Any, Final
 from budget.inputs.rules import fold
 from budget.profiles import TAXONOMY_FILE_NAME, Profile
 from budget.silver import SilverStore
-from budget.sorting.grouping import UnknownGroup
+from budget.sorting.grouping import UnknownGroup, transfer_pairs
 from budget.suggesting import slug
 
 # Each group's name, then its categories' IDs and names, in file order.
@@ -59,11 +59,12 @@ _BANK_UNCATEGORISED: Final = frozenset({"ukategoriseret"})
 
 @dataclass(frozen=True)
 class Suggestion:
-    """The category the group's commonest bank label names."""
+    """What Enter answers: the category a bank label names, or a transfer."""
 
+    # A category's ID, or `t` for a transfer claim.
     category_id: str
     name: str
-    # The bank's label as shown: its category, and subcategory if any.
+    # Why it is suggested: the bank's label as shown, or the pairs found.
     label: str
 
 
@@ -79,6 +80,15 @@ def bank_labels(profile: Profile) -> Mapping[str, Labels]:
         for t in transactions
         if t.bank_category is not None
     }
+
+
+def suggest_transfer(group: UnknownGroup) -> Suggestion | None:
+    """Suggest a transfer for a group holding a pair that looks like one."""
+    pairs = transfer_pairs(group)
+    if not pairs:
+        return None
+    noun = "pair" if pairs == 1 else "pairs"
+    return Suggestion("t", "transfer", f"{pairs} {noun} in and out on the same day")
 
 
 def suggest(

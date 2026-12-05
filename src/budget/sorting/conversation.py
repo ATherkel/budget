@@ -30,6 +30,7 @@ from budget.sorting.suggestion import (
     bank_labels,
     categories,
     suggest,
+    suggest_transfer,
     taxonomy,
 )
 
@@ -98,7 +99,8 @@ def _converse(profile: Profile) -> None:
             return
         listed = categories(taxonomy(profile))
         _show(group, conflicts(profile))
-        answer = _ask(suggest(group, labels, listed), listed, picks)
+        suggestion = suggest_transfer(group) or suggest(group, labels, listed)
+        answer = _ask(suggestion, listed, picks)
         if answer is None:
             say("")
             continue
