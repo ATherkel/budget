@@ -3,7 +3,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Final
@@ -29,9 +29,9 @@ class UnknownGroup:
     transactions: tuple[GoldTransaction, ...]
     # The signed sum in each currency, never added across currencies.
     sums: Mapping[str, Decimal]
-    exact: bool = False
     # Each of its accounts' currency, by account ID.
-    currencies: Mapping[str, str] = field(default_factory=dict)
+    currencies: Mapping[str, str]
+    exact: bool = False
 
 
 def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
