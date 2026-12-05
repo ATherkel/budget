@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -30,6 +31,8 @@ class RuleConditions:
     """A rule's `when` table; an absent condition is `None` or empty.
 
     A description condition holds when the text matches any of its patterns.
+    Its folded and normalised patterns are worked out once, on first use,
+    since a classification tests every rule against every transaction.
     """
 
     account: str | None = None
@@ -45,32 +48,32 @@ class RuleConditions:
     bank_category: str | None = None
     bank_subcategory: str | None = None
 
-    @property
+    @cached_property
     def folded_contains(self) -> tuple[str, ...]:
         """The `description_contains` patterns, folded."""
         return tuple(map(fold, self.description_contains))
 
-    @property
+    @cached_property
     def folded_starts_with(self) -> tuple[str, ...]:
         """The `description_starts_with` patterns, folded."""
         return tuple(map(fold, self.description_starts_with))
 
-    @property
+    @cached_property
     def normalised_texts(self) -> tuple[str, ...]:
         """The `description_normalised` patterns, normalised as a description is."""
         return tuple(map(normalise, self.description_normalised))
 
-    @property
+    @cached_property
     def folded_bank_category(self) -> str | None:
         """The `bank_category` label, folded, or `None` when it is unset."""
         return None if self.bank_category is None else fold(self.bank_category)
 
-    @property
+    @cached_property
     def folded_bank_subcategory(self) -> str | None:
         """The `bank_subcategory` label, folded, or `None` when it is unset."""
         return None if self.bank_subcategory is None else fold(self.bank_subcategory)
 
-    @property
+    @cached_property
     def sets_a_condition(self) -> bool:
         """Say whether the rule sets any condition at all.
 
@@ -88,22 +91,27 @@ class RuleConditions:
         written, ignoring case, since folding it could change its meaning.
         """
         text = fold(description)
-
-        contains = not self.folded_contains or any(
-            pattern in text for pattern in self.folded_contains
+        return (
+            (
+                not self.description_normalised
+                or normalise(description) in self.normalised_texts
+            )
+            and (
+                not self.folded_contains
+                or any(pattern in text for pattern in self.folded_contains)
+            )
+            and (
+                not self.folded_starts_with
+                or any(text.startswith(pattern) for pattern in self.folded_starts_with)
+            )
+            and (
+                not self.description_regex
+                or any(
+                    re.search(pattern, description, re.IGNORECASE)
+                    for pattern in self.description_regex
+                )
+            )
         )
-        starts_with = not self.folded_starts_with or any(
-            text.startswith(pattern) for pattern in self.folded_starts_with
-        )
-        regex = not self.description_regex or any(
-            re.search(pattern, description, re.IGNORECASE)
-            for pattern in self.description_regex
-        )
-        normalised = (
-            not self.description_normalised
-            or normalise(description) in self.normalised_texts
-        )
-        return contains and starts_with and regex and normalised
 
 
 @dataclass(frozen=True)
