@@ -110,10 +110,10 @@ def _converse(profile: Profile) -> None:
             return
         document = taxonomy(profile)
         listed = categories(document)
-        numbered = numbers(document)
+        offered = (listed, numbers(document))
         _show(group, conflicts(profile))
         suggestion = suggest_transfer(group) or suggest(group, labels, listed)
-        answer = _ask(suggestion, listed, picks)
+        answer = _ask(suggestion, offered, picks)
         if answer is None:
             say("")
             continue
@@ -126,7 +126,7 @@ def _converse(profile: Profile) -> None:
                 profile,
                 group,
                 answer,
-                (listed, numbered),
+                offered,
                 remainder=_rest(group, answered),
             )
             answered = group
@@ -190,7 +190,11 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
         )
 
 
-def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str | None:
+def _ask(
+    suggestion: Suggestion | None,
+    offered: tuple[Listed, Mapping[str, int]],
+    picks: list[str],
+) -> str | None:
     """Offer the suggestion, if any, ask once, and return what the answer names.
 
     An empty answer takes the suggestion; with none, it asks again.
@@ -205,7 +209,7 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     typed = input(asked).strip()
     if not typed and suggestion is not None:
         return suggestion.category_id
-    return _resolve(typed, listed, picks)
+    return _resolve(typed, offered, picks)
 
 
 def _answer(
@@ -262,12 +266,16 @@ def _open_category_list(listed: Listed, numbered: Mapping[str, int]) -> None:
     say("Opened the category list in your editor. Type a word to search, or an id.")
 
 
-def _resolve(answer: str, listed: Listed, picks: list[str]) -> str | None:
+def _resolve(
+    answer: str, offered: tuple[Listed, Mapping[str, int]], picks: list[str]
+) -> str | None:
     """Return the command or category ID an answer names, or `None` after a search.
 
-    A number picks from the last search; any other text that is no command
-    and no category ID searches, and its matches become what a number picks.
+    A number picks from the last search, else the category with that number
+    in the list; any other text that is no command and no category ID
+    searches, and its matches become what a number picks.
     """
+    listed, numbered = offered
     ids = {category_id for _, members in listed for category_id, _ in members}
     if answer in _COMMANDS or answer in ids:
         return answer
@@ -275,6 +283,9 @@ def _resolve(answer: str, listed: Listed, picks: list[str]) -> str | None:
         return None
     if answer.isdecimal() and 1 <= int(answer) <= len(picks):
         return picks[int(answer) - 1]
+    by_number = {number: category_id for category_id, number in numbered.items()}
+    if answer.isdecimal() and int(answer) in by_number:
+        return by_number[int(answer)]
     matches = [
         (category_id, name)
         for _, members in listed
