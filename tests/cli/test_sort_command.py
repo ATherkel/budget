@@ -1725,8 +1725,8 @@ class IneffectiveAnswerTests(unittest.TestCase):
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a, "
                 "r-hand-b and r-sort-netto-kbh would match them at priority 0 and "
-                "disagree. Cancel the draft, then skip the group with s or change "
-                "those rules in rules.toml."
+                "disagree. Rank the draft above them with [5] Change priority, or "
+                "cancel the draft."
             ) in stdout.splitlines()
             assert _section(stdout, "NEXT ACTIONS") == [
                 "[1] Change text match",
@@ -1754,8 +1754,8 @@ class IneffectiveAnswerTests(unittest.TestCase):
 
             assert (
                 "CANNOT APPLY: This answer sorts none of them: rules r-hand-a and "
-                "r-hand-b match them at priority 5 and disagree. Cancel the draft, "
-                "then skip the group with s or change those rules in rules.toml."
+                "r-hand-b match them at priority 5 and disagree. Rank the draft "
+                "above them with [5] Change priority, or cancel the draft."
             ) in stdout.splitlines()
 
     def test_a_group_a_rule_conflict_holds_says_so_before_it_is_answered(
