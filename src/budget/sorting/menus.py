@@ -35,7 +35,7 @@ def choose(
         if typed.lower() == BACK:
             return None
         if not _numbered(typed, last):
-            say(f"Enter 1-{last}.")
+            say(f"Enter 1-{last} or {BACK}.")
         elif int(typed) == last:
             return None
         elif (why := refused(int(typed) - 1)) is not None:
