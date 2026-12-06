@@ -35,7 +35,7 @@ EXIT_INTERRUPTED = 130
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
@@ -250,6 +250,33 @@ class ShowingAGroupTests(unittest.TestCase):
             assert blocks[1][1] == (
                 "Your answer applies to this one, and to future ones with this text."
             )
+
+    def test_b_asks_each_group_skipped_again_latest_first(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "s\ns\nb\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert [line.removeprefix(_ASKED) for line in shown] == [
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total',
+                '"til opsparing": 1 transaction, -100.00 DKK in total',
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total',
+                '"netto kbh": 4 transactions, -200.00 DKK in total',
+            ]
+
+    def test_b_with_no_group_skipped_says_so_and_asks_again(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+
+            status, stdout, stderr = sort(profile_file, "b\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                _ASKED + "No skipped group to go back to; saved answers stay saved."
+            ) in stdout.splitlines(), stdout
 
 
 # The terminal's escape codes, as ECMA-48 defines them.
@@ -1391,7 +1418,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[6:8] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[6:8] == ["[7] Save", "[8] Cancel draft (or b)"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1677,6 +1704,54 @@ class AnsweringANewCategoryTests(unittest.TestCase):
             }
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
+    def test_b_at_the_name_goes_back_to_the_group_writing_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "n\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _ASKED + "  name (b back): " in stdout, stdout
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            assert len(shown) == 2, stdout
+            assert all(
+                line.endswith('"netto kbh": 4 transactions, -200.00 DKK in total')
+                for line in shown
+            ), shown
+            assert "NEXT ACTIONS" not in stdout
+            assert _saved(profile_file) == before
+
+    def test_b_at_the_group_or_direction_asks_the_question_before_again(
+        self,
+    ) -> None:
+        cases = (
+            # Back from the group to the name, which is typed again.
+            "n\nSnacks\nb\nNosh\nMad\n\n7\nq\n",
+            # Back from the direction to the group, which is typed again.
+            "n\nNosh\nDrinks\nb\nMad\n\n7\nq\n",
+        )
+        for typed in cases:
+            with self.subTest(typed=typed), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+
+                status, stdout, stderr = sort(profile_file, typed)
+
+                assert (status, stderr) == (EXIT_OK, "")
+                # Each question names the key that goes back.
+                assert "  group (b back): " in stdout, stdout
+                assert "  direction [expense] (b back): " in stdout, stdout
+                taxonomy = tomllib.loads(
+                    load_profile_file(profile_file)
+                    .input_file("taxonomy.toml")
+                    .read_text(encoding="utf-8")
+                )
+                assert taxonomy == {
+                    "format": 1,
+                    "group": {"mad": {"name": "Mad", "direction": "expense"}},
+                    "category": {"nosh": {"name": "Nosh", "group": "mad"}},
+                }
+
 
 class AnsweringANewCategoryInAnExistingGroupTests(unittest.TestCase):
     def test_n_into_an_existing_group_typed_by_its_name_adds_no_group(
@@ -1857,7 +1932,7 @@ _ADJUSTMENT_RULE = (
     'when.description_contains = "netto 2 kbh"\nthen.adjustment = "store credit"\n'
 )
 # The question an answer that changes sorted transactions asks before saving.
-_CONFIRM = "[y] save  [l] list every change  [n] cancel: "
+_CONFIRM = "[y] save  [l] list every change  [b] back  [n] cancel: "
 # The heading over the changes a draft makes to transactions already sorted.
 _SORTED_CHANGES = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
 # The heading over each page of [6] Inspect direct and changed rows.
@@ -1903,11 +1978,26 @@ class DraftTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
+                "[8] Cancel draft (or b)",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
             assert lines[actions + 11].startswith('"netto kbh": 4 transactions')
+
+    def test_b_at_the_actions_goes_back_to_the_group_writing_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nb\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            lines = stdout.splitlines()
+            assert _ACTION + "Nothing was written." in lines, stdout
+            back = lines.index(_ACTION + "Nothing was written.")
+            assert lines[back + 2].startswith('"netto kbh": 4 transactions')
+            assert _saved(profile_file) == before
 
     def test_an_action_the_draft_does_not_offer_names_the_ones_it_does(
         self,
@@ -1926,8 +2016,8 @@ class DraftTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
-                _ACTION + "Enter 1-8.",
+                "[8] Cancel draft (or b)",
+                _ACTION + "Enter 1-8 or b.",
                 _ACTION + "Nothing was written.",
             ]
 
@@ -2040,7 +2130,9 @@ class TextMatchTests(unittest.TestCase):
 
             texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
             assert texts == ['  Text: [default] normalised "netto kbh"'] * 3
-            assert "[6] Back without changing text" in _section(stdout, "MATCH TEXT")
+            assert "[6] Back without changing text (or b)" in _section(
+                stdout, "MATCH TEXT"
+            )
 
     def test_text_changed_back_to_the_groups_own_is_marked_chosen(self) -> None:
         with TemporaryDirectory() as directory:
@@ -2196,7 +2288,7 @@ class FilterTests(unittest.TestCase):
                 "[1] Both directions [current]",
                 "[2] Outgoing only",
                 "[3] Incoming only",
-                "[4] Back",
+                "[4] Back (or b)",
             ]
             criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
             assert criteria[2] == (
@@ -2239,9 +2331,13 @@ class FilterTests(unittest.TestCase):
         # Each menu's Back, some after an entry it does not offer.
         cases = (
             ("2\nx\nb\n", "Account: Enter 1-2, n, p or b."),
-            ("3\n9\n4\n", "Direction: Enter 1-4."),
-            ("4\n9\n3\n", "Outcome: Enter 1-3."),
+            ("3\n9\n4\n", "Direction: Enter 1-4 or b."),
+            ("4\n9\n3\n", "Outcome: Enter 1-3 or b."),
             ("4\n1\nb\n", None),
+            # `b` goes back from a numbered menu as its Back number does.
+            ("1\nb\n", None),
+            ("3\nb\n", None),
+            ("4\nb\n", None),
         )
         for typed, refusal in cases:
             with (
@@ -2250,6 +2346,7 @@ class FilterTests(unittest.TestCase):
             ):
                 profile_file = _sortable(Path(directory))
                 _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+                before = _saved(profile_file)
 
                 _, stdout, _ = sort(profile_file, f"groceries\n{typed}8\nq\n")
 
@@ -2257,6 +2354,7 @@ class FilterTests(unittest.TestCase):
                 assert len(shown) == 2
                 assert shown[1] == shown[0]
                 assert refusal is None or refusal in stdout.splitlines()
+                assert _saved(profile_file) == before
 
     def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
         self,
@@ -2300,7 +2398,7 @@ class OutcomeTests(unittest.TestCase):
             assert _section(stdout, "WHAT SHOULD THIS RULE DO?")[:3] == [
                 "[1] Assign a category [current]",
                 "[2] Treat as a transfer between accounts",
-                "[3] Back",
+                "[3] Back (or b)",
             ]
             assert _section(stdout, "OUTCOME · page 1/1")[:3] == [
                 "[1] Category: Groceries [current]",
@@ -2444,7 +2542,7 @@ class PriorityTests(unittest.TestCase):
                 "[2] Same: 0 [current]",
                 "[3] Above: 1",
                 "[4] Enter exact integer",
-                "[5] Back",
+                "[5] Back (or b)",
             ]
             # Above both disagreeing rules, the draft's rule decides the group.
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
@@ -2537,7 +2635,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
+                "[8] Cancel draft (or b)",
                 _ACTION + "This draft cannot apply.",
                 _ACTION + "Nothing was written.",
             ]
@@ -2807,6 +2905,20 @@ class ChangingSortedTransactionsTests(unittest.TestCase):
             status, _, stderr = sort(profile_file, "groceries\n7\ny\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+
+    def test_b_at_the_confirmation_goes_back_to_the_draft_kept(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            _write_input(profile_file, "rules.toml", _ADJUSTMENT_RULE)
+            _republish(profile_file)
+
+            # Back from the confirmation, then Save and confirm the same draft.
+            status, stdout, stderr = sort(profile_file, "groceries\n7\nb\n7\ny\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert len(_sections(stdout, "NEXT ACTIONS")) == 2, stdout
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
 
     def test_an_impact_changed_since_it_was_confirmed_shows_the_draft_again(
