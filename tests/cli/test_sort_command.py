@@ -13,6 +13,7 @@ import tempfile
 import tomllib
 import unittest
 from collections.abc import Sequence
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,7 +36,8 @@ EXIT_INTERRUPTED = 130
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
-    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [u] undo  [i] inspect  "
+    "[m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 # The question a draft's next actions ask, held without the answer typed.
@@ -275,7 +277,8 @@ class ShowingAGroupTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             assert (
-                _ASKED + "No skipped group to go back to; saved answers stay saved."
+                _ASKED
+                + "No skipped group to go back to; u undoes the last answer saved."
             ) in stdout.splitlines(), stdout
 
 
@@ -1504,6 +1507,140 @@ class RuleIdTests(unittest.TestCase):
                 "r-sort-netto-kbh-2",
             ]
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+
+class UndoTests(unittest.TestCase):
+    def test_u_takes_the_last_answers_rule_and_category_back_out(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # A new category for the groceries, saved, then undone.
+            status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\n7\nu\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            # Saving published once, and undoing once more.
+            assert _saved(profile_file) == (rules, taxonomy, publication + 2)
+            assert _types(profile_file)["NETTO 1234 KBH"] == "unknown"
+
+    def test_u_takes_back_each_answer_in_turn_then_says_none_is_left(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # Two answers saved, both undone, then a third undo.
+            typed = "groceries\n7\nt\n7\nu\nu\nu\nq\n"
+            status, stdout, stderr = sort(profile_file, typed)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _saved(profile_file) == (rules, taxonomy, publication + 4)
+            assert (_ASKED + "No answer saved this session is left to undo.") in (
+                stdout.splitlines()
+            ), stdout
+            assert check(profile_file)[0] == EXIT_OK
+
+    def test_u_while_another_command_holds_the_lock_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            held = ExitStack()
+            typed = 0
+
+            def lock_before_undo() -> None:
+                """Take the lock, as another command would, while `u` is typed."""
+                nonlocal typed
+                typed += 1
+                if typed == 3:
+                    held.enter_context(writer_lock(load_profile_file(profile_file)))
+
+            with held:
+                status, _, stderr = sort(
+                    profile_file, "groceries\n7\nu\nq\n", each_line=lock_before_undo
+                )
+                answered = _saved(profile_file)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "nothing was written" in stderr
+            assert _saved(profile_file) == answered
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_u_after_the_files_changed_elsewhere_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            typed = 0
+
+            def edit_before_undo() -> None:
+                """Edit the rules by hand while `u`, the third answer, is typed."""
+                nonlocal typed
+                typed += 1
+                if typed == 3:
+                    rules.write_text(rules.read_text("utf-8") + "# mine\n", "utf-8")
+
+            status, stdout, stderr = sort(
+                profile_file, "groceries\n7\nu\nq\n", each_line=edit_before_undo
+            )
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert (
+                f"{_ASKED}{rules} changed since that answer was saved: "
+                "nothing was undone."
+            ) in stdout.splitlines(), stdout
+            assert rules.read_text("utf-8").endswith("# mine\n")
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_u_takes_back_every_rule_one_accept_of_pairs_saved(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _two_pairs(Path(directory))
+            rules, taxonomy, publication = _saved(profile_file)
+
+            # Every pair accepted in one save, then undone.
+            status, _, stderr = sort(profile_file, "p\na\ny\nu\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            assert _saved(profile_file) == (rules, taxonomy, publication + 2)
+
+    def test_after_each_u_the_group_it_took_back_is_asked_next(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            # Skip two, sort "til opsparing", go back to "fra lønkonto" and
+            # sort it too, then undo both. "fra lønkonto" comes first by text,
+            # and was answered last, yet "til opsparing" is what was undone.
+            typed = "s\ns\ngroceries\n7\nb\nt\n7\nu\nu\nq\n"
+            status, stdout, stderr = sort(profile_file, typed)
+
+            assert (status, stderr) == (EXIT_OK, "")
+            shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            # Each undo asks its own group next: "fra lønkonto", then "til opsparing".
+            assert shown[-2].endswith(
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total'
+            ), shown
+            assert shown[-1].endswith(
+                '"til opsparing": 1 transaction, -100.00 DKK in total'
+            ), shown
+
+    def test_u_asks_a_narrowed_groups_rest_again_as_its_rest(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Purchases as Groceries, money out only; the refund left as
+            # Snacks; then undo the refund and draft it again.
+            typed = "groceries\n3\n2\n7\nsnacks\n7\nu\nsnacks\n8\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            # Drafted again, the refund is still what the purchases' rule left.
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1:3] == [
+                "  Account: [default] joint-current",
+                "  Direction: [default] incoming",
+            ], stdout
 
 
 class SafeSavingTests(unittest.TestCase):

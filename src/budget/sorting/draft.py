@@ -20,7 +20,7 @@ from budget.sorting.impact import Impact, assess
 from budget.sorting.menus import BACK, browse, choose, paged
 from budget.sorting.priority import ask_priority
 from budget.sorting.reports import INDENT, say
-from budget.sorting.saving import Replacements, save
+from budget.sorting.saving import Replacements, Saved, save
 from budget.sorting.suggestion import categories, taxonomy
 from budget.sorting.text_match import (
     Strategy,
@@ -147,33 +147,33 @@ class _Draft:
 
 
 def classify(
-    profile: Profile, group: UnknownGroup, answer: str, *, remainder: bool = False
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    *,
+    journal: list[Saved],
+    remainder: bool = False,
 ) -> None:
     """Ask what `n` needs, then show the draft and save it if Save is chosen.
 
-    `b` while `n` asks goes back to the group, with no draft shown.
+    `b` while `n` asks goes back to the group, with no draft shown. A save
+    is added to `journal`, which undo takes back from.
     """
     new = ask_new_category(profile, group) if answer == "n" else None
     if answer == "n" and new is None:
         return
-    _drafted(profile, group, answer, new, remainder=remainder)
+    # The draft for what a saved rule left of a group starts from the account
+    # and direction all of it shares, so its rule does not also match what
+    # the saved rule just sorted.
+    baseline = _baseline(group, answer, new, remainder=remainder)
+    _drafted(profile, group, baseline, journal=journal)
 
 
 def _drafted(
-    profile: Profile,
-    group: UnknownGroup,
-    answer: str,
-    new: NewCategory | None,
-    *,
-    remainder: bool,
+    profile: Profile, group: UnknownGroup, baseline: _Draft, *, journal: list[Saved]
 ) -> None:
-    """Show the draft and its actions until it is saved or cancelled.
-
-    The draft for what a saved rule left of a group starts from the account
-    and direction all of it shares, so its rule does not also match what the
-    saved rule just sorted.
-    """
-    baseline = _baseline(group, answer, new, remainder=remainder)
+    """Show the draft and its actions, from `baseline`, until saved or cancelled."""
+    new = baseline.new
     draft = baseline
     # Each edit takes the draft and the impact last shown, which names the
     # rules the draft overlaps.
@@ -207,7 +207,7 @@ def _drafted(
             say("Nothing was written.")
             say("")
             return
-        if saved_as_shown(profile, impact, writes):
+        if saved_as_shown(profile, impact, writes, journal=journal):
             return
 
 
@@ -327,9 +327,13 @@ def saved_as_shown(
     impact: Impact | None,
     writes: Callable[[], Replacements],
     *,
+    journal: list[Saved],
     stale: str = _STALE,
 ) -> bool:
-    """Save the writes under the lock; say `stale` and `False` if it changed."""
+    """Save the writes under the lock; say `stale` and `False` if it changed.
+
+    A save is added to `journal`.
+    """
     unchanged = True
 
     def confirmed() -> Replacements | None:
@@ -344,7 +348,9 @@ def saved_as_shown(
             return None
         return made
 
-    save(profile, confirmed)
+    saved = save(profile, confirmed)
+    if saved is not None:
+        journal.append(saved)
     return unchanged
 
 
