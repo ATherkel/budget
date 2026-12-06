@@ -3,9 +3,10 @@
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Self
 from urllib.parse import urlencode
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from budget.analytics import MonthlyOverview, ReportContext
 from budget.dashboard.display.months import MonthRange
@@ -27,11 +28,22 @@ class PinnedQuery(BaseModel):
 
     publication: int
     reference_date: date
-    month: str
+    first_month: str | None = None
+    last_month: str | None = None
+    # An older address names a single month: a range of that month alone.
+    month: str | None = None
     account: list[str] = []
     mode: str = "simple"
     tab: str = "overview"
     comparison: str = "amounts"
+
+    @model_validator(mode="after")
+    def _names_months(self) -> Self:
+        """Refuse an address naming no month at all."""
+        if self.first_month is None and self.last_month is None and not self.month:
+            message = "name first_month and last_month, or month"
+            raise ValueError(message)
+        return self
 
     def pin(self) -> tuple[int, date]:
         """Return this address's publication and reference date."""
@@ -39,7 +51,10 @@ class PinnedQuery(BaseModel):
 
     def months(self) -> MonthRange:
         """Return the range of months this address selects."""
-        return MonthRange(self.month, self.month)
+        return MonthRange(
+            self.first_month or self.month or self.last_month or "",
+            self.last_month or self.month or self.first_month or "",
+        )
 
 
 @dataclass(frozen=True)
