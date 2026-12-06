@@ -1,7 +1,6 @@
 # Copyright 2026 Therkel
 """The dashboard's light and dark colour schemes, seen in a real browser."""
 
-import math
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -10,6 +9,7 @@ from typing import Literal
 import pytest
 from playwright.sync_api import Browser, Page
 
+from tests.dashboard.colour import relative_luminance
 from tests.dashboard.live import BrowserDashboard
 
 type Scheme = Literal["light", "dark"]
@@ -18,24 +18,12 @@ type Shade = Literal["light", "dark", "neither"]
 RGB = re.compile(r"rgba?\((\d+), (\d+), (\d+)")
 
 
-def relative_luminance(css_colour: str) -> float:
-    """WCAG 2.2 relative luminance of a computed `rgb()` colour."""
+def shade(css_colour: str) -> Shade:
+    """Name a computed `rgb()` colour near either end of the luminance scale."""
     match = RGB.match(css_colour)
     assert match, f"not a computed rgb() colour: {css_colour}"
-
-    def linear(channel: str) -> float:
-        value = int(channel) / 255
-        if value <= 0.04045:
-            return value / 12.92
-        return math.pow((value + 0.055) / 1.055, 2.4)
-
-    red, green, blue = (linear(channel) for channel in match.groups())
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-
-def shade(css_colour: str) -> Shade:
-    """Name a colour near either end of the luminance scale."""
-    luminance = relative_luminance(css_colour)
+    red, green, blue = (int(channel) for channel in match.groups())
+    luminance = relative_luminance(red, green, blue)
     if luminance < 0.1:
         return "dark"
     if luminance > 0.5:
