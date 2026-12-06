@@ -13,6 +13,7 @@ import tempfile
 import tomllib
 import unittest
 from collections.abc import Sequence
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1539,6 +1540,32 @@ class UndoTests(unittest.TestCase):
             assert (_ASKED + "No answer saved this session is left to undo.") in (
                 stdout.splitlines()
             ), stdout
+            assert check(profile_file)[0] == EXIT_OK
+
+    def test_u_while_another_command_holds_the_lock_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            held = ExitStack()
+            typed = 0
+
+            def lock_before_undo() -> None:
+                """Take the lock, as another command would, while `u` is typed."""
+                nonlocal typed
+                typed += 1
+                if typed == 3:
+                    held.enter_context(writer_lock(load_profile_file(profile_file)))
+
+            with held:
+                status, _, stderr = sort(
+                    profile_file, "groceries\n7\nu\nq\n", each_line=lock_before_undo
+                )
+                answered = _saved(profile_file)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "nothing was written" in stderr
+            assert _saved(profile_file) == answered
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
     def test_u_after_the_files_changed_elsewhere_writes_nothing(self) -> None:
         with TemporaryDirectory() as directory:
@@ -1590,6 +1617,10 @@ class UndoTests(unittest.TestCase):
 
             assert (status, stderr) == (EXIT_OK, "")
             shown = [line for line in stdout.splitlines() if line.endswith("in total")]
+            # Each undo asks its own group next: "fra lønkonto", then "til opsparing".
+            assert shown[-2].endswith(
+                '"fra lønkonto": 1 transaction, 100.00 DKK in total'
+            ), shown
             assert shown[-1].endswith(
                 '"til opsparing": 1 transaction, -100.00 DKK in total'
             ), shown
