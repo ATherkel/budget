@@ -1053,3 +1053,35 @@ def test_dragging_either_handle_moves_that_end_of_the_range(
         )
     finally:
         context.close()
+
+
+def test_arrow_keys_on_a_handle_move_that_end_by_a_month(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A handle is a slider, so a keyboard moves it too, and it announces the
+    # month it marks. April through October: the start handle steps right
+    # twice, then the end handle steps left once.
+    log_in(page, long_history)
+    for name in ("april 2026", "oktober 2026"):
+        _timeline(page).get_by_role("button", name=name, exact=True).click()
+    expect_months(page, "2026-04", "2026-10")
+
+    start = _timeline(page).get_by_role("slider", name="Start på perioden")
+    end = _timeline(page).get_by_role("slider", name="Slut på perioden")
+    start.focus()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    expect_months(page, "2026-06", "2026-10")
+    end.focus()
+    page.keyboard.press("ArrowLeft")
+    expect_months(page, "2026-06", "2026-09")
+    assert (
+        start.get_attribute("aria-valuetext"),
+        end.get_attribute("aria-valuetext"),
+    ) == ("juni 2026", "september 2026"), "a handle does not name its month"
+    # In the Tab order: focus() alone would also reach tabindex -1.
+    assert (start.get_attribute("tabindex"), end.get_attribute("tabindex")) == (
+        "0",
+        "0",
+    ), "a handle cannot be reached with Tab"
