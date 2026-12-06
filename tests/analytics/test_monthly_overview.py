@@ -366,6 +366,21 @@ def test_a_range_sums_the_figures_of_every_month_in_it() -> None:
     )
 
 
+def test_a_range_lists_every_incomplete_account_month_in_it() -> None:
+    # The spending detail example, groceries 2026-01 to 2026-02, names
+    # joint-current 01 and 02 and joint-savings 01; the February and March
+    # examples leave joint-savings complete and add joint-current 03.
+    assert _coverage(GOLD, _range(1, 3)) == ReportCoverage(
+        status="partial",
+        account_months=(
+            _month(CURRENT, "Joint current", 1, "partial"),
+            _month(CURRENT, "Joint current", 2, "partial"),
+            _month(CURRENT, "Joint current", 3, "partial"),
+            _month(SAVINGS, "Joint savings", 1, "partial"),
+        ),
+    )
+
+
 def test_may_is_provisional_and_its_zero_activity_is_not_a_confirmed_zero() -> None:
     # report-contract.md, "May: current month, no activity yet".
     context = _context(5)
