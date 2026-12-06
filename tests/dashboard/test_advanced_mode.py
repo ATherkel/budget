@@ -63,7 +63,10 @@ def test_fresh_visit_offers_only_the_working_modes_and_defaults_to_enkel_belob(
         page.text_of("comparison-choice"),
         "Detaljer" in page.visible(),
         "Kontrol" in page.visible(),
-        html.find('id="month"') < html.find('id="mode-control"'),
+        -1
+        < html.find('id="first_month"')
+        < html.find('id="last_month"')
+        < html.find('id="mode-control"'),
         html.find('id="mode-control"') < html.find('class="account-fieldset"'),
     ) == (
         "group",

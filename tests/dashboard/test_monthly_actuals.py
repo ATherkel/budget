@@ -143,8 +143,11 @@ def test_a_restored_overview_opens_the_range_its_address_names(
     )
     assert response.status_code == 200
     page = read(response.text)
-    assert [value for value, _ in page.selected("month")] == ["2026-03"], (
-        "the overview opened another month than the range its address names"
+    assert (
+        [value for value, _ in page.selected("first_month")],
+        [value for value, _ in page.selected("last_month")],
+    ) == (["2026-02"], ["2026-03"]), (
+        "'Fra' and 'Til' do not show the range the address names"
     )
 
     assert (

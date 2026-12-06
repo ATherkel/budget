@@ -80,13 +80,20 @@ def test_a_fresh_visit_pins_the_current_publication_every_account_and_this_month
 ) -> None:
     page = read(client.get("/").text)
 
-    # The month the form submits, labelled in Danish.
+    # The months the form submits, labelled in Danish: a range of this month.
     assert (
-        page.selected("month"),
+        page.selected("first_month"),
+        page.selected("last_month"),
         page.checked("account"),
         page.hidden("publication"),
         page.hidden("reference_date"),
-    ) == ([("2026-06", "juni 2026")], {CURRENT, SAVINGS}, "2", "2026-06-01")
+    ) == (
+        [("2026-06", "juni 2026")],
+        [("2026-06", "juni 2026")],
+        {CURRENT, SAVINGS},
+        "2",
+        "2026-06-01",
+    )
 
 
 def test_a_fresh_page_names_the_fully_pinned_history_entry(
@@ -175,9 +182,19 @@ def test_a_page_opened_with_a_pinned_selection_keeps_it(client: TestClient) -> N
         page.hidden("publication"),
         page.hidden("reference_date"),
         page.checked("account"),
-        page.selected("month"),
-        page.offered("month")[-1],
-    ) == ("1", "2026-05-14", {SAVINGS}, [("2026-04", "april 2026")], "2026-05")
+        page.selected("first_month"),
+        page.selected("last_month"),
+        page.offered("first_month")[-1:],
+        page.offered("last_month")[-1:],
+    ) == (
+        "1",
+        "2026-05-14",
+        {SAVINGS},
+        [("2026-04", "april 2026")],
+        [("2026-04", "april 2026")],
+        ["2026-05"],
+        ["2026-05"],
+    )
 
 
 def test_each_account_offers_a_link_to_the_same_page_with_only_that_account(
