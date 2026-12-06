@@ -109,7 +109,7 @@ def ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory | Non
 
 def _typed(question: str) -> str | None:
     """Ask one question of a new category; `None` if `b` goes back."""
-    typed = input(f"{INDENT}{question}: ").strip()
+    typed = input(f"{INDENT}{question} ({BACK} back): ").strip()
     return None if typed.lower() == BACK else typed
 
 

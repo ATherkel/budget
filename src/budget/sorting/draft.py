@@ -51,7 +51,7 @@ _ACTIONS: Final = {
     _PRIORITY_ACTION: "Change priority",
     _INSPECT: "Inspect direct and changed rows",
     _SAVE: "Save",
-    _CANCEL: "Cancel draft",
+    _CANCEL: f"Cancel draft (or {BACK})",
 }
 # The heading over the changes to transactions already sorted, how many of
 # them show as cards, and the action that shows them all.
