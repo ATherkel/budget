@@ -114,6 +114,33 @@ def test_a_range_of_months_reports_the_figures_of_every_month_in_it(
     ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
 
 
+def test_a_restored_overview_opens_the_range_its_address_names(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range".
+    response = client.get(
+        "/",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    page = read(response.text)
+    assert [value for value, _ in page.selected("month")] == ["2026-03"], (
+        "the overview opened another month than the range its address names"
+    )
+
+    assert (
+        page.text_of("income"),
+        page.text_of("expenses"),
+        page.text_of("money-left"),
+    ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
+
+
 def test_every_category_is_listed_in_the_order_the_report_gives(
     client: TestClient,
 ) -> None:
