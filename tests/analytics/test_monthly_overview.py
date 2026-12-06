@@ -396,6 +396,7 @@ def _two_months_earlier(day: date) -> date:
     earlier = ReportingMonth(
         month.year - (month.month <= 2), (month.month - 3) % 12 + 1
     )
+    # Every month has a 28th; a later day only needs to stay in its month.
     return date(earlier.year, earlier.month, min(day.day, 28))
 
 
@@ -449,10 +450,15 @@ def test_a_range_across_new_year_sums_every_month_in_it() -> None:
     report = monthly_overview(gold, context(months[0], months[-1]), is_current=True)
 
     singles = [monthly_overview(gold, context(m, m), is_current=True) for m in months]
-    assert (report.income, report.expenses) == (
+    assert all(s.coverage.status != "no_data" for s in singles)
+    assert (report.income, report.expenses, report.net_cash_flow) == (
         sum(s.income or Decimal(0) for s in singles),
         sum(s.expenses or Decimal(0) for s in singles),
+        sum(s.net_cash_flow or Decimal(0) for s in singles),
     )
+    # The worked example's February income, now in 2025-12.
+    assert report.income is not None
+    assert report.income >= Decimal("25000.00")
     assert {m.month for m in report.coverage.account_months} == set(months[:3])
 
 
