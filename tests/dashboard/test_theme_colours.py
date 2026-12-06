@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import budget.dashboard
+from tests.dashboard.colour import contrast_ratio, hex_luminance
 
 DASHBOARD = Path(budget.dashboard.__file__).parent
 TOKENS = DASHBOARD / "static" / "base.css"
@@ -35,3 +36,49 @@ def hard_coded_colours() -> list[str]:
 def test_every_dashboard_colour_comes_from_a_colour_token() -> None:
     # A literal outside the tokens cannot follow the dark scheme.
     assert hard_coded_colours() == []
+
+
+SCHEME_TOKEN = re.compile(
+    r"--([\w-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)"
+)
+BACKGROUNDS = (
+    "canvas",
+    "surface",
+    "surface-muted",
+    "field",
+    "primary-tint",
+    "danger-tint",
+    "warning-tint",
+)
+# Text tokens and the backgrounds each one is drawn on.
+TEXT_ON = {
+    "ink": BACKGROUNDS,
+    "ink-soft": BACKGROUNDS,
+    "primary-strong": BACKGROUNDS,
+    "danger": BACKGROUNDS,
+    "accent": ("canvas", "surface"),
+    "on-primary": ("primary", "primary-strong"),
+    "canvas": ("ink",),
+}
+WCAG_AA_TEXT = 4.5
+
+
+def test_text_meets_wcag_aa_contrast_in_both_schemes() -> None:
+    css = TOKENS.read_text(encoding="utf-8")
+    tokens = {name: (light, dark) for name, light, dark in SCHEME_TOKEN.findall(css)}
+
+    too_faint = [
+        f"{scheme}: {text} on {background} is {ratio:.2f}:1"
+        for text, backgrounds in TEXT_ON.items()
+        for background in backgrounds
+        for scheme, side in (("light", 0), ("dark", 1))
+        if (
+            ratio := contrast_ratio(
+                hex_luminance(tokens[text][side]),
+                hex_luminance(tokens[background][side]),
+            )
+        )
+        < WCAG_AA_TEXT
+    ]
+
+    assert too_faint == []
