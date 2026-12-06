@@ -39,7 +39,7 @@
   width: 100%;
   padding: 0.65rem 0.75rem;
   color: var(--ink);
-  background: white;
+  background: var(--field);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
