@@ -866,3 +866,21 @@ def test_every_selectable_month_lies_on_one_line_that_fits_a_phone(
     ) == (1, True, True, [True, True], 2, False), (
         "the months are not one line of 22 under year labels in place of Fra/Til"
     )
+
+
+def test_one_tap_selects_that_month_alone(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: one tap on 2026-08 selects 2026-08 alone and the
+    # overview reports August. The page opens on 2026-10.
+    log_in(page, long_history)
+
+    _timeline(page).get_by_role("button", name="august 2026", exact=True).click()
+
+    expect_months(page, "2026-08", "2026-08")
+    expect(page).to_have_url(re.compile(r"first_month=2026-08&last_month=2026-08"))
+    expect(page.locator("#report-ready-title")).to_have_text("august 2026")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_accessible_name(
+        "august 2026"
+    )
