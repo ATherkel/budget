@@ -10,14 +10,19 @@ from typing import Annotated
 from fastapi import Query, Request, Response
 from fastapi.responses import HTMLResponse
 from jinja2.environment import TemplateModule
-from pydantic import BaseModel
+from pydantic import Field
 
 from budget.analytics import (
     HouseholdReports,
     NothingPublishedError,
     PublicationUnavailableError,
 )
-from budget.dashboard.addresses import PinnedAddress, ReportRequest, pinned_url
+from budget.dashboard.addresses import (
+    NamedMonths,
+    PinnedAddress,
+    ReportRequest,
+    pinned_url,
+)
 from budget.dashboard.display.months import MonthRange, copenhagen_date
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.view_state import (
@@ -44,13 +49,12 @@ class OverviewRequest:
     view: ViewState
 
 
-class OverviewAddress(BaseModel):
+class OverviewAddress(NamedMonths):
     """Query parameters of a fresh or restored overview."""
 
     publication: int | None = None
     reference_date: date | None = None
-    month: str | None = None
-    account: list[str] = []
+    account: list[str] = Field(default_factory=list)
     mode: str = "simple"
     tab: str = "overview"
     comparison: str = "amounts"
@@ -65,7 +69,7 @@ class OverviewAddress(BaseModel):
                 else (self.publication, self.reference_date)
             ),
             accounts=tuple(self.account) if pinned else None,
-            months=None if self.month is None else MonthRange(self.month, self.month),
+            months=self.named_months(),
             view=parse_view_state(self.mode, self.tab, self.comparison),
         )
 

@@ -23,28 +23,37 @@ class PinnedAddress:
     months: MonthRange
 
 
-class MonthsQuery(BaseModel):
-    """The selected range of months in a pinned page's query string."""
+class NamedMonths(BaseModel):
+    """The range of months a query string names, if it names any."""
 
     first_month: str | None = None
     last_month: str | None = None
     # An older address names a single month: a range of that month alone.
     month: str | None = None
 
+    def named_months(self) -> MonthRange | None:
+        """Return the range of months this address names, or None."""
+        first = self.first_month or self.month or self.last_month
+        last = self.last_month or self.month or self.first_month
+        if first is None or last is None:
+            return None
+        return MonthRange(first, last)
+
+
+class MonthsQuery(NamedMonths):
+    """The selected range of months in a pinned page's query string."""
+
     @model_validator(mode="after")
     def _names_months(self) -> Self:
         """Refuse an address naming no month at all."""
-        if self.first_month is None and self.last_month is None and not self.month:
+        if self.named_months() is None:
             message = "name first_month and last_month, or month"
             raise ValueError(message)
         return self
 
     def months(self) -> MonthRange:
         """Return the range of months this address selects."""
-        return MonthRange(
-            self.first_month or self.month or self.last_month or "",
-            self.last_month or self.month or self.first_month or "",
-        )
+        return self.named_months() or MonthRange("", "")
 
 
 class PinnedQuery(MonthsQuery):
