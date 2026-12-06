@@ -14,6 +14,9 @@
 {%- for address in feature_stylesheets %}
 <link rel="stylesheet" href="{{ address }}">
 {%- endfor %}
+{%- for address in feature_scripts %}
+<script src="{{ address }}"></script>
+{%- endfor %}
 {% block head %}{% endblock %}
 </head>
 <body>
@@ -27,6 +30,7 @@
     <nav class="header-actions" aria-label="Sidehandlinger">
       {% block header_actions %}{% endblock %}
     </nav>
+    {% include "theme/toggle.html" ignore missing %}
   </div>
 </header>
 <main class="shell page" id="main-content" {% block main_attributes %}{% endblock %}>

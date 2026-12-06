@@ -1,0 +1,15 @@
+/* Theme: the header's light/dark toggle. */
+
+.theme-toggle {
+  padding: 0.45rem 0.85rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-weight: 650;
+}
+
+.theme-toggle[aria-pressed="true"] {
+  color: var(--primary-strong);
+  border-color: var(--primary-strong);
+}

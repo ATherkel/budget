@@ -46,6 +46,7 @@ from budget.dashboard.features.explanation import EXPLANATION
 from budget.dashboard.features.login import LOGIN
 from budget.dashboard.features.overview import overview_feature
 from budget.dashboard.features.report import REPORT, render_report
+from budget.dashboard.features.theme import THEME
 from budget.dashboard.features.view_state import VIEW_STATE
 from budget.dashboard.passphrase import (
     CredentialSnapshot,
@@ -80,33 +81,38 @@ def _static_url(name: str) -> str:
     return f"/static/{name}?v={_static_digest(_STATIC / name)}"
 
 
-def _feature_stylesheets(feature: Feature) -> dict[str, Path]:
-    """Return the address of each stylesheet in `feature`'s folder, and its file.
+# The files a feature's folder may serve, by suffix, and the type each is.
+_SERVED_TYPES = {".css": "text/css", ".js": "text/javascript"}
+
+
+def _feature_files(feature: Feature, suffix: str) -> dict[str, Path]:
+    """Return the address of each `suffix` file in `feature`'s folder, and its file.
 
     Each is named by its content, as `_static_url` names a shared one.
     """
     return {
-        f"/static/{feature.folder.name}/{sheet.name}?v={_static_digest(sheet)}": sheet
-        for sheet in sorted(feature.folder.glob("*.css"))
+        f"/static/{feature.folder.name}/{file.name}?v={_static_digest(file)}": file
+        for file in sorted(feature.folder.glob(f"*{suffix}"))
     }
 
 
-def _serving(sheet: Path) -> Callable[[], Response]:
-    """Return a route that answers with the stylesheet `sheet` and nothing else."""
+def _serving(file: Path) -> Callable[[], Response]:
+    """Return a route that answers with the stylesheet or script `file` only."""
 
-    def stylesheet() -> Response:
-        return FileResponse(sheet, media_type="text/css")
+    def served() -> Response:
+        return FileResponse(file, media_type=_SERVED_TYPES[file.suffix])
 
-    return stylesheet
+    return served
 
 
-def _serve_stylesheets(app: FastAPI, features: Sequence[Feature]) -> None:
-    """Serve each stylesheet of `features` at its address, and no other file."""
+def _serve_feature_files(app: FastAPI, features: Sequence[Feature]) -> None:
+    """Serve each stylesheet and script of `features` at its address, and no more."""
     for feature in features:
-        for address, sheet in _feature_stylesheets(feature).items():
-            app.add_api_route(
-                address.partition("?")[0], _serving(sheet), include_in_schema=False
-            )
+        for suffix in _SERVED_TYPES:
+            for address, file in _feature_files(feature, suffix).items():
+                app.add_api_route(
+                    address.partition("?")[0], _serving(file), include_in_schema=False
+                )
 
 
 def _add_global(namespace: MutableMapping[str, Any], name: str, value: object) -> None:
@@ -149,10 +155,13 @@ def jinja_environment(features: Sequence[Feature]) -> Environment:
     templates.filters["monthly_snapshot_line"] = monthly_snapshot_line
     templates.filters["transaction_kind"] = transaction_kind
     _add_global(templates.globals, "coverage_note", coverage_note)
-    addresses = [
-        address for feature in features for address in _feature_stylesheets(feature)
-    ]
-    _add_global(templates.globals, "feature_stylesheets", addresses)
+    for name, suffix in (("feature_stylesheets", ".css"), ("feature_scripts", ".js")):
+        addresses = [
+            address
+            for feature in features
+            for address in _feature_files(feature, suffix)
+        ]
+        _add_global(templates.globals, name, addresses)
     return templates
 
 
@@ -194,6 +203,7 @@ FEATURES: tuple[Feature, ...] = (
     CATEGORY,
     EXPLANATION,
     CHECKS,
+    THEME,
 )
 
 
@@ -213,7 +223,7 @@ def create_app(
     GoldStore(profile, read_only=True).close()
     app = FastAPI()
     # Ahead of the shared files, which would otherwise answer these addresses.
-    _serve_stylesheets(app, features)
+    _serve_feature_files(app, features)
     # The htmx script ships in the package: nothing is fetched from the internet.
     app.mount("/static", StaticFiles(directory=_STATIC), name="static")
     templates = jinja_environment(features)
