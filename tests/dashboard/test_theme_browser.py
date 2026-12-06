@@ -7,10 +7,10 @@ from contextlib import contextmanager
 from typing import Literal
 
 import pytest
-from playwright.sync_api import Browser, Page
+from playwright.sync_api import Browser, Locator, Page, expect
 
 from tests.dashboard.colour import relative_luminance
-from tests.dashboard.live import BrowserDashboard
+from tests.dashboard.live import BrowserDashboard, log_in
 
 type Scheme = Literal["light", "dark"]
 type Shade = Literal["light", "dark", "neither"]
@@ -108,3 +108,27 @@ def test_a_chosen_scheme_on_the_page_overrides_the_operating_system(
             "() => getComputedStyle(document.documentElement).colorScheme"
         )
         assert (page_shades(screen), colour_scheme) == (background_and_text, chosen)
+
+
+def dark_mode_toggle(page: Page) -> Locator:
+    """The page header's switch between the light and the dark scheme."""
+    return page.get_by_role("banner").get_by_role("button", name="Mørkt tema", exact=True)
+
+
+@pytest.mark.parametrize(
+    ("os_scheme", "pressed"),
+    [("light", "false"), ("dark", "true")],
+    ids=["light OS", "dark OS"],
+)
+def test_every_page_header_offers_a_dark_mode_toggle_showing_its_state(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+    os_scheme: Scheme,
+    pressed: str,
+) -> None:
+    with screen_set_to(browser, os_scheme) as screen:
+        screen.goto(f"{dashboard.url}/login")
+        expect(dark_mode_toggle(screen)).to_have_attribute("aria-pressed", pressed)
+
+        log_in(screen, dashboard)
+        expect(dark_mode_toggle(screen)).to_have_attribute("aria-pressed", pressed)
