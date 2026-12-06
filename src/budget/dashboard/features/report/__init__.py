@@ -161,10 +161,13 @@ def render_report(
             "month_label": month_label(answered.last_month),
             "period_label": period_label(answered.first_month, answered.last_month),
             "overview": overview_report,
-            "incomplete": [
-                account_month.display_name
-                for account_month in incomplete_months(overview_report.coverage)
-            ],
+            # A range lists an account once per month; the note names it once.
+            "incomplete": list(
+                {
+                    account_month.account_id: account_month.display_name
+                    for account_month in incomplete_months(overview_report.coverage)
+                }.values()
+            ),
             "activity": activity,
             "activity_accounts": account_rows(activity),
             "checks": checks_view(
