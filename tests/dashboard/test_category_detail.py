@@ -178,18 +178,18 @@ def test_year_to_date_is_a_shortcut_to_the_range_from_january_to_the_last_month(
     february = detail(client, "2026-02", "category=groceries")
 
     assert (
-        february.attributes("scope-month").get("aria-current"),
-        february.attributes("scope-year-to-date").get("aria-current"),
+        february.attributes("shortcut-month").get("aria-current"),
+        february.attributes("shortcut-year-to-date").get("aria-current"),
     ) == ("page", None), "'Måned' is not marked current on a single month"
     assert (
         year.text_of("detail-spending"),
-        year.attributes("scope-month").get("href"),
-        year.attributes("scope-year-to-date").get("href"),
-        year.attributes("scope-month").get("aria-current"),
-        year.attributes("scope-year-to-date").get("aria-current"),
-        spring.attributes("scope-year-to-date").get("href"),
-        spring.attributes("scope-month").get("aria-current"),
-        spring.attributes("scope-year-to-date").get("aria-current"),
+        year.attributes("shortcut-month").get("href"),
+        year.attributes("shortcut-year-to-date").get("href"),
+        year.attributes("shortcut-month").get("aria-current"),
+        year.attributes("shortcut-year-to-date").get("aria-current"),
+        spring.attributes("shortcut-year-to-date").get("href"),
+        spring.attributes("shortcut-month").get("aria-current"),
+        spring.attributes("shortcut-year-to-date").get("aria-current"),
     ) == (
         "1.362,50 kr.",
         groceries("2026-02", "2026-02"),

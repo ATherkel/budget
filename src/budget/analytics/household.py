@@ -13,7 +13,6 @@ from budget.analytics.overview import monthly_overview as build_monthly_overview
 from budget.analytics.overview import selection_options as build_selection_options
 from budget.analytics.reports import (
     AccountActivity,
-    DetailScope,
     DetailSubject,
     Diagnostics,
     MonthlyOverview,
@@ -167,9 +166,8 @@ class HouseholdReports:
         self,
         context: ReportContext,
         subject: DetailSubject,
-        scope: DetailScope = "month",
     ) -> SpendingDetail:
-        """Return the entries behind `subject`'s figure in `scope`."""
+        """Return the entries behind `subject`'s figure in the context's range."""
         try:
             gold = self._publications.open(context.publication_id)
             publication = gold.publication()
@@ -181,7 +179,6 @@ class HouseholdReports:
                 gold,
                 context,
                 subject,
-                scope,
                 is_current=_is_current(publication, self._publications.current()),
             )
         except GoldPublicationUnavailableError as error:

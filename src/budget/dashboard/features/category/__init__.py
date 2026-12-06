@@ -62,10 +62,10 @@ def _range_links(
     """
     last = answered.last_month
     shortcuts = (
-        (MonthRange.of(last, last), "scope-month", "Måned"),
+        (MonthRange.of(last, last), "shortcut-month", "Måned"),
         (
             MonthRange.of(ReportingMonth(last.year, 1), last),
-            "scope-year-to-date",
+            "shortcut-year-to-date",
             "År til dato",
         ),
     )
@@ -155,7 +155,7 @@ def _render_detail(
         classification_headings=HEADINGS,
         rows=detail_rows(detail_report),
         title=f"{detail_report.name}, {period}",
-        scope_links=_range_links(answered, subject, request.view),
+        shortcut_links=_range_links(answered, subject, request.view),
         group_url=detail_url(
             answered,
             "group",

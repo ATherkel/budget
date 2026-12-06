@@ -9,7 +9,6 @@ from budget.analytics.overview import (
     selected_accounts,
 )
 from budget.analytics.reports import (
-    DetailScope,
     DetailSubject,
     ReportContext,
     SpendingDetail,
@@ -19,26 +18,9 @@ from budget.analytics.trust import trust_over
 from budget.gold import (
     GoldCategory,
     GoldRepository,
-    ReportingMonth,
     first_day,
     last_day,
 )
-
-
-def _scope_months(
-    context: ReportContext, scope: DetailScope
-) -> tuple[ReportingMonth, ReportingMonth]:
-    """Return the first and last month of `scope`.
-
-    `month` is the context's range; `year_to_date` is January through its last
-    month.
-    """
-    first = (
-        ReportingMonth(context.last_month.year, 1)
-        if scope == "year_to_date"
-        else context.first_month
-    )
-    return first, context.last_month
 
 
 def _subject_categories(
@@ -58,16 +40,15 @@ def spending_detail(
     gold: GoldRepository,
     context: ReportContext,
     subject: DetailSubject,
-    scope: DetailScope,
     *,
     is_current: bool,
 ) -> SpendingDetail:
-    """Return the entries behind `subject`'s figure in `scope`."""
+    """Return the entries behind `subject`'s figure in the context's range."""
     categories = {c.category_id: c for c in _subject_categories(gold, subject)}
     accounts = selected_accounts(
         gold, context, () if categories else ("unknown_category",)
     )
-    first_month, last_month = _scope_months(context, scope)
+    first_month, last_month = context.first_month, context.last_month
     start, end = first_day(first_month), last_day(last_month)
     names = {a.account_id: a.display_name for a in accounts}
     transactions = {
@@ -117,7 +98,6 @@ def spending_detail(
     return SpendingDetail(
         context=context,
         subject=subject,
-        scope=scope,
         publication=report_publication(gold, is_current=is_current),
         currency=accounts[0].currency,
         name=anchor.group_name if is_group else anchor.name,

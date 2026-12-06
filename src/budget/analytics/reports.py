@@ -196,7 +196,6 @@ class MonthlyOverview:
 
 
 type DetailKind = Literal["category", "group"]
-type DetailScope = Literal["month", "year_to_date"]
 type TransferPairing = Literal["paired", "one_sided"]
 
 
@@ -228,7 +227,6 @@ class SpendingDetail:
 
     context: ReportContext
     subject: DetailSubject
-    scope: DetailScope
     publication: ReportPublication
     currency: str
     name: str

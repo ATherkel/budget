@@ -6,8 +6,8 @@
 {% for notice in notices %}
 {% include notice.template %}
 {% endfor %}
-<nav class="scope-switch" aria-label="Periode">
-{% for link in scope_links %}
+<nav class="switch-row" aria-label="Periode">
+{% for link in shortcut_links %}
   {{ switch_link(link) }}
 {% endfor %}
 </nav>
