@@ -92,6 +92,9 @@ def _serve(profile: Profile, now: datetime) -> Iterator[BrowserDashboard]:
             host="127.0.0.1",
             port=port,
             log_level="error",
+            # A connection a closed browser context left open must not hold
+            # the shutdown past the join below.
+            timeout_graceful_shutdown=5,
         )
     )
     thread = threading.Thread(target=server.run, daemon=True)
