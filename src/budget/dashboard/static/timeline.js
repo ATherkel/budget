@@ -54,8 +54,21 @@ const buildTimeline = (first, last) => {
     mark();
   };
 
+  // A first tap picks one month and waits; a second stretches the range from
+  // it, in either direction; the tap after that starts over.
+  let anchor = null;
+  const tap = (index) => {
+    if (anchor === null) {
+      anchor = index;
+      choose(index, index);
+    } else {
+      choose(Math.min(anchor, index), Math.max(anchor, index));
+      anchor = null;
+    }
+  };
+
   buttons.forEach((button, index) => {
-    button.addEventListener("click", () => choose(index, index));
+    button.addEventListener("click", () => tap(index));
   });
   mark();
 
