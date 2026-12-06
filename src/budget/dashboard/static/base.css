@@ -1,46 +1,37 @@
 /* Base: colours, the page canvas and plain elements. */
 
+/*
+ * Each colour token is light-dark(light value, dark value). The browser
+ * picks by color-scheme: the operating system's preference unless
+ * data-theme on <html> chooses one.
+ */
 :root {
-  color-scheme: light;
-  --ink: #1f2925;
-  --ink-soft: #59645f;
-  --canvas: #f3f1eb;
-  --surface: #fffdf8;
-  --surface-muted: #ebe8df;
-  --line: #d7d2c7;
-  --line-strong: #9a968d;
-  --primary: #17665a;
-  --primary-strong: #0d4d44;
-  --primary-tint: #dceee9;
-  --accent: #b74b2d;
-  --danger: #9f2f2f;
-  --danger-tint: #f8e7e2;
-  --warning-tint: #f7edd4;
-  --focus: #005fcc;
+  color-scheme: light dark;
+  --ink: light-dark(#1f2925, #e8e4da);
+  --ink-soft: light-dark(#59645f, #a9b1ab);
+  --canvas: light-dark(#f3f1eb, #141a18);
+  --surface: light-dark(#fffdf8, #1c2421);
+  --surface-muted: light-dark(#ebe8df, #26302c);
+  --line: light-dark(#d7d2c7, #36413c);
+  --line-strong: light-dark(#9a968d, #6b7771);
+  --primary: light-dark(#17665a, #5cc0ad);
+  --primary-strong: light-dark(#0d4d44, #84d6c6);
+  --primary-tint: light-dark(#dceee9, #1d3a34);
+  --accent: light-dark(#b74b2d, #e8957a);
+  --danger: light-dark(#9f2f2f, #f08a80);
+  --danger-tint: light-dark(#f8e7e2, #3d2220);
+  --warning-tint: light-dark(#f7edd4, #3a3220);
+  --focus: light-dark(#005fcc, #7ab8ff);
   --radius: 8px;
-  --shadow: 0 12px 32px rgb(31 41 37 / 8%);
+  --shadow: 0 12px 32px light-dark(rgb(31 41 37 / 8%), rgb(0 0 0 / 40%));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --ink: #e8e4da;
-    --ink-soft: #a9b1ab;
-    --canvas: #141a18;
-    --surface: #1c2421;
-    --surface-muted: #26302c;
-    --line: #36413c;
-    --line-strong: #6b7771;
-    --primary: #5cc0ad;
-    --primary-strong: #84d6c6;
-    --primary-tint: #1d3a34;
-    --accent: #e8957a;
-    --danger: #f08a80;
-    --danger-tint: #3d2220;
-    --warning-tint: #3a3220;
-    --focus: #7ab8ff;
-    --shadow: 0 12px 32px rgb(0 0 0 / 40%);
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
