@@ -223,6 +223,39 @@ def test_the_coverage_note_of_a_range_names_each_incomplete_account_once(
     )
 
 
+def test_the_explanation_of_unclassified_payments_in_a_range_speaks_of_the_period(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": March's one
+    # unclassified payment; a range is a period, March alone stays a month.
+    def unclassified(first: str, last: str) -> str | None:
+        response = client.get(
+            "/explanation",
+            params={
+                "publication": str(PUBLICATION.publication_id),
+                "reference_date": REFERENCE_DATE,
+                "account": [CURRENT, SAVINGS],
+                "first_month": first,
+                "last_month": last,
+            },
+        )
+        assert response.status_code == 200
+        return read(response.text).text_of("explanation-unclassified")
+
+    rest = (
+        "er endnu ikke placeret i en kategori. "
+        "Penge tilbage medregner dem ikke, så beløbet kan ændre sig, "
+        "når de bliver placeret."
+    )
+    assert (
+        unclassified("2026-02", "2026-03"),
+        unclassified("2026-03", "2026-03"),
+    ) == (
+        f"Nogle betalinger i perioden {rest}",
+        f"Nogle betalinger i måneden {rest}",
+    ), "the unclassified explanation does not fit a range and a single month"
+
+
 def test_an_older_address_naming_one_month_opens_that_month_alone(
     client: TestClient,
 ) -> None:
