@@ -42,7 +42,7 @@ def _render_explanation(
     return page.render(
         heading=f"Om tallene for {period}",
         overview=overview_report,
-        notices=explanation_notices(overview_report, label),
+        notices=explanation_notices(overview_report, period),
         incomplete_months=incomplete_months(overview_report.coverage),
         provisional_reasons=provisional_reasons(overview_report, label),
         month_label=label,
