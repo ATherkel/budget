@@ -25,7 +25,7 @@ from jinja2 import (
 
 from budget.dashboard import session
 from budget.dashboard.display.amounts import amount, signed_amount
-from budget.dashboard.display.months import danish_date
+from budget.dashboard.display.months import danish_date, month_label
 from budget.dashboard.display.text import (
     account_names,
     balance_observation,
@@ -140,6 +140,7 @@ def jinja_environment(features: Sequence[Feature]) -> Environment:
     templates.filters["signed_amount"] = signed_amount
     templates.filters["danish_list"] = danish_list
     templates.filters["danish_date"] = danish_date
+    templates.filters["month_label"] = month_label
     templates.filters["account_names"] = account_names
     templates.filters["balance_observation"] = balance_observation
     templates.filters["coverage_gap"] = coverage_gap

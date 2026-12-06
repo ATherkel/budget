@@ -3,7 +3,7 @@
 {% call report_section("coverage", "Hvor tallene er ufuldstændige") -%}
 <ul id="explanation-coverage" class="explanation-list">
 {% for month in incomplete_months %}
-  <li>{{ month.display_name }}, {{ month_label }}: {{ month.status | coverage_gap }}</li>
+  <li>{{ month.display_name }}, {{ month.month | month_label }}: {{ month.status | coverage_gap }}</li>
 {% endfor %}
 </ul>
 {%- endcall %}
