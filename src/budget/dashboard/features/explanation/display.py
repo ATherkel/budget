@@ -11,19 +11,32 @@ from budget.dashboard.display.notices import (
 )
 from budget.dashboard.display.text import account_names, incomplete_months
 
-_UNCLASSIFIED = (
-    "Nogle betalinger i måneden er endnu ikke placeret i en kategori. "
-    "Penge tilbage medregner dem ikke, så beløbet kan ændre sig, "
-    "når de bliver placeret."
-)
+
+def _period_nouns(overview: MonthlyOverview) -> tuple[str, str]:
+    """Return how a sentence names the selection: definite, then indefinite.
+
+    One month is `måneden`/`måned`; a range of months is `perioden`/`periode`.
+    """
+    if overview.context.first_month == overview.context.last_month:
+        return ("måneden", "måned")
+    return ("perioden", "periode")
+
+
+def _unclassified(overview: MonthlyOverview) -> str:
+    """Return why unclassified payments can change the money left."""
+    noun, _ = _period_nouns(overview)
+    return (
+        f"Nogle betalinger i {noun} er endnu ikke placeret i en kategori. "
+        "Penge tilbage medregner dem ikke, så beløbet kan ændre sig, "
+        "når de bliver placeret."
+    )
 
 
 def _coverage(overview: MonthlyOverview, period: str) -> Notice:
     """Return why figures are incomplete, or why there are none for `period`."""
     if incomplete_months(overview.coverage):
         return Notice("explanation/coverage_months.html")
-    one_month = overview.context.first_month == overview.context.last_month
-    noun, other = ("måneden", "måned") if one_month else ("perioden", "periode")
+    noun, other = _period_nouns(overview)
     return section(
         "coverage",
         "Hvorfor der ingen tal er",
@@ -56,7 +69,11 @@ def explanation_notices(overview: MonthlyOverview, period: str) -> tuple[Notice,
                 section(
                     "unclassified",
                     "Betalinger uden kategori",
-                    (Paragraph(_UNCLASSIFIED, {"id": "explanation-unclassified"}),),
+                    (
+                        Paragraph(
+                            _unclassified(overview), {"id": "explanation-unclassified"}
+                        ),
+                    ),
                 ),
             ),
         ),
