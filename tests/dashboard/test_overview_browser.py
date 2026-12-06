@@ -1134,3 +1134,30 @@ def test_moving_and_clicking_elsewhere_after_a_tap_keeps_the_range(
 
     expect_months(page, "2026-04", "2026-04")
     expect(_timeline(page).get_by_text("oktober 2026", exact=True)).to_be_hidden()
+
+
+def _luminance(css_colour: str) -> float:
+    """Return the relative luminance of an `rgb(r, g, b)` colour (WCAG 2.2)."""
+    channels = [int(part) / 255 for part in re.findall(r"\d+", css_colour)[:3]]
+    linear = [
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def test_the_chosen_months_stand_out_from_the_rest(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A sighted reader sees the range, not only a screen reader: a chosen
+    # month's fill has at least 3:1 contrast with an unchosen one (WCAG 2.2
+    # SC 1.4.11, non-text contrast). The page opens on 2026-10 alone.
+    log_in(page, long_history)
+
+    def fill(name: str) -> str:
+        month = _timeline(page).get_by_role("button", name=name, exact=True)
+        return month.evaluate("m => getComputedStyle(m).backgroundColor")
+
+    chosen, other = (_luminance(fill(name)) for name in ("oktober 2026", "maj 2026"))
+    ratio = (max(chosen, other) + 0.05) / (min(chosen, other) + 0.05)
+    assert ratio >= 3, f"the chosen month's fill contrasts only {ratio:.2f}:1"
