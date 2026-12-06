@@ -174,7 +174,7 @@ EXIT_REFUSED_ENVIRONMENT: Final = 4
 EXIT_VERIFICATION_FAILED: Final = 5
 # The shell's status for a command stopped by Ctrl+C: 128 + SIGINT.
 EXIT_INTERRUPTED: Final = 130
-# Set to anything, it lets Ctrl+C show its traceback.
+# Set to any non-empty value, it lets Ctrl+C show its traceback.
 DEBUG_VARIABLE: Final = "BUDGET_DEBUG"
 # What Ctrl+C says of a command with more to say than that it stopped.
 _STOPPED: Final = {"sort": "sorting stopped; every answer saved so far is kept."}
