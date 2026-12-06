@@ -96,6 +96,15 @@ def test_a_fresh_visit_pins_the_current_publication_every_account_and_this_month
     )
 
 
+def test_the_month_pickers_are_labelled_fra_and_til(client: TestClient) -> None:
+    html = client.get("/").text
+
+    assert (
+        re.search(r'<label[^>]*for="first_month"[^>]*>Fra</label>', html) is not None,
+        re.search(r'<label[^>]*for="last_month"[^>]*>Til</label>', html) is not None,
+    ) == (True, True), "the month pickers are not labelled 'Fra' and 'Til'"
+
+
 def test_a_fresh_page_names_the_fully_pinned_history_entry(
     client: TestClient,
 ) -> None:
