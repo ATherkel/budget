@@ -72,11 +72,10 @@ def report_publication(gold: GoldRepository, *, is_current: bool) -> ReportPubli
     )
 
 
-def _figures(
-    gold: GoldRepository, month: ReportingMonth, account_ids: Collection[str]
-) -> Figures:
-    """Return the figures of `month`'s transactions on `account_ids`."""
-    start, end = first_day(month), last_day(month)
+def _figures(gold: GoldRepository, context: ReportContext) -> Figures:
+    """Return the figures of the transactions `context` selects, over its range."""
+    account_ids = context.account_ids
+    start, end = first_day(context.first_month), last_day(context.last_month)
     return figures(
         gold.transactions(start_date=start, end_date=end, account_ids=account_ids),
         gold.category_allocations(
@@ -137,11 +136,7 @@ def monthly_overview(
         context.last_month,
         context.reference_date,
     )
-    known = (
-        UNKNOWN
-        if judged.coverage.status == "no_data"
-        else _figures(gold, context.last_month, context.account_ids)
-    )
+    known = UNKNOWN if judged.coverage.status == "no_data" else _figures(gold, context)
     return MonthlyOverview(
         context=context,
         publication=report_publication(gold, is_current=is_current),
@@ -158,7 +153,7 @@ def monthly_overview(
             {a.account_id: a.display_name for a in accounts},
             row_classifications(
                 gold,
-                start_date=first_day(context.last_month),
+                start_date=first_day(context.first_month),
                 end_date=last_day(context.last_month),
                 account_ids=context.account_ids,
             ),
