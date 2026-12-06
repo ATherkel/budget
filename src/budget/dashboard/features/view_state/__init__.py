@@ -108,7 +108,10 @@ def selection_form(
         "reference_date": chosen.reference_date.isoformat(),
         "accounts": options.accounts,
         "account_inputs": account_inputs(account_ids, chosen.accounts),
-        "month_options": month_options(
+        "first_month_options": month_options(
+            options.first_month, options.last_month, chosen.months.first
+        ),
+        "last_month_options": month_options(
             options.first_month, options.last_month, chosen.months.last
         ),
         "shortcuts": account_shortcuts(account_ids, selecting),
