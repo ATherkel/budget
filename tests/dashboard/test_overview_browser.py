@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """Real-browser dashboard behavior that HTTP response assertions cannot prove."""
 
+import math
 import os
 import re
 import socket
@@ -47,10 +48,27 @@ def dashboard(tmp_path: Path) -> Iterator[BrowserDashboard]:
 @pytest.fixture
 def long_history(tmp_path: Path) -> Iterator[BrowserDashboard]:
     """Serve 22 selectable months: snapshots from 2025-01, a clock in 2026-10."""
+    yield from _history_from(
+        tmp_path, ReportingMonth(2025, 1), datetime(2026, 10, 20, 12, tzinfo=UTC)
+    )
+
+
+@pytest.fixture
+def no_january(tmp_path: Path) -> Iterator[BrowserDashboard]:
+    """Serve 2025-03 through 2025-10: selectable months with no January."""
+    yield from _history_from(
+        tmp_path, ReportingMonth(2025, 3), datetime(2025, 10, 20, 12, tzinfo=UTC)
+    )
+
+
+def _history_from(
+    tmp_path: Path, first_month: ReportingMonth, now: datetime
+) -> Iterator[BrowserDashboard]:
+    """Serve the worked example with an extra snapshot at `first_month`."""
     profile = dashboard_profile(tmp_path)
     first = MonthlyBalanceSnapshot(
         account_id=CURRENT,
-        month=ReportingMonth(2025, 1),
+        month=first_month,
         opening_balance=None,
         closing_balance=None,
         coverage="no_data",
@@ -59,7 +77,7 @@ def long_history(tmp_path: Path) -> Iterator[BrowserDashboard]:
     records = replace(RECORDS, monthly_balances=(first, *RECORDS.monthly_balances))
     with GoldStore(profile) as store:
         store.publish(GoldResult(PUBLICATION, records), RECIPE, CONFIGURATION)
-    yield from _serve(profile, datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
+    yield from _serve(profile, now)
 
 
 def _serve(profile: Profile, now: datetime) -> Iterator[BrowserDashboard]:
@@ -1140,7 +1158,8 @@ def _luminance(css_colour: str) -> float:
     """Return the relative luminance of an `rgb(r, g, b)` colour (WCAG 2.2)."""
     channels = [int(part) / 255 for part in re.findall(r"\d+", css_colour)[:3]]
     linear = [
-        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+        c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+        for c in channels
     ]
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
@@ -1156,8 +1175,26 @@ def test_the_chosen_months_stand_out_from_the_rest(
 
     def fill(name: str) -> str:
         month = _timeline(page).get_by_role("button", name=name, exact=True)
-        return month.evaluate("m => getComputedStyle(m).backgroundColor")
+        return str(month.evaluate("m => getComputedStyle(m).backgroundColor"))
 
     chosen, other = (_luminance(fill(name)) for name in ("oktober 2026", "maj 2026"))
     ratio = (max(chosen, other) + 0.05) / (min(chosen, other) + 0.05)
     assert ratio >= 3, f"the chosen month's fill contrasts only {ratio:.2f}:1"
+
+
+def test_the_first_month_names_its_year_when_no_january_is_selectable(
+    page: Page,
+    no_january: BrowserDashboard,
+) -> None:
+    # Year labels mark January, and the first month too: a household whose
+    # months start in March 2025 still sees which year the line shows.
+    log_in(page, no_january)
+    months = _timeline(page).get_by_role("button")
+    expect(months).to_have_count(8)
+
+    label = _timeline(page).get_by_text("2025", exact=True)
+    expect(label).to_have_count(1)
+    first_box, label_box = months.first.bounding_box(), label.bounding_box()
+    assert first_box is not None
+    assert label_box is not None
+    assert abs(first_box["x"] - label_box["x"]) <= 2, "the year is not over March"
