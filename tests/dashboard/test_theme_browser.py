@@ -40,6 +40,18 @@ def page_shades(page: Page) -> tuple[Shade, Shade]:
     return shade(background), shade(text)
 
 
+def native_text_shade(page: Page) -> Shade:
+    """Shade of the browser's own text colour for the scheme in use."""
+    return shade(
+        page.evaluate(
+            "() => { const probe = document.createElement('span');"
+            " probe.style.color = 'CanvasText'; document.body.append(probe);"
+            " const colour = getComputedStyle(probe).color; probe.remove();"
+            " return colour; }"
+        )
+    )
+
+
 @contextmanager
 def screen_set_to(browser: Browser, os_scheme: Scheme) -> Iterator[Page]:
     """A browser tab whose operating system prefers `os_scheme`."""
@@ -53,6 +65,7 @@ def screen_set_to(browser: Browser, os_scheme: Scheme) -> Iterator[Page]:
 @pytest.mark.parametrize(
     ("os_scheme", "background", "text"),
     [("light", "light", "dark"), ("dark", "dark", "light")],
+    ids=["light OS", "dark OS"],
 )
 def test_the_page_follows_the_operating_system_colour_scheme(
     browser: Browser,
@@ -64,12 +77,17 @@ def test_the_page_follows_the_operating_system_colour_scheme(
     with screen_set_to(browser, os_scheme) as screen:
         screen.goto(f"{dashboard.url}/login")
 
-        assert page_shades(screen) == (background, text)
+        # Native controls and scrollbars draw their text like the page's.
+        assert (page_shades(screen), native_text_shade(screen)) == (
+            (background, text),
+            text,
+        )
 
 
 @pytest.mark.parametrize(
     ("os_scheme", "chosen", "background_and_text"),
     [("dark", "light", ("light", "dark")), ("light", "dark", ("dark", "light"))],
+    ids=["dark OS, light chosen", "light OS, dark chosen"],
 )
 def test_a_chosen_scheme_on_the_page_overrides_the_operating_system(
     browser: Browser,
