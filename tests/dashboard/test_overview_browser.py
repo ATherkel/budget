@@ -1085,3 +1085,32 @@ def test_arrow_keys_on_a_handle_move_that_end_by_a_month(
         "0",
         "0",
     ), "a handle cannot be reached with Tab"
+
+
+def test_without_scripts_fra_and_til_choose_the_range(
+    browser: Browser,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: without JavaScript the page still shows the "Fra" and
+    # "Til" dropdowns. A reader picks with them and submits the form.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, java_script_enabled=False
+    )
+    page = context.new_page()
+    try:
+        page.goto(f"{long_history.url}/login")
+        page.get_by_label("Adgangskode").fill(HOUSEHOLD_PHRASE)
+        page.get_by_role("button", name="Log ind").click()
+        expect(page.get_by_role("heading", name="Oversigt")).to_be_visible()
+
+        expect(_timeline(page)).to_have_count(0)
+        page.get_by_label("Fra", exact=True).select_option("2026-03")
+        page.get_by_label("Til", exact=True).select_option("2026-05")
+        page.get_by_role("button", name="Vis rapport").click()
+
+        expect(page).to_have_url(re.compile(r"first_month=2026-03&last_month=2026-05"))
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "marts\N{EN DASH}maj 2026"
+        )
+    finally:
+        context.close()
