@@ -16,12 +16,12 @@ import uvicorn
 from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
 
 from budget.dashboard import create_app
-from budget.gold import GoldResult
+from budget.gold import GoldResult, MonthlyBalanceSnapshot, ReportingMonth
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.gold.publishing import CONFIGURATION, RECIPE
-from tests.gold.worked_example import PUBLICATION, RECORDS
+from tests.gold.worked_example import CURRENT, PUBLICATION, RECORDS
 
 NOW = datetime(2026, 5, 31, 22, 30, tzinfo=UTC)
 
@@ -41,14 +41,36 @@ def dashboard(tmp_path: Path) -> Iterator[BrowserDashboard]:
         for publication_id in (1, 2):
             published = replace(PUBLICATION, publication_id=publication_id)
             store.publish(GoldResult(published, RECORDS), RECIPE, CONFIGURATION)
+    yield from _serve(profile, NOW)
 
+
+@pytest.fixture
+def long_history(tmp_path: Path) -> Iterator[BrowserDashboard]:
+    """Serve 22 selectable months: snapshots from 2025-01, a clock in 2026-10."""
+    profile = dashboard_profile(tmp_path)
+    first = MonthlyBalanceSnapshot(
+        account_id=CURRENT,
+        month=ReportingMonth(2025, 1),
+        opening_balance=None,
+        closing_balance=None,
+        coverage="no_data",
+        late_bookings_settled=True,
+    )
+    records = replace(RECORDS, monthly_balances=(first, *RECORDS.monthly_balances))
+    with GoldStore(profile) as store:
+        store.publish(GoldResult(PUBLICATION, records), RECIPE, CONFIGURATION)
+    yield from _serve(profile, datetime(2026, 10, 20, 12, 0, tzinfo=UTC))
+
+
+def _serve(profile: Profile, now: datetime) -> Iterator[BrowserDashboard]:
+    """Serve the dashboard of `profile` with its clock at `now`."""
     socket_number = socket.socket()
     socket_number.bind(("127.0.0.1", 0))
     port = int(socket_number.getsockname()[1])
     socket_number.close()
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(profile, clock=lambda: NOW),
+            create_app(profile, clock=lambda: now),
             host="127.0.0.1",
             port=port,
             log_level="error",
@@ -108,8 +130,10 @@ def choose_months(page: Page, first: str, last: str) -> None:
         page.get_by_label("Fra", exact=True).count(),
         page.get_by_label("Til", exact=True).count(),
     ) == (1, 1), "the form offers no 'Fra' and 'Til' month pickers"
-    page.get_by_label("Fra", exact=True).select_option(first)
-    page.get_by_label("Til", exact=True).select_option(last)
+    # With scripts the timeline hides the selects; choosing them directly
+    # still sends the change the timeline would.
+    page.get_by_label("Fra", exact=True).select_option(first, force=True)
+    page.get_by_label("Til", exact=True).select_option(last, force=True)
     page.wait_for_function(
         f"location.search.includes('first_month={first}&last_month={last}')"
     )
@@ -585,8 +609,7 @@ def test_advanced_mode_is_keyboard_accessible_and_survives_history(
     )
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.get_by_role("group", name="Visning")).to_be_visible()
-    expect(page.get_by_label("Fra", exact=True)).to_be_visible()
-    expect(page.get_by_label("Til", exact=True)).to_be_visible()
+    expect(_timeline(page)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     rent = page.get_by_role("link", name="Rent")
@@ -795,3 +818,51 @@ def test_a_summary_card_opens_by_click_and_by_keyboard_and_fits_a_phone(
 
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _timeline(page: Page) -> Locator:
+    """Return the timeline that replaces "Fra" and "Til" when scripts run."""
+    return page.get_by_role("group", name="Periode")
+
+
+def test_every_selectable_month_lies_on_one_line_that_fits_a_phone(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: 2025-01 through 2026-10 is 22 months on one line at
+    # 360px, no horizontal scrolling, with year labels marking January.
+    page.set_viewport_size({"width": 360, "height": 800})
+    log_in(page, long_history)
+    months = _timeline(page).get_by_role("button")
+    expect(months).to_have_count(22)
+
+    boxes = [m.bounding_box() or {"x": -1, "y": -1, "width": 0} for m in months.all()]
+    tops = {round(box["y"]) for box in boxes}
+    # Inside the viewport, so a timeline that scrolls or clips its own
+    # months fails even though the page itself does not scroll.
+    inside = all(box["x"] >= 0 and box["x"] + box["width"] <= 360 for box in boxes)
+    januaries = [
+        _timeline(page).get_by_role("button", name=f"januar {year}", exact=True)
+        for year in (2025, 2026)
+    ]
+    labels = [
+        _timeline(page).get_by_text(str(year), exact=True) for year in (2025, 2026)
+    ]
+    starts = [
+        (
+            round((m.bounding_box() or {"x": -99})["x"]),
+            round((t.bounding_box() or {"x": 99})["x"]),
+        )
+        for m, t in zip(januaries, labels, strict=True)
+    ]
+    assert (
+        len(tops),
+        inside,
+        page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+        [abs(month - label) <= 2 for month, label in starts],
+        # The selects stay in the form, hidden: the timeline writes them.
+        page.locator("#first_month, #last_month").count(),
+        page.get_by_label("Fra", exact=True).is_visible(),
+    ) == (1, True, True, [True, True], 2, False), (
+        "the months are not one line of 22 under year labels in place of Fra/Til"
+    )

@@ -264,7 +264,7 @@ def test_scripts_and_styles_are_addressed_by_their_content(
             *("tables.css", "states.css", "login/login.css"),
             *("view_state/selection.css",),
             *("overview/overview.css", "report/report.css"),
-            *("htmx.min.js", "app.js"),
+            *("htmx.min.js", "app.js", "timeline.js"),
         )
     }
 
