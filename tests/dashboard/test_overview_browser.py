@@ -884,3 +884,32 @@ def test_one_tap_selects_that_month_alone(
     expect(_timeline(page).locator("[aria-pressed=true]")).to_have_accessible_name(
         "august 2026"
     )
+
+
+def test_a_second_tap_stretches_the_range_and_the_next_starts_over(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: tapping 2026-04 then 2026-10 selects April through
+    # October; the next tap starts over. A second tap before the first
+    # stretches backwards, and Enter taps as a click does.
+    log_in(page, long_history)
+
+    def tap(name: str) -> None:
+        _timeline(page).get_by_role("button", name=name, exact=True).click()
+
+    tap("april 2026")
+    expect_months(page, "2026-04", "2026-04")
+    _timeline(page).get_by_role("button", name="oktober 2026", exact=True).focus()
+    page.keyboard.press("Enter")
+    expect_months(page, "2026-04", "2026-10")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_count(7)
+
+    tap("juni 2026")
+    expect_months(page, "2026-06", "2026-06")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_count(1)
+    tap("februar 2026")
+    expect_months(page, "2026-02", "2026-06")
+    expect(page.locator("#report-ready-title")).to_have_text(
+        "februar\N{EN DASH}juni 2026"
+    )
