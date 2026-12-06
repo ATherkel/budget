@@ -2346,6 +2346,7 @@ class FilterTests(unittest.TestCase):
             ):
                 profile_file = _sortable(Path(directory))
                 _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+                before = _saved(profile_file)
 
                 _, stdout, _ = sort(profile_file, f"groceries\n{typed}8\nq\n")
 
@@ -2353,6 +2354,7 @@ class FilterTests(unittest.TestCase):
                 assert len(shown) == 2
                 assert shown[1] == shown[0]
                 assert refusal is None or refusal in stdout.splitlines()
+                assert _saved(profile_file) == before
 
     def test_a_filter_matching_none_of_the_group_cannot_apply_and_names_filters(
         self,
