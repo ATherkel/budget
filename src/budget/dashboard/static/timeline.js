@@ -17,12 +17,23 @@ const buildTimeline = (first, last) => {
   timeline.setAttribute("aria-label", "Periode");
   timeline.style.gridTemplateColumns = `repeat(${months.length}, minmax(0, 1fr))`;
 
+  // A year label over the first month and over each January, spanning at
+  // most six months and never past the line's end or into the next year.
+  const startsYear = (index) => index === 0 || months[index].value.endsWith("-01");
+  const yearSpan = (index) => {
+    let span = 1;
+    while (span < 6 && index + span < months.length && !startsYear(index + span)) {
+      span += 1;
+    }
+    return span;
+  };
+
   months.forEach((month, index) => {
-    if (month.value.endsWith("-01")) {
+    if (startsYear(index)) {
       const year = document.createElement("span");
       year.className = "timeline-year";
       year.textContent = month.value.slice(0, 4);
-      year.style.gridColumn = `${index + 1} / span 6`;
+      year.style.gridColumn = `${index + 1} / span ${yearSpan(index)}`;
       timeline.append(year);
     }
     const button = document.createElement("button");
