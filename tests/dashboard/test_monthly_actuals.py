@@ -211,6 +211,18 @@ def test_the_explanation_names_each_incomplete_month_of_a_range_by_its_own_month
     ) == (True, True), "an incomplete month is not named by its own month"
 
 
+def test_the_coverage_note_of_a_range_names_each_incomplete_account_once(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": Joint current is
+    # partial in both months, and is still one account.
+    note = report_range(client, "2026-02", "2026-03").text_of("coverage-note") or ""
+
+    assert note.count("Joint current") == 1, (
+        f"the coverage note names an account once per incomplete month: {note!r}"
+    )
+
+
 def test_an_older_address_naming_one_month_opens_that_month_alone(
     client: TestClient,
 ) -> None:
