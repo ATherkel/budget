@@ -53,7 +53,8 @@ serves no page of its own, such as `view_state` (the month, mode and account pic
 it include its templates. A feature's templates are named
 `<folder>/<file>.html`, and `base.html` links every stylesheet in its folder
 and loads every script in its `<head>`, so adding a feature with its own page
-edits no shared file. `theme` adds no routes either: `base.html` includes its
+edits no shared file. Such a script runs before the page body exists, so it
+waits for `DOMContentLoaded` before it touches the page. `theme` adds no routes either: `base.html` includes its
 light/dark toggle in every page header, and a dashboard without it follows the
 system's colour scheme. Helpers more than one feature uses live in the
 `budget.dashboard.display` package, the pinned address every page links by
