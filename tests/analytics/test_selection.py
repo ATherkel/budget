@@ -95,7 +95,8 @@ def _context(*account_ids: str, month: ReportingMonth = FEBRUARY) -> ReportConte
     return ReportContext(
         publication_id=1,
         account_ids=frozenset(account_ids),
-        month=month,
+        first_month=month,
+        last_month=month,
         reference_date=REFERENCE_DATE,
     )
 
@@ -163,4 +164,4 @@ def test_the_first_selectable_month_is_valid() -> None:
         GOLD, _context(CURRENT, month=ReportingMonth(2026, 1)), is_current=True
     )
 
-    assert report.context.month == ReportingMonth(2026, 1)
+    assert report.context.last_month == ReportingMonth(2026, 1)

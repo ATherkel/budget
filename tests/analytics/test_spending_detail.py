@@ -52,7 +52,8 @@ def _context(month: int, reference_date: date = date(2026, 5, 14)) -> ReportCont
     return ReportContext(
         publication_id=1,
         account_ids=BOTH,
-        month=ReportingMonth(2026, month),
+        first_month=ReportingMonth(2026, month),
+        last_month=ReportingMonth(2026, month),
         reference_date=reference_date,
     )
 

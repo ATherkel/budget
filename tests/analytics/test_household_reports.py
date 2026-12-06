@@ -94,7 +94,8 @@ def test_account_activity_reads_current_and_superseded_pinned_publications(
     old_context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
     current_context = replace(old_context, publication_id=2)
@@ -159,7 +160,8 @@ def test_a_pinned_overview_turns_not_current_once_a_newer_build_is_current(
     pinned = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current"}),
-        month=ReportingMonth(2026, 4),
+        first_month=ReportingMonth(2026, 4),
+        last_month=ReportingMonth(2026, 4),
         reference_date=date(2026, 5, 14),
     )
     p1 = ReportPublication(
@@ -196,7 +198,8 @@ def test_a_report_data_object_survives_a_read_only_request_scope(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -219,7 +222,8 @@ def test_closed_store_lifecycle_errors_propagate_from_reports(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
     gold_store.close()
@@ -245,7 +249,8 @@ def test_read_only_reports_keep_superseded_and_deleted_recovery(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -310,7 +315,8 @@ def test_monthly_overview_keeps_reading_a_superseded_pipeline_page(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 6),
+        first_month=ReportingMonth(2026, 6),
+        last_month=ReportingMonth(2026, 6),
         reference_date=date(2026, 6, 3),
     )
 
@@ -343,7 +349,8 @@ def test_diagnostics_keeps_reading_a_superseded_pipeline_page(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 3),
+        first_month=ReportingMonth(2026, 3),
+        last_month=ReportingMonth(2026, 3),
         reference_date=date(2026, 5, 14),
     )
 
@@ -377,7 +384,8 @@ def test_an_unavailable_pinned_result_offers_the_current_id(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -401,7 +409,8 @@ def test_unavailable_diagnostics_offers_the_current_id(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current"}),
-        month=ReportingMonth(2026, 3),
+        first_month=ReportingMonth(2026, 3),
+        last_month=ReportingMonth(2026, 3),
         reference_date=date(2026, 5, 14),
     )
 
@@ -441,7 +450,8 @@ def test_unavailable_overview_without_current_offers_no_replacement(
     context = ReportContext(
         publication_id=42,
         account_ids=frozenset({"joint-current"}),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -461,7 +471,8 @@ def test_context_reports_keep_the_existing_selection_failure(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset(),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -479,7 +490,8 @@ def test_diagnostics_keeps_the_existing_selection_failure(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset(),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
 
@@ -508,7 +520,8 @@ def test_as_known_at_uses_the_known_date_in_copenhagen(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset({"joint-current", "joint-savings"}),
-        month=ReportingMonth(2026, 7),
+        first_month=ReportingMonth(2026, 7),
+        last_month=ReportingMonth(2026, 7),
         reference_date=date(2026, 5, 14),
     )
 

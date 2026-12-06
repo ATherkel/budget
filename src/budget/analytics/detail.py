@@ -30,11 +30,11 @@ def _scope_months(
 ) -> tuple[ReportingMonth, ReportingMonth]:
     """Return the first and last month of `scope`: January through the month."""
     first = (
-        ReportingMonth(context.month.year, 1)
+        ReportingMonth(context.last_month.year, 1)
         if scope == "year_to_date"
-        else context.month
+        else context.last_month
     )
-    return first, context.month
+    return first, context.last_month
 
 
 def _subject_categories(

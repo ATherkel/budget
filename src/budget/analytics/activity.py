@@ -96,8 +96,8 @@ def _activity_rows(
     context: ReportContext,
 ) -> tuple[ActivityRow, ...]:
     """Return selected transactions and the public account of a Transfer's other leg."""
-    month_start = first_day(context.month)
-    month_end = last_day(context.month)
+    month_start = first_day(context.last_month)
+    month_end = last_day(context.last_month)
     selected = gold.transactions(
         start_date=month_start,
         end_date=month_end,
@@ -173,12 +173,12 @@ def account_activity(
     judged = trust(
         accounts,
         rows,
-        context.month,
+        context.last_month,
         context.reference_date,
     )
-    month_start = first_day(context.month)
-    month_end = last_day(context.month)
-    snapshots = {row.account_id: row for row in rows if row.month == context.month}
+    month_start = first_day(context.last_month)
+    month_end = last_day(context.last_month)
+    snapshots = {row.account_id: row for row in rows if row.month == context.last_month}
     incomplete = {row.account_id: row.status for row in judged.coverage.account_months}
 
     def account(

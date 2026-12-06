@@ -38,7 +38,8 @@ def _overview(
     context = ReportContext(
         publication_id=1,
         account_ids=frozenset(account_ids or (CURRENT, SAVINGS)),
-        month=ReportingMonth(2026, month),
+        first_month=ReportingMonth(2026, month),
+        last_month=ReportingMonth(2026, month),
         reference_date=date(2026, 5, 14),
     )
     return monthly_overview(gold, context, is_current=True)

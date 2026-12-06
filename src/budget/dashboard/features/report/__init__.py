@@ -87,7 +87,8 @@ def _read_activity(
         context = ReportContext(
             publication_id=publication_id,
             account_ids=frozenset(accounts),
-            month=parse_month(month),
+            first_month=parse_month(month),
+            last_month=parse_month(month),
             reference_date=reference_date,
         )
         with GoldStore(dashboard.profile, read_only=True) as store:
@@ -159,8 +160,8 @@ def render_report(
             "publication_id": answered.publication_id,
             "reference_date": answered.reference_date.isoformat(),
             "accounts": " ".join(sorted(answered.account_ids)),
-            "month": month_value(answered.month),
-            "month_label": month_label(answered.month),
+            "month": month_value(answered.last_month),
+            "month_label": month_label(answered.last_month),
             "overview": overview_report,
             "incomplete": [
                 account_month.display_name
@@ -169,7 +170,7 @@ def render_report(
             "activity": activity,
             "activity_accounts": account_rows(activity),
             "checks": checks_view(
-                diagnostics, month_label(answered.month), requested.view
+                diagnostics, month_label(answered.last_month), requested.view
             ),
             "reconciliation_cards": reconciliation_cards(diagnostics),
             "mode": requested.view.mode,

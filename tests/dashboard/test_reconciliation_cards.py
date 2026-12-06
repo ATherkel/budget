@@ -95,7 +95,8 @@ def test_opposing_differences_on_two_accounts_never_cancel_out() -> None:
     context = ReportContext(
         publication_id=PUBLICATION.publication_id,
         account_ids=frozenset((CURRENT, SAVINGS)),
-        month=ReportingMonth(2026, 3),
+        first_month=ReportingMonth(2026, 3),
+        last_month=ReportingMonth(2026, 3),
         reference_date=date(2026, 5, 14),
     )
     report = diagnostics(GoldResult(PUBLICATION, RECORDS), context, is_current=True)
@@ -122,7 +123,8 @@ def test_a_month_without_evidence_reads_unknown_and_cannot_be_reconciled() -> No
     context = ReportContext(
         publication_id=PUBLICATION.publication_id,
         account_ids=frozenset((CURRENT,)),
-        month=ReportingMonth(2026, 6),
+        first_month=ReportingMonth(2026, 6),
+        last_month=ReportingMonth(2026, 6),
         reference_date=date(2026, 6, 3),
     )
     report = diagnostics(GoldResult(PUBLICATION, RECORDS), context, is_current=True)

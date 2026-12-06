@@ -105,7 +105,7 @@ def selected_accounts(
         "unknown_account": bool(unknown),
         # Gold contract invariant 13: never aggregate across currencies.
         "mixed_currencies": len({account.currency for account in selected}) > 1,
-        "month_out_of_range": not first_month <= context.month <= last_month,
+        "month_out_of_range": not first_month <= context.last_month <= last_month,
     }
     reasons = [rule for rule, is_broken in broken.items() if is_broken]
     reasons.extend(also_broken)
@@ -134,13 +134,13 @@ def monthly_overview(
     judged = trust(
         accounts,
         every_row(gold, context.account_ids),
-        context.month,
+        context.last_month,
         context.reference_date,
     )
     known = (
         UNKNOWN
         if judged.coverage.status == "no_data"
-        else _figures(gold, context.month, context.account_ids)
+        else _figures(gold, context.last_month, context.account_ids)
     )
     return MonthlyOverview(
         context=context,
@@ -158,8 +158,8 @@ def monthly_overview(
             {a.account_id: a.display_name for a in accounts},
             row_classifications(
                 gold,
-                start_date=first_day(context.month),
-                end_date=last_day(context.month),
+                start_date=first_day(context.last_month),
+                end_date=last_day(context.last_month),
                 account_ids=context.account_ids,
             ),
         ),

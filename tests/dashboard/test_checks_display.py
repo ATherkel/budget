@@ -25,7 +25,8 @@ MARCH_REPORT = diagnostics(
     ReportContext(
         publication_id=1,
         account_ids=frozenset({CURRENT, SAVINGS}),
-        month=MARCH,
+        first_month=MARCH,
+        last_month=MARCH,
         reference_date=date(2026, 5, 14),
     ),
     is_current=True,

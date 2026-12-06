@@ -43,7 +43,8 @@ def _context(
     return ReportContext(
         publication_id=publication_id,
         account_ids=frozenset(account_ids or (CURRENT,)),
-        month=ReportingMonth(2026, month),
+        first_month=ReportingMonth(2026, month),
+        last_month=ReportingMonth(2026, month),
         reference_date=reference_date,
     )
 

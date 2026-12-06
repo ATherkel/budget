@@ -35,7 +35,8 @@ def read_overview(
         context = ReportContext(
             publication_id=publication_id,
             account_ids=frozenset(accounts),
-            month=selected_month,
+            first_month=selected_month,
+            last_month=selected_month,
             reference_date=reference_date,
         )
         with GoldStore(dashboard.profile, read_only=True) as store:

@@ -35,7 +35,8 @@ def read_diagnostics(
         context = ReportContext(
             publication_id=publication_id,
             account_ids=frozenset(accounts),
-            month=parse_month(month),
+            first_month=parse_month(month),
+            last_month=parse_month(month),
             reference_date=reference_date,
         )
         with GoldStore(dashboard.profile, read_only=True) as store:
