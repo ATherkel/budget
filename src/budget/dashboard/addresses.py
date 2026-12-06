@@ -1,7 +1,7 @@
 # Copyright 2026 Therkel
 """Dashboard addresses: the pinned report and selection every page carries."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Self
 from urllib.parse import urlencode
@@ -126,10 +126,16 @@ def detail_url(
     answered: ReportContext,
     kind: str,
     subject_id: str,
-    scope: str = "month",
     *,
+    months: MonthRange | None = None,
     view: ViewState = DEFAULT_VIEW,
 ) -> str:
-    """Return the address of one subject's detail under the pinned `answered`."""
-    page = pinned_url(answered_address(answered), "/category", view=view)
-    return f"{page}&" + urlencode([(kind, subject_id), ("scope", scope)])
+    """Return the address of one subject's detail under the pinned `answered`.
+
+    `months` replaces the answered range, as a shortcut to another range does.
+    """
+    address = answered_address(answered)
+    if months is not None:
+        address = replace(address, months=months)
+    page = pinned_url(address, "/category", view=view)
+    return f"{page}&" + urlencode([(kind, subject_id)])

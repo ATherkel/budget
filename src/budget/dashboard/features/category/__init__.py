@@ -12,11 +12,11 @@ from jinja2.environment import TemplateModule
 from pydantic import Field, model_validator
 
 from budget.analytics import (
-    DetailScope,
     DetailSubject,
     HouseholdReports,
     InvalidSelectionError,
     PublicationUnavailableError,
+    ReportContext,
     SpendingDetail,
 )
 from budget.dashboard.addresses import (
@@ -26,7 +26,7 @@ from budget.dashboard.addresses import (
     pinned_url,
 )
 from budget.dashboard.display.classification import HEADINGS
-from budget.dashboard.display.links import switch_links
+from budget.dashboard.display.links import SwitchLink, switch_links
 from budget.dashboard.display.months import MonthRange, period_label
 from budget.dashboard.display.notices import newer_figures
 from budget.dashboard.display.text import incomplete_by_account
@@ -39,13 +39,8 @@ from budget.dashboard.features.category.display import (
 from budget.dashboard.features.errors import failure_fragment
 from budget.dashboard.features.view_state import ViewState, parse_view_state
 from budget.dashboard.reading import range_context
+from budget.gold import ReportingMonth
 from budget.gold.store import GoldStore
-
-# The periods a detail page switches between: scope, link id and label.
-_SCOPES = (
-    ("month", "scope-month", "Måned"),
-    ("year_to_date", "scope-year-to-date", "År til dato"),
-)
 
 
 @dataclass(frozen=True)
@@ -55,8 +50,39 @@ class DetailRequest:
     accounts: tuple[str, ...]
     months: MonthRange
     subject: DetailSubject
-    scope: DetailScope
     view: ViewState
+
+
+def _range_links(
+    answered: ReportContext, subject: DetailSubject, view: ViewState
+) -> list[SwitchLink]:
+    """Return the shortcuts to the last month alone and to the year to date.
+
+    The one whose range the page shows is marked as the current page.
+    """
+    last = answered.last_month
+    shortcuts = (
+        (MonthRange.of(last, last), "scope-month", "Måned"),
+        (
+            MonthRange.of(ReportingMonth(last.year, 1), last),
+            "scope-year-to-date",
+            "År til dato",
+        ),
+    )
+    return switch_links(
+        MonthRange.of(answered.first_month, last),
+        (
+            (
+                months,
+                link_id,
+                detail_url(
+                    answered, subject.kind, subject.id, months=months, view=view
+                ),
+                label,
+            )
+            for months, link_id, label in shortcuts
+        ),
+    )
 
 
 class DetailAddress(MonthsQuery):
@@ -67,7 +93,6 @@ class DetailAddress(MonthsQuery):
     account: list[str] = Field(default_factory=list)
     category: str | None = None
     group: str | None = None
-    scope: DetailScope = "month"
     mode: str = "simple"
     tab: str = "overview"
     comparison: str = "amounts"
@@ -91,7 +116,6 @@ class DetailAddress(MonthsQuery):
             tuple(self.account),
             self.months(),
             subject,
-            self.scope,
             parse_view_state(self.mode, self.tab, self.comparison),
         )
 
@@ -105,9 +129,7 @@ def _read_detail(
     try:
         context = range_context(pin, request.accounts, request.months)
         with GoldStore(dashboard.profile, read_only=True) as store:
-            return HouseholdReports(store).spending_detail(
-                context, request.subject, request.scope
-            )
+            return HouseholdReports(store).spending_detail(context, request.subject)
     except (InvalidSelectionError, PublicationUnavailableError) as error:
         return failure_fragment(dashboard, error)
 
@@ -133,29 +155,11 @@ def _render_detail(
         classification_headings=HEADINGS,
         rows=detail_rows(detail_report),
         title=f"{detail_report.name}, {period}",
-        scope_links=switch_links(
-            detail_report.scope,
-            (
-                (
-                    scope,
-                    link_id,
-                    detail_url(
-                        answered,
-                        subject.kind,
-                        subject.id,
-                        scope,
-                        view=request.view,
-                    ),
-                    label,
-                )
-                for scope, link_id, label in _SCOPES
-            ),
-        ),
+        scope_links=_range_links(answered, subject, request.view),
         group_url=detail_url(
             answered,
             "group",
             detail_report.group_id,
-            detail_report.scope,
             view=request.view,
         ),
         incomplete=incomplete_by_account(detail_report.coverage),
