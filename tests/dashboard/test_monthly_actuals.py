@@ -680,6 +680,51 @@ def test_the_trust_notes_read_as_quiet_danish_sentences_without_counts(
     )
 
 
+def test_a_range_outside_every_selected_accounts_history_names_its_period(
+    tmp_path: Path,
+) -> None:
+    # Person current starts in April, so February and March both lie outside
+    # its history; the sentences name the range, not only its last month.
+    profile = dashboard_profile(tmp_path)
+    with GoldStore(profile) as store:
+        store.publish(LATER_GOLD, RECIPE, CONFIGURATION)
+    client = TestClient(
+        create_app(profile, clock=lambda: datetime(2026, 5, 14, 10, tzinfo=UTC)),
+        follow_redirects=False,
+    )
+    login = client.post("/login", data={"passphrase": HOUSEHOLD_PHRASE})
+    assert login.status_code == 303, "the household passphrase did not log in"
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [PERSON],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text
+    fragment = read(response.text)
+    link = fragment.attributes("coverage-explanation").get("href") or ""
+    assert link, "the coverage note does not link its explanation"
+    explained = read(client.get(link).text)
+
+    period = "februar\N{EN DASH}marts 2026"
+    assert (
+        fragment.text_of("coverage-note"),
+        explained.text_of("explanation-coverage"),
+    ) == (
+        f"Ingen af de valgte konti har historik i {period}. Hvorfor der ingen tal er",
+        (
+            f"Ingen af de valgte konti har historik i {period}, så der er "
+            "ingen tal for perioden. Vælg en anden periode eller andre konti."
+        ),
+    ), "a range's no-history sentences do not name its period"
+
+
 def test_a_month_outside_every_selected_accounts_history_says_so_on_both_pages(
     tmp_path: Path,
 ) -> None:
