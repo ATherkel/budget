@@ -96,6 +96,22 @@ changes.
 - Account activity: balances and transfer activity.
 - Trend view: month-over-month totals.
 
+## Selection Panel
+
+The month control sits at the top of the selection panel, above the accounts.
+It selects one contiguous [range of months](report-contract.md#reportcontext):
+a single horizontal timeline of every selectable month, with year labels at
+January and no scrolling on a phone or a desktop. A tap selects one month, a
+second tap stretches the range to it, and the next tap starts over; pressing
+and sliding selects from the press to the release; both ends can be dragged.
+Without JavaScript the control is two dropdowns, “Fra” and “Til”, in the same
+form. The range is in the page address, and an address with a single month
+opens as that month alone.
+
+The overview and the category detail report the whole range; “Detaljer” and
+“Kontrol” report its last month. On the category detail page, “År til dato”
+is a shortcut that sets the range to January through its last month.
+
 ## “Enkel” and “Avanceret”
 
 “Enkel” is the calm monthly overview, with category investigation on demand.
