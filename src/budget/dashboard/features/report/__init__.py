@@ -26,7 +26,12 @@ from budget.dashboard.addresses import (
     pinned_url,
 )
 from budget.dashboard.display.links import switch_links
-from budget.dashboard.display.months import MonthRange, month_label, month_value
+from budget.dashboard.display.months import (
+    MonthRange,
+    month_label,
+    month_value,
+    period_label,
+)
 from budget.dashboard.display.text import incomplete_months
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.checks import read_diagnostics
@@ -154,6 +159,7 @@ def render_report(
             "accounts": " ".join(sorted(answered.account_ids)),
             "month": month_value(answered.last_month),
             "month_label": month_label(answered.last_month),
+            "period_label": period_label(answered.first_month, answered.last_month),
             "overview": overview_report,
             "incomplete": [
                 account_month.display_name

@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from jinja2.environment import TemplateModule
 
 from budget.dashboard.addresses import PinnedQuery, answered_url
-from budget.dashboard.display.months import MonthRange, month_label
+from budget.dashboard.display.months import MonthRange, month_label, period_label
 from budget.dashboard.display.text import incomplete_months
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.explanation.display import (
@@ -36,9 +36,11 @@ def _render_explanation(
         failure = templates.get_template("explanation/explanation_failure.html")
         return failure.render(failure=overview_report)
     page = templates.get_template("explanation/explanation.html")
-    label = month_label(overview_report.context.last_month)
+    answered = overview_report.context
+    label = month_label(answered.last_month)
+    period = period_label(answered.first_month, answered.last_month)
     return page.render(
-        heading=f"Om tallene for {label}",
+        heading=f"Om tallene for {period}",
         overview=overview_report,
         notices=explanation_notices(overview_report, label),
         incomplete_months=incomplete_months(overview_report.coverage),
