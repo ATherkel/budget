@@ -56,6 +56,16 @@ def _context(
     )
 
 
+def test_a_range_reports_the_activity_of_its_last_month_alone() -> None:
+    # report-contract.md, "Account Activity": the range's last_month.
+    february_to_march = replace(_context(3), first_month=ReportingMonth(2026, 2))
+
+    report = account_activity(GOLD, february_to_march, is_current=True)
+
+    march = account_activity(GOLD, _context(3), is_current=True)
+    assert report == replace(march, context=february_to_march)
+
+
 def test_an_activity_row_names_what_classified_it_and_its_category_and_group() -> None:
     # February's groceries at NETTO, current-05, decided by the rule r-netto.
     by_rule = Classification("rule", rule_ids=("r-netto",))

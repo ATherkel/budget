@@ -416,6 +416,16 @@ def test_reconciliation_keeps_components_and_reports_zero_and_opening_gap() -> N
     )
 
 
+def test_a_range_reports_the_diagnostics_of_its_last_month_alone() -> None:
+    # report-contract.md, "Diagnostics": the range's last_month alone.
+    february_to_march = replace(_context(3), first_month=ReportingMonth(2026, 2))
+
+    report = diagnostics(GOLD, february_to_march, is_current=True)
+
+    march = diagnostics(GOLD, _context(3), is_current=True)
+    assert report == replace(march, context=february_to_march)
+
+
 def test_complete_reconciliation_keeps_every_approved_component() -> None:
     transactions = (
         _transaction("income", date(2026, 3, 2), 1, "1500.00", "income"),
