@@ -35,13 +35,17 @@ const buildTimeline = (first, last) => {
 
   const buttons = Array.from(timeline.querySelectorAll(".timeline-month"));
 
+  // Mark the months from `low` through `high` as chosen.
+  const markRange = (low, high) => {
+    buttons.forEach((button, index) => {
+      button.setAttribute("aria-pressed", String(low <= index && index <= high));
+    });
+  };
+
   // Mark the months from "Fra" through "Til" as chosen.
   const mark = () => {
-    buttons.forEach((button, index) => {
-      const value = months[index].value;
-      const chosen = first.value <= value && value <= last.value;
-      button.setAttribute("aria-pressed", String(chosen));
-    });
+    const values = months.map((month) => month.value);
+    markRange(values.indexOf(first.value), values.indexOf(last.value));
   };
 
   // Write the range into the selects and send the change the form listens for.
@@ -67,8 +71,52 @@ const buildTimeline = (first, last) => {
     }
   };
 
+  // Pressing a month and sliding off it sweeps a range: where the press began
+  // is one end and where it is let go is the other. While sliding, the range
+  // fills in and a label names the month under the pointer. Only letting go
+  // writes the selects, so a sweep fetches one report.
+  const probe = document.createElement("span");
+  probe.className = "timeline-probe";
+  probe.hidden = true;
+  timeline.append(probe);
+
+  const indexAt = (x) => {
+    const index = buttons.findIndex((b) => x < b.getBoundingClientRect().right);
+    return index === -1 ? buttons.length - 1 : index;
+  };
+
+  let press = null;
+  timeline.addEventListener("pointerdown", (event) => {
+    const start = buttons.indexOf(event.target);
+    press = start === -1 ? null : { start, end: start, swept: false };
+  });
+  document.addEventListener("pointermove", (event) => {
+    if (press === null) {
+      return;
+    }
+    press.end = indexAt(event.clientX);
+    press.swept ||= press.end !== press.start;
+    if (press.swept) {
+      probe.textContent = months[press.end].label;
+      probe.hidden = false;
+      markRange(Math.min(press.start, press.end), Math.max(press.start, press.end));
+    }
+  });
+  document.addEventListener("pointerup", () => {
+    if (press?.swept) {
+      anchor = null;
+      choose(Math.min(press.start, press.end), Math.max(press.start, press.end));
+    }
+    probe.hidden = true;
+  });
+
   buttons.forEach((button, index) => {
-    button.addEventListener("click", () => tap(index));
+    button.addEventListener("click", (event) => {
+      // A pointer click that ends a sweep is not a tap; Enter's click is.
+      if (event.detail === 0 || !press?.swept) {
+        tap(index);
+      }
+    });
   });
   mark();
 

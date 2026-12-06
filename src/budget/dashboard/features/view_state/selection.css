@@ -147,9 +147,23 @@ select {
 
 /* The month timeline that replaces "Fra" and "Til" when scripts run. */
 .timeline {
+  position: relative;
   display: grid;
   grid-template-rows: auto 1.5rem;
   column-gap: 2px;
+  /* A sideways slide picks months; an upward one still scrolls the page. */
+  touch-action: pan-y;
+}
+
+/* The month under the pointer while sliding, over the year labels. */
+.timeline-probe {
+  position: absolute;
+  inset: 0 0 auto;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
 }
 
 .timeline-year {
