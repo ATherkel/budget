@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """Real-browser dashboard behavior that HTTP response assertions cannot prove."""
 
+import math
 import os
 import re
 import socket
@@ -16,12 +17,12 @@ import uvicorn
 from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
 
 from budget.dashboard import create_app
-from budget.gold import GoldResult
+from budget.gold import GoldResult, MonthlyBalanceSnapshot, ReportingMonth
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.gold.publishing import CONFIGURATION, RECIPE
-from tests.gold.worked_example import PUBLICATION, RECORDS
+from tests.gold.worked_example import CURRENT, PUBLICATION, RECORDS
 
 NOW = datetime(2026, 5, 31, 22, 30, tzinfo=UTC)
 
@@ -41,17 +42,59 @@ def dashboard(tmp_path: Path) -> Iterator[BrowserDashboard]:
         for publication_id in (1, 2):
             published = replace(PUBLICATION, publication_id=publication_id)
             store.publish(GoldResult(published, RECORDS), RECIPE, CONFIGURATION)
+    yield from _serve(profile, NOW)
 
+
+@pytest.fixture
+def long_history(tmp_path: Path) -> Iterator[BrowserDashboard]:
+    """Serve 22 selectable months: snapshots from 2025-01, a clock in 2026-10."""
+    yield from _history_from(
+        tmp_path, ReportingMonth(2025, 1), datetime(2026, 10, 20, 12, tzinfo=UTC)
+    )
+
+
+@pytest.fixture
+def no_january(tmp_path: Path) -> Iterator[BrowserDashboard]:
+    """Serve 2025-03 through 2025-10: selectable months with no January."""
+    yield from _history_from(
+        tmp_path, ReportingMonth(2025, 3), datetime(2025, 10, 20, 12, tzinfo=UTC)
+    )
+
+
+def _history_from(
+    tmp_path: Path, first_month: ReportingMonth, now: datetime
+) -> Iterator[BrowserDashboard]:
+    """Serve the worked example with an extra snapshot at `first_month`."""
+    profile = dashboard_profile(tmp_path)
+    first = MonthlyBalanceSnapshot(
+        account_id=CURRENT,
+        month=first_month,
+        opening_balance=None,
+        closing_balance=None,
+        coverage="no_data",
+        late_bookings_settled=True,
+    )
+    records = replace(RECORDS, monthly_balances=(first, *RECORDS.monthly_balances))
+    with GoldStore(profile) as store:
+        store.publish(GoldResult(PUBLICATION, records), RECIPE, CONFIGURATION)
+    yield from _serve(profile, now)
+
+
+def _serve(profile: Profile, now: datetime) -> Iterator[BrowserDashboard]:
+    """Serve the dashboard of `profile` with its clock at `now`."""
     socket_number = socket.socket()
     socket_number.bind(("127.0.0.1", 0))
     port = int(socket_number.getsockname()[1])
     socket_number.close()
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(profile, clock=lambda: NOW),
+            create_app(profile, clock=lambda: now),
             host="127.0.0.1",
             port=port,
             log_level="error",
+            # A connection a closed browser context left open must not hold
+            # the shutdown past the join below.
+            timeout_graceful_shutdown=5,
         )
     )
     thread = threading.Thread(target=server.run, daemon=True)
@@ -108,8 +151,10 @@ def choose_months(page: Page, first: str, last: str) -> None:
         page.get_by_label("Fra", exact=True).count(),
         page.get_by_label("Til", exact=True).count(),
     ) == (1, 1), "the form offers no 'Fra' and 'Til' month pickers"
-    page.get_by_label("Fra", exact=True).select_option(first)
-    page.get_by_label("Til", exact=True).select_option(last)
+    # With scripts the timeline hides the selects; choosing them directly
+    # still sends the change the timeline would.
+    page.get_by_label("Fra", exact=True).select_option(first, force=True)
+    page.get_by_label("Til", exact=True).select_option(last, force=True)
     page.wait_for_function(
         f"location.search.includes('first_month={first}&last_month={last}')"
     )
@@ -585,8 +630,7 @@ def test_advanced_mode_is_keyboard_accessible_and_survives_history(
     )
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.get_by_role("group", name="Visning")).to_be_visible()
-    expect(page.get_by_label("Fra", exact=True)).to_be_visible()
-    expect(page.get_by_label("Til", exact=True)).to_be_visible()
+    expect(_timeline(page)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     rent = page.get_by_role("link", name="Rent")
@@ -795,3 +839,365 @@ def test_a_summary_card_opens_by_click_and_by_keyboard_and_fits_a_phone(
 
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _timeline(page: Page) -> Locator:
+    """Return the timeline that replaces "Fra" and "Til" when scripts run."""
+    return page.get_by_role("group", name="Periode")
+
+
+def test_every_selectable_month_lies_on_one_line_that_fits_a_phone(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: 2025-01 through 2026-10 is 22 months on one line at
+    # 360px, no horizontal scrolling, with year labels marking January.
+    page.set_viewport_size({"width": 360, "height": 800})
+    log_in(page, long_history)
+    months = _timeline(page).get_by_role("button")
+    expect(months).to_have_count(22)
+
+    boxes = [m.bounding_box() or {"x": -1, "y": -1, "width": 0} for m in months.all()]
+    tops = {round(box["y"]) for box in boxes}
+    # Inside the viewport, so a timeline that scrolls or clips its own
+    # months fails even though the page itself does not scroll.
+    inside = all(box["x"] >= 0 and box["x"] + box["width"] <= 360 for box in boxes)
+    januaries = [
+        _timeline(page).get_by_role("button", name=f"januar {year}", exact=True)
+        for year in (2025, 2026)
+    ]
+    labels = [
+        _timeline(page).get_by_text(str(year), exact=True) for year in (2025, 2026)
+    ]
+    starts = [
+        (
+            round((m.bounding_box() or {"x": -99})["x"]),
+            round((t.bounding_box() or {"x": 99})["x"]),
+        )
+        for m, t in zip(januaries, labels, strict=True)
+    ]
+    assert (
+        len(tops),
+        inside,
+        page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+        [abs(month - label) <= 2 for month, label in starts],
+        # The selects stay in the form, hidden: the timeline writes them.
+        page.locator("#first_month, #last_month").count(),
+        page.get_by_label("Fra", exact=True).is_visible(),
+    ) == (1, True, True, [True, True], 2, False), (
+        "the months are not one line of 22 under year labels in place of Fra/Til"
+    )
+
+
+def test_one_tap_selects_that_month_alone(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: one tap on 2026-08 selects 2026-08 alone and the
+    # overview reports August. The page opens on 2026-10.
+    log_in(page, long_history)
+
+    _timeline(page).get_by_role("button", name="august 2026", exact=True).click()
+
+    expect_months(page, "2026-08", "2026-08")
+    expect(page).to_have_url(re.compile(r"first_month=2026-08&last_month=2026-08"))
+    expect(page.locator("#report-ready-title")).to_have_text("august 2026")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_accessible_name(
+        "august 2026"
+    )
+
+
+def test_a_second_tap_stretches_the_range_and_the_next_starts_over(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: tapping 2026-04 then 2026-10 selects April through
+    # October; the next tap starts over. A second tap before the first
+    # stretches backwards, and Enter taps as a click does.
+    log_in(page, long_history)
+
+    def tap(name: str) -> None:
+        _timeline(page).get_by_role("button", name=name, exact=True).click()
+
+    tap("april 2026")
+    expect_months(page, "2026-04", "2026-04")
+    _timeline(page).get_by_role("button", name="oktober 2026", exact=True).focus()
+    page.keyboard.press("Enter")
+    expect_months(page, "2026-04", "2026-10")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_count(7)
+
+    tap("juni 2026")
+    expect_months(page, "2026-06", "2026-06")
+    expect(_timeline(page).locator("[aria-pressed=true]")).to_have_count(1)
+    tap("februar 2026")
+    expect_months(page, "2026-02", "2026-06")
+    expect(page.locator("#report-ready-title")).to_have_text(
+        "februar\N{EN DASH}juni 2026"
+    )
+
+
+def _centre(locator: Locator) -> tuple[float, float]:
+    box = locator.bounding_box()
+    assert box is not None, "the month has no box on screen"
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+class _Finger:
+    """Press, slide and release with a touch through Chromium's input events.
+
+    Playwright's touchscreen only taps; a slide needs touchStart, touchMove
+    and touchEnd, where the browser captures the pointer at the press.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self._session = page.context.new_cdp_session(page)
+
+    def _send(self, kind: str, at: tuple[float, float] | None) -> None:
+        points = [] if at is None else [{"x": at[0], "y": at[1]}]
+        self._session.send(
+            "Input.dispatchTouchEvent", {"type": kind, "touchPoints": points}
+        )
+
+    def down(self, at: tuple[float, float]) -> None:
+        self._send("touchStart", at)
+
+    def move(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        for step in range(1, 6):
+            self._send(
+                "touchMove",
+                (
+                    start[0] + (end[0] - start[0]) * step / 5,
+                    start[1] + (end[1] - start[1]) * step / 5,
+                ),
+            )
+
+    def up(self) -> None:
+        self._send("touchEnd", None)
+
+
+class _Mouse:
+    """Press, slide and release with the mouse, as `_Finger` does with a touch."""
+
+    def __init__(self, page: Page) -> None:
+        self._mouse = page.mouse
+
+    def down(self, at: tuple[float, float]) -> None:
+        self._mouse.move(*at)
+        self._mouse.down()
+
+    def move(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        del start
+        self._mouse.move(*end, steps=5)
+
+    def up(self) -> None:
+        self._mouse.up()
+
+
+@pytest.mark.parametrize("pointer", ["mouse", "touch"])
+def test_pressing_sliding_and_releasing_selects_from_press_to_release(
+    browser: Browser,
+    long_history: BrowserDashboard,
+    pointer: str,
+) -> None:
+    # #720 acceptance: pressing 2026-10 and releasing on 2026-04 selects April
+    # through October, with a label naming the month under the pointer while
+    # sliding. A sweep leaves no first tap waiting: the next tap is a first.
+    # A finger is captured by the month it pressed, so touch is tried too.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=pointer == "touch"
+    )
+    page = context.new_page()
+    try:
+        log_in(page, long_history)
+
+        def month(name: str) -> Locator:
+            return _timeline(page).get_by_role("button", name=name, exact=True)
+
+        october, june, april = (
+            _centre(month(f"{name} 2026")) for name in ("oktober", "juni", "april")
+        )
+        hand = _Mouse(page) if pointer == "mouse" else _Finger(page)
+        hand.down(october)
+        hand.move(october, june)
+        expect(_timeline(page).get_by_text("juni 2026", exact=True)).to_be_visible()
+        hand.move(june, april)
+        hand.up()
+        expect_months(page, "2026-04", "2026-10")
+        expect(_timeline(page).get_by_text("april 2026", exact=True)).to_be_hidden()
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "april\N{EN DASH}oktober 2026"
+        )
+
+        month("august 2026").click()
+        expect_months(page, "2026-08", "2026-08")
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("pointer", ["mouse", "touch"])
+def test_dragging_either_handle_moves_that_end_of_the_range(
+    browser: Browser,
+    long_history: BrowserDashboard,
+    pointer: str,
+) -> None:
+    # #720 acceptance: dragging either handle changes that end of the range.
+    # April through October; the start handle goes to June, then the end
+    # handle to August.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=pointer == "touch"
+    )
+    page = context.new_page()
+    try:
+        log_in(page, long_history)
+
+        def month(name: str) -> Locator:
+            return _timeline(page).get_by_role("button", name=name, exact=True)
+
+        month("april 2026").click()
+        month("oktober 2026").click()
+        expect_months(page, "2026-04", "2026-10")
+        expect(_timeline(page).get_by_role("slider")).to_have_count(2)
+
+        hand = _Mouse(page) if pointer == "mouse" else _Finger(page)
+        for handle, target, expected in (
+            ("Start på perioden", "juni 2026", ("2026-06", "2026-10")),
+            ("Slut på perioden", "august 2026", ("2026-06", "2026-08")),
+        ):
+            start = _centre(_timeline(page).get_by_role("slider", name=handle))
+            end = (_centre(month(target))[0], start[1])
+            hand.down(start)
+            hand.move(start, end)
+            hand.up()
+            expect_months(page, *expected)
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "juni\N{EN DASH}august 2026"
+        )
+    finally:
+        context.close()
+
+
+def test_arrow_keys_on_a_handle_move_that_end_by_a_month(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A handle is a slider, so a keyboard moves it too, and it announces the
+    # month it marks. April through October: the start handle steps right
+    # twice, then the end handle steps left once.
+    log_in(page, long_history)
+    for name in ("april 2026", "oktober 2026"):
+        _timeline(page).get_by_role("button", name=name, exact=True).click()
+    expect_months(page, "2026-04", "2026-10")
+
+    start = _timeline(page).get_by_role("slider", name="Start på perioden")
+    end = _timeline(page).get_by_role("slider", name="Slut på perioden")
+    start.focus()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    expect_months(page, "2026-06", "2026-10")
+    end.focus()
+    page.keyboard.press("ArrowLeft")
+    expect_months(page, "2026-06", "2026-09")
+    assert (
+        start.get_attribute("aria-valuetext"),
+        end.get_attribute("aria-valuetext"),
+    ) == ("juni 2026", "september 2026"), "a handle does not name its month"
+    # In the Tab order: focus() alone would also reach tabindex -1.
+    assert (start.get_attribute("tabindex"), end.get_attribute("tabindex")) == (
+        "0",
+        "0",
+    ), "a handle cannot be reached with Tab"
+
+
+def test_without_scripts_fra_and_til_choose_the_range(
+    browser: Browser,
+    long_history: BrowserDashboard,
+) -> None:
+    # #720 acceptance: without JavaScript the page still shows the "Fra" and
+    # "Til" dropdowns. A reader picks with them and submits the form.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, java_script_enabled=False
+    )
+    page = context.new_page()
+    try:
+        page.goto(f"{long_history.url}/login")
+        page.get_by_label("Adgangskode").fill(HOUSEHOLD_PHRASE)
+        page.get_by_role("button", name="Log ind").click()
+        expect(page.get_by_role("heading", name="Oversigt")).to_be_visible()
+
+        expect(_timeline(page)).to_have_count(0)
+        page.get_by_label("Fra", exact=True).select_option("2026-03")
+        page.get_by_label("Til", exact=True).select_option("2026-05")
+        page.get_by_role("button", name="Vis rapport").click()
+
+        expect(page).to_have_url(re.compile(r"first_month=2026-03&last_month=2026-05"))
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "marts\N{EN DASH}maj 2026"
+        )
+    finally:
+        context.close()
+
+
+def test_moving_and_clicking_elsewhere_after_a_tap_keeps_the_range(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A tap ends its press: the pointer moving over the months with no
+    # button held, then a click elsewhere on the page, chooses nothing.
+    log_in(page, long_history)
+    april = _timeline(page).get_by_role("button", name="april 2026", exact=True)
+    october = _timeline(page).get_by_role("button", name="oktober 2026", exact=True)
+
+    april.click()
+    expect_months(page, "2026-04", "2026-04")
+    page.mouse.move(*_centre(october), steps=5)
+    page.get_by_role("checkbox", name="Joint savings").uncheck()
+    page.wait_for_function("!location.search.includes('account=joint-savings')")
+
+    expect_months(page, "2026-04", "2026-04")
+    expect(_timeline(page).get_by_text("oktober 2026", exact=True)).to_be_hidden()
+
+
+def _luminance(css_colour: str) -> float:
+    """Return the relative luminance of an `rgb(r, g, b)` colour (WCAG 2.2)."""
+    channels = [int(part) / 255 for part in re.findall(r"\d+", css_colour)[:3]]
+    linear = [
+        c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+        for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def test_the_chosen_months_stand_out_from_the_rest(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A sighted reader sees the range, not only a screen reader: a chosen
+    # month's fill has at least 3:1 contrast with an unchosen one (WCAG 2.2
+    # SC 1.4.11, non-text contrast). The page opens on 2026-10 alone.
+    log_in(page, long_history)
+
+    def fill(name: str) -> str:
+        month = _timeline(page).get_by_role("button", name=name, exact=True)
+        return str(month.evaluate("m => getComputedStyle(m).backgroundColor"))
+
+    chosen, other = (_luminance(fill(name)) for name in ("oktober 2026", "maj 2026"))
+    ratio = (max(chosen, other) + 0.05) / (min(chosen, other) + 0.05)
+    assert ratio >= 3, f"the chosen month's fill contrasts only {ratio:.2f}:1"
+
+
+def test_the_first_month_names_its_year_when_no_january_is_selectable(
+    page: Page,
+    no_january: BrowserDashboard,
+) -> None:
+    # Year labels mark January, and the first month too: a household whose
+    # months start in March 2025 still sees which year the line shows.
+    log_in(page, no_january)
+    months = _timeline(page).get_by_role("button")
+    expect(months).to_have_count(8)
+
+    label = _timeline(page).get_by_text("2025", exact=True)
+    expect(label).to_have_count(1)
+    first_box, label_box = months.first.bounding_box(), label.bounding_box()
+    assert first_box is not None
+    assert label_box is not None
+    assert abs(first_box["x"] - label_box["x"]) <= 2, "the year is not over March"

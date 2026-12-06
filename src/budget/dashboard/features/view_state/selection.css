@@ -144,3 +144,56 @@ select {
   color: var(--ink-soft);
   font-size: 0.78rem;
 }
+
+/* The month timeline that replaces "Fra" and "Til" when scripts run. */
+.timeline {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1.5rem;
+  column-gap: 2px;
+  /* A sideways slide picks months; an upward one still scrolls the page. */
+  touch-action: pan-y;
+}
+
+/* A handle under each end of the range; grid-column follows the end. */
+.timeline-handle {
+  grid-row: 3;
+  justify-self: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.25rem;
+  border-radius: 50%;
+  background: var(--primary);
+  cursor: grab;
+}
+
+/* The month under the pointer while sliding, over the year labels. */
+.timeline-probe {
+  position: absolute;
+  inset: 0 0 auto;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.timeline-year {
+  grid-row: 1;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.timeline-month {
+  grid-row: 2;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-muted);
+}
+
+/* The months of the range, filled in while sliding as well. */
+.timeline-month[aria-pressed="true"] {
+  background: var(--primary);
+}
