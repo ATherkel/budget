@@ -21,7 +21,9 @@ type: architecture
 - **`u` undoes the latest answer saved this session**: its files go back to
   what they held before it, Gold is published from them, and its group is
   asked again. Each `u` goes one answer further back. A file changed
-  elsewhere since that answer refuses the undo, writing nothing.
+  elsewhere since that answer refuses the undo, writing nothing, and so
+  refuses every later `u` of the session. Older answers are changed by
+  hand in `rules.toml`.
 - **Asked without the lock, saved under it**: the impact is measured again
   under the writer lock, and an answer whose impact moved is asked again.
 - **Colour on a terminal**: group and section headings bold, the suggestion
