@@ -96,7 +96,7 @@ def test_a_fresh_page_names_the_fully_pinned_history_entry(
 
     assert page.attributes("overview").get("data-canonical-url") == (
         "/?publication=2&reference_date=2026-06-01"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-06"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-06&last_month=2026-06"
         "&mode=simple&tab=overview&comparison=amounts"
     )
 
@@ -203,8 +203,8 @@ def test_each_account_offers_a_link_to_the_same_page_with_only_that_account(
         page.attributes(f"only-{SAVINGS}").get("href"),
         page.text_of(f"only-{SAVINGS}"),
     ) == (
-        f"{pin}&account=joint-current&month=2026-04{VIEW}",
-        f"{pin}&account=joint-savings&month=2026-04{VIEW}",
+        f"{pin}&account=joint-current&first_month=2026-04&last_month=2026-04{VIEW}",
+        f"{pin}&account=joint-savings&first_month=2026-04&last_month=2026-04{VIEW}",
         "kun",
     )
 
@@ -277,9 +277,9 @@ def test_the_account_list_offers_links_to_every_account_and_to_none(
         page.attributes("accounts-none").get("href"),
         page.text_of("accounts-none"),
     ) == (
-        f"{pin}&account=joint-current&account=joint-savings&month=2026-04{VIEW}",
+        f"{pin}&account=joint-current&account=joint-savings&first_month=2026-04&last_month=2026-04{VIEW}",
         "Alle",
-        f"{pin}&month=2026-04{VIEW}",
+        f"{pin}&first_month=2026-04&last_month=2026-04{VIEW}",
         "Ingen",
     )
 
@@ -347,7 +347,7 @@ def test_an_empty_selection_still_moves_the_address_to_its_pinned_page(
     )
 
     assert response.headers.get("hx-push-url") == (
-        "/?publication=2&reference_date=2026-06-01&month=2026-05"
+        "/?publication=2&reference_date=2026-06-01&first_month=2026-05&last_month=2026-05"
         "&mode=simple&tab=overview&comparison=amounts"
     )
 
@@ -505,7 +505,7 @@ def test_a_report_fetched_in_place_moves_the_address_to_its_own_page(
 
     assert response.headers.get("hx-push-url") == (
         "/?publication=2&reference_date=2026-06-01"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-05"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-05&last_month=2026-05"
         "&mode=simple&tab=overview&comparison=amounts"
     )
 

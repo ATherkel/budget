@@ -114,6 +114,19 @@ def test_a_range_of_months_reports_the_figures_of_every_month_in_it(
     ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
 
 
+def test_a_range_links_its_explanation_under_the_same_range(
+    client: TestClient,
+) -> None:
+    # February and March are partial, so the coverage note links its explanation.
+    page = report_range(client, "2026-02", "2026-03")
+
+    assert page.attributes("coverage-explanation").get("href") == (
+        "/explanation?publication=1&reference_date=2026-05-14"
+        f"&account={CURRENT}&account={SAVINGS}"
+        f"&first_month=2026-02&last_month=2026-03{MODE_STATE}"
+    )
+
+
 def test_a_restored_overview_opens_the_range_its_address_names(
     client: TestClient,
 ) -> None:
@@ -174,7 +187,7 @@ def test_a_partial_report_names_its_incomplete_accounts_and_links_the_explanatio
         False,
         (
             "/explanation?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-02{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-02&last_month=2026-02{MODE_STATE}"
         ),
     )
 
@@ -206,7 +219,7 @@ def test_unclassified_money_keeps_its_quiet_note_and_explanation_link(
         True,
         (
             "/explanation?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-03{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-03&last_month=2026-03{MODE_STATE}"
         ),
         None,
     )
@@ -387,7 +400,7 @@ def test_the_explanation_names_the_incomplete_and_unsettled_months_of_the_pinned
         False,
         (
             "/?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-05{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-05&last_month=2026-05{MODE_STATE}"
         ),
     )
 
@@ -450,7 +463,7 @@ def test_a_report_without_data_names_its_accounts_and_links_the_explanation(
         True,
         (
             "/explanation?publication=1&reference_date=2026-06-03"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-06{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-06&last_month=2026-06{MODE_STATE}"
         ),
     )
 
@@ -464,7 +477,7 @@ def test_the_provisional_label_links_the_explanation_of_why(
 
     assert may.attributes("provisional-explanation").get("href") == (
         "/explanation?publication=1&reference_date=2026-05-14"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-05{MODE_STATE}"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-05&last_month=2026-05{MODE_STATE}"
     )
 
 

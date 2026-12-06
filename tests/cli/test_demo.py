@@ -217,7 +217,7 @@ def test_the_demo_command_serves_a_real_login_and_htmx_report(
         200,
         (
             f"/?publication=1&reference_date={reference_date}"
-            f"&account=demo-current&month={month}"
+            f"&account=demo-current&first_month={month}&last_month={month}"
             "&mode=simple&tab=overview&comparison=amounts"
         ),
     ), (stdout, stderr)

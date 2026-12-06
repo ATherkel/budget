@@ -163,7 +163,7 @@ def test_empty_selection_survives_reload_back_and_forward(
     expect(page.locator("#report-region")).to_contain_text("Vælg mindst én konto.")
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             rf"&mode={mode}&tab={tab}&comparison=amounts$"
         )
     )
@@ -177,7 +177,7 @@ def test_empty_selection_survives_reload_back_and_forward(
     expect(page.locator("#report-region")).to_contain_text("Vælg mindst én konto.")
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             rf"&mode={mode}&tab={tab}&comparison=amounts$"
         )
     )
@@ -206,7 +206,7 @@ def test_only_ticks_only_its_account_and_updates_the_report_in_place(
     expect(page).to_have_url(
         re.compile(
             r"/\?publication=2&reference_date=2026-06-01"
-            r"&account=joint-savings&month=2026-06"
+            r"&account=joint-savings&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -227,7 +227,7 @@ def test_none_and_all_change_every_box_in_place_and_move_the_address(
     expect(page.get_by_label("Joint savings", exact=True)).not_to_be_checked()
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -241,7 +241,7 @@ def test_none_and_all_change_every_box_in_place_and_move_the_address(
     expect(page).to_have_url(
         re.compile(
             r"/\?publication=2&reference_date=2026-06-01"
-            r"&account=joint-current&account=joint-savings&month=2026-06"
+            r"&account=joint-current&account=joint-savings&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -257,7 +257,7 @@ def test_a_shortcut_opened_in_a_new_tab_leaves_this_page_as_it_was(
     with page.context.expect_page(timeout=5000) as opened:
         page.locator("#only-joint-savings").click(modifiers=["Control"])
 
-    expect(opened.value).to_have_url(re.compile(r"&account=joint-savings&month="))
+    expect(opened.value).to_have_url(re.compile(r"&account=joint-savings&first_month="))
     expect(page.get_by_label("Joint current", exact=True)).to_be_checked()
     expect(page.get_by_label("Joint savings", exact=True)).to_be_checked()
 
@@ -273,7 +273,7 @@ def test_a_shortcut_names_the_month_shown_after_the_month_changes(
 
     for shortcut in ("#only-joint-savings", "#accounts-all", "#accounts-none"):
         expect(page.locator(shortcut)).to_have_attribute(
-            "href", re.compile(r"&month=2026-05&")
+            "href", re.compile(r"&first_month=2026-05&last_month=2026-05&")
         )
 
 
@@ -353,7 +353,7 @@ def test_a_superseded_failure_cannot_replace_a_newer_successful_report(
     try:
         old_url = (
             "/report?publication=2&reference_date=2026-06-01"
-            f"&account=joint-current&month=2026-06&mode={mode}&tab={tab}"
+            f"&account=joint-current&first_month=2026-06&last_month=2026-06&mode={mode}&tab={tab}"
         )
         page.evaluate(
             """(url) => {
@@ -374,7 +374,7 @@ def test_a_superseded_failure_cannot_replace_a_newer_successful_report(
 
         new_url = (
             "/report?publication=2&reference_date=2026-06-01"
-            f"&account=joint-current&month=2026-05&mode={mode}&tab={tab}"
+            f"&account=joint-current&first_month=2026-05&last_month=2026-05&mode={mode}&tab={tab}"
         )
         page.evaluate(
             """(url) => {
@@ -537,7 +537,7 @@ def test_a_category_detail_is_readable_at_phone_width(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(
         f"{dashboard.url}/category?publication=2&reference_date=2026-05-31"
-        "&account=joint-current&account=joint-savings&month=2026-04"
+        "&account=joint-current&account=joint-savings&first_month=2026-04&last_month=2026-04"
         "&group=housing&scope=year_to_date"
     )
 
@@ -751,7 +751,7 @@ def test_kontrol_and_its_waterfall_are_readable_at_phone_width(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(
         f"{dashboard.url}/?publication=2&reference_date=2026-05-31"
-        "&account=joint-current&account=joint-savings&month=2026-03"
+        "&account=joint-current&account=joint-savings&first_month=2026-03&last_month=2026-03"
         "&mode=advanced&tab=checks"
     )
     page.get_by_text("Beregning for Joint current").click()
