@@ -29,7 +29,7 @@ def choose(
     for number, label in enumerate(labels, start=1):
         say(f"{key(str(number))} {label}")
     last = len(labels) + 1
-    say(f"{key(str(last))} {back}")
+    say(f"{key(str(last))} {back} (or {BACK})")
     while True:
         typed = input(prompt).strip()
         if typed.lower() == BACK:
