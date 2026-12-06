@@ -2,6 +2,7 @@
 """Danish display of dates and months, as the dashboard's reader sees them."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from budget.analytics import InvalidSelectionError
@@ -22,6 +23,22 @@ _MONTH_NAMES = (
     "november",
     "december",
 )
+
+
+@dataclass(frozen=True)
+class MonthRange:
+    """A selected range of months as an address carries it: `YYYY-MM` text.
+
+    Analytics validates the months; the dashboard only carries them.
+    """
+
+    first: str
+    last: str
+
+    @classmethod
+    def of(cls, first: ReportingMonth, last: ReportingMonth) -> "MonthRange":
+        """Return the range from `first` through `last`."""
+        return cls(month_value(first), month_value(last))
 
 
 def copenhagen_date(now: datetime) -> date:

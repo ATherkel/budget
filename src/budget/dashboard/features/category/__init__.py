@@ -17,13 +17,12 @@ from budget.analytics import (
     HouseholdReports,
     InvalidSelectionError,
     PublicationUnavailableError,
-    ReportContext,
     SpendingDetail,
 )
 from budget.dashboard.addresses import answered_address, detail_url, pinned_url
 from budget.dashboard.display.classification import HEADINGS
 from budget.dashboard.display.links import switch_links
-from budget.dashboard.display.months import parse_month, period_label
+from budget.dashboard.display.months import MonthRange, period_label
 from budget.dashboard.display.notices import newer_figures
 from budget.dashboard.display.text import incomplete_by_account
 from budget.dashboard.features import Dashboard, Feature
@@ -34,6 +33,7 @@ from budget.dashboard.features.category.display import (
 )
 from budget.dashboard.features.errors import failure_fragment
 from budget.dashboard.features.view_state import ViewState, parse_view_state
+from budget.dashboard.reading import range_context
 from budget.gold.store import GoldStore
 
 # The periods a detail page switches between: scope, link id and label.
@@ -48,7 +48,7 @@ class DetailRequest:
     """What a detail address asks for, beside the pinned publication and date."""
 
     accounts: tuple[str, ...]
-    month: str
+    months: MonthRange
     subject: DetailSubject
     scope: DetailScope
     view: ViewState
@@ -85,7 +85,7 @@ class DetailAddress(BaseModel):
         )
         return DetailRequest(
             tuple(self.account),
-            self.month,
+            MonthRange(self.month, self.month),
             subject,
             self.scope,
             parse_view_state(self.mode, self.tab, self.comparison),
@@ -98,15 +98,8 @@ def _read_detail(
     request: DetailRequest,
 ) -> SpendingDetail | TemplateModule:
     """Return the detail `request` asks for, or a fragment saying why not."""
-    publication_id, reference_date = pin
     try:
-        context = ReportContext(
-            publication_id=publication_id,
-            account_ids=frozenset(request.accounts),
-            first_month=parse_month(request.month),
-            last_month=parse_month(request.month),
-            reference_date=reference_date,
-        )
+        context = range_context(pin, request.accounts, request.months)
         with GoldStore(dashboard.profile, read_only=True) as store:
             return HouseholdReports(store).spending_detail(
                 context, request.subject, request.scope

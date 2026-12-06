@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from jinja2.environment import TemplateModule
 
 from budget.dashboard.addresses import PinnedQuery, answered_url
-from budget.dashboard.display.months import month_label
+from budget.dashboard.display.months import MonthRange, month_label
 from budget.dashboard.display.text import incomplete_months
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.explanation.display import (
@@ -26,11 +26,11 @@ def _render_explanation(
     dashboard: Dashboard,
     pin: tuple[int, date],
     accounts: Collection[str],
-    month: str,
+    months: MonthRange,
     view: ViewState,
 ) -> str:
     """Render the explanation page of one pinned report's trust notes."""
-    overview_report = read_overview(dashboard, pin, accounts, month)
+    overview_report = read_overview(dashboard, pin, accounts, months)
     templates = dashboard.templates
     if isinstance(overview_report, TemplateModule):
         failure = templates.get_template("explanation/explanation_failure.html")
@@ -63,7 +63,7 @@ def _register(dashboard: Dashboard) -> None:
                     dashboard,
                     address.pin(),
                     address.account,
-                    address.month,
+                    address.months(),
                     parse_view_state(address.mode, address.tab, address.comparison),
                 )
             ),

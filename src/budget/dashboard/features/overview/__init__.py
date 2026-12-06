@@ -18,7 +18,7 @@ from budget.analytics import (
     PublicationUnavailableError,
 )
 from budget.dashboard.addresses import PinnedAddress, ReportRequest, pinned_url
-from budget.dashboard.display.months import copenhagen_date, month_value
+from budget.dashboard.display.months import MonthRange, copenhagen_date
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.view_state import (
     Selection,
@@ -40,7 +40,7 @@ class OverviewRequest:
 
     pin: tuple[int, date] | None
     accounts: tuple[str, ...] | None
-    month: str | None
+    months: MonthRange | None
     view: ViewState
 
 
@@ -65,7 +65,7 @@ class OverviewAddress(BaseModel):
                 else (self.publication, self.reference_date)
             ),
             accounts=tuple(self.account) if pinned else None,
-            month=self.month,
+            months=None if self.month is None else MonthRange(self.month, self.month),
             view=parse_view_state(self.mode, self.tab, self.comparison),
         )
 
@@ -105,7 +105,10 @@ def _render_overview(
         if fresh
         else set(requested.accounts or ())
     )
-    selected_month = requested.month or month_value(ReportingMonth.of(reference_date))
+    reference_month = ReportingMonth.of(reference_date)
+    selected_months = requested.months or MonthRange.of(
+        reference_month, reference_month
+    )
     # The page carries its own report, so back, forward and a page without
     # scripts show what the selection's report says.
     report = render_report(
@@ -113,7 +116,7 @@ def _render_overview(
         ReportRequest(
             pin,
             tuple(selected_accounts),
-            selected_month,
+            selected_months,
             requested.view,
             requested.view.mode,
         ),
@@ -123,7 +126,7 @@ def _render_overview(
         """Return this page's address with `accounts` selected instead."""
         return pinned_url(
             PinnedAddress(
-                publication_id, reference_date, tuple(accounts), selected_month
+                publication_id, reference_date, tuple(accounts), selected_months
             ),
             view=requested.view,
         )
@@ -132,7 +135,7 @@ def _render_overview(
         publication_id,
         reference_date,
         selected_accounts,
-        selected_month,
+        selected_months,
         requested.view,
     )
     return templates.get_template("overview/overview.html").render(

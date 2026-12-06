@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel
 
 from budget.analytics import MonthlyOverview, ReportContext
-from budget.dashboard.display.months import month_value
+from budget.dashboard.display.months import MonthRange
 from budget.dashboard.features.view_state import DEFAULT_VIEW, DashboardMode, ViewState
 
 
@@ -19,7 +19,7 @@ class PinnedAddress:
     publication_id: int
     reference_date: date
     accounts: tuple[str, ...]
-    month: str
+    months: MonthRange
 
 
 class PinnedQuery(BaseModel):
@@ -37,6 +37,10 @@ class PinnedQuery(BaseModel):
         """Return this address's publication and reference date."""
         return (self.publication, self.reference_date)
 
+    def months(self) -> MonthRange:
+        """Return the range of months this address selects."""
+        return MonthRange(self.month, self.month)
+
 
 @dataclass(frozen=True)
 class ReportRequest:
@@ -44,7 +48,7 @@ class ReportRequest:
 
     pin: tuple[int, date]
     accounts: tuple[str, ...]
-    month: str
+    months: MonthRange
     view: ViewState
     active_mode: DashboardMode
 
@@ -61,7 +65,7 @@ def pinned_url(
             ("publication", address.publication_id),
             ("reference_date", address.reference_date.isoformat()),
             *(("account", account) for account in sorted(address.accounts)),
-            ("month", address.month),
+            ("month", address.months.last),
             ("mode", view.mode),
             ("tab", view.tab),
             ("comparison", view.comparison),
@@ -75,7 +79,7 @@ def answered_address(answered: ReportContext) -> PinnedAddress:
         answered.publication_id,
         answered.reference_date,
         tuple(answered.account_ids),
-        month_value(answered.last_month),
+        MonthRange.of(answered.first_month, answered.last_month),
     )
 
 
