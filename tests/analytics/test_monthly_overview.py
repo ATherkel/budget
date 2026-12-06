@@ -331,6 +331,41 @@ def test_march_reports_unclassified_money_and_no_rate_without_income() -> None:
     )
 
 
+def _range(first: int, last: int, *account_ids: str) -> ReportContext:
+    return replace(
+        _context(last, *account_ids), first_month=ReportingMonth(2026, first)
+    )
+
+
+def test_a_range_sums_the_figures_of_every_month_in_it() -> None:
+    # report-contract.md, "February through March: a range".
+    report = monthly_overview(GOLD, _range(2, 3), is_current=True)
+
+    assert (
+        report.income,
+        report.expenses,
+        report.net_cash_flow,
+        report.savings_rate,
+        report.categories,
+        report.unclassified,
+    ) == (
+        Decimal("25000.00"),
+        Decimal("10020.00"),
+        Decimal("14980.00"),
+        Decimal("0.5992"),
+        (
+            CategorySpending("rent", "Rent", "housing", "Housing", Decimal("8500.00")),
+            CategorySpending(
+                "utilities", "Utilities", "housing", "Housing", Decimal("1000.00")
+            ),
+            CategorySpending(
+                "groceries", "Groceries", "food", "Food", Decimal("520.00")
+            ),
+        ),
+        MoneyInOut(Decimal("0.00"), Decimal("-450.00"), 1),
+    )
+
+
 def test_may_is_provisional_and_its_zero_activity_is_not_a_confirmed_zero() -> None:
     # report-contract.md, "May: current month, no activity yet".
     context = _context(5)
