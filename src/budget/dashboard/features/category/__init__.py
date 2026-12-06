@@ -103,7 +103,8 @@ def _read_detail(
         context = ReportContext(
             publication_id=publication_id,
             account_ids=frozenset(request.accounts),
-            month=parse_month(request.month),
+            first_month=parse_month(request.month),
+            last_month=parse_month(request.month),
             reference_date=reference_date,
         )
         with GoldStore(dashboard.profile, read_only=True) as store:

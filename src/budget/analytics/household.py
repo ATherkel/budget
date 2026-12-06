@@ -164,7 +164,10 @@ class HouseholdReports:
             raise self._unavailable(context.publication_id) from error
 
     def spending_detail(
-        self, context: ReportContext, subject: DetailSubject, scope: DetailScope
+        self,
+        context: ReportContext,
+        subject: DetailSubject,
+        scope: DetailScope = "month",
     ) -> SpendingDetail:
         """Return the entries behind `subject`'s figure in `scope`."""
         try:

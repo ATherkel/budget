@@ -28,13 +28,17 @@ from budget.gold import (
 def _scope_months(
     context: ReportContext, scope: DetailScope
 ) -> tuple[ReportingMonth, ReportingMonth]:
-    """Return the first and last month of `scope`: January through the month."""
+    """Return the first and last month of `scope`.
+
+    `month` is the context's range; `year_to_date` is January through its last
+    month.
+    """
     first = (
-        ReportingMonth(context.month.year, 1)
+        ReportingMonth(context.last_month.year, 1)
         if scope == "year_to_date"
-        else context.month
+        else context.first_month
     )
-    return first, context.month
+    return first, context.last_month
 
 
 def _subject_categories(

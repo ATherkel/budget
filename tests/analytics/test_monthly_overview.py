@@ -32,6 +32,7 @@ from budget.gold import (
     GoldTransaction,
     MonthlyBalanceSnapshot,
     ReportingMonth,
+    first_day,
 )
 from tests.gold.worked_example import CURRENT, PUBLICATION, RECORDS, SAVINGS
 
@@ -128,7 +129,8 @@ def _context(
     return ReportContext(
         publication_id=1,
         account_ids=frozenset(account_ids or (CURRENT, SAVINGS)),
-        month=ReportingMonth(2026, month),
+        first_month=ReportingMonth(2026, month),
+        last_month=ReportingMonth(2026, month),
         reference_date=reference_date,
     )
 
@@ -328,6 +330,136 @@ def test_march_reports_unclassified_money_and_no_rate_without_income() -> None:
         ),
         provisional=None,
     )
+
+
+def _range(first: int, last: int, *account_ids: str) -> ReportContext:
+    return replace(
+        _context(last, *account_ids), first_month=ReportingMonth(2026, first)
+    )
+
+
+def test_a_range_sums_the_figures_of_every_month_in_it() -> None:
+    # report-contract.md, "February through March: a range".
+    report = monthly_overview(GOLD, _range(2, 3), is_current=True)
+
+    assert (
+        report.income,
+        report.expenses,
+        report.net_cash_flow,
+        report.savings_rate,
+        report.categories,
+        report.unclassified,
+    ) == (
+        Decimal("25000.00"),
+        Decimal("10020.00"),
+        Decimal("14980.00"),
+        Decimal("0.5992"),
+        (
+            CategorySpending("rent", "Rent", "housing", "Housing", Decimal("8500.00")),
+            CategorySpending(
+                "utilities", "Utilities", "housing", "Housing", Decimal("1000.00")
+            ),
+            CategorySpending(
+                "groceries", "Groceries", "food", "Food", Decimal("520.00")
+            ),
+        ),
+        MoneyInOut(Decimal("0.00"), Decimal("-450.00"), 1),
+    )
+
+
+def test_a_range_lists_every_incomplete_account_month_in_it() -> None:
+    # The spending detail example, groceries 2026-01 to 2026-02, names
+    # joint-current 01 and 02 and joint-savings 01; the February and March
+    # examples leave joint-savings complete and add joint-current 03.
+    assert _coverage(GOLD, _range(1, 3)) == ReportCoverage(
+        status="partial",
+        account_months=(
+            _month(CURRENT, "Joint current", 1, "partial"),
+            _month(CURRENT, "Joint current", 2, "partial"),
+            _month(CURRENT, "Joint current", 3, "partial"),
+            _month(SAVINGS, "Joint savings", 1, "partial"),
+        ),
+    )
+
+
+def test_a_range_lists_the_movements_of_every_month_in_it() -> None:
+    report = monthly_overview(GOLD, _range(1, 3), is_current=True)
+
+    assert report.movements is not None
+    assert {
+        row.transaction_date.month for group in report.movements for row in group.rows
+    } == {1, 2, 3}
+
+
+def _two_months_earlier(day: date) -> date:
+    month = ReportingMonth.of(day)
+    earlier = ReportingMonth(
+        month.year - (month.month <= 2), (month.month - 3) % 12 + 1
+    )
+    # Every month has a 28th; a later day only needs to stay in its month.
+    return date(earlier.year, earlier.month, min(day.day, 28))
+
+
+def _earlier_gold() -> GoldResult:
+    """The worked example moved two months back: 2026-01 becomes 2025-11."""
+    move = _two_months_earlier
+    return GoldResult(
+        PUBLICATION,
+        replace(
+            RECORDS,
+            accounts=tuple(
+                replace(
+                    a,
+                    coverage_start=a.coverage_start and move(a.coverage_start),
+                    evidence_through=a.evidence_through and move(a.evidence_through),
+                )
+                for a in RECORDS.accounts
+            ),
+            transactions=tuple(
+                replace(t, transaction_date=move(t.transaction_date))
+                for t in RECORDS.transactions
+            ),
+            category_allocations=tuple(
+                replace(a, transaction_date=move(a.transaction_date))
+                for a in RECORDS.category_allocations
+            ),
+            monthly_balances=tuple(
+                replace(r, month=ReportingMonth.of(move(first_day(r.month))))
+                for r in RECORDS.monthly_balances
+            ),
+        ),
+    )
+
+
+def test_a_range_across_new_year_sums_every_month_in_it() -> None:
+    gold = _earlier_gold()
+    months = [
+        ReportingMonth(2025, 11),
+        ReportingMonth(2025, 12),
+        ReportingMonth(2026, 1),
+        ReportingMonth(2026, 2),
+    ]
+
+    def context(first: ReportingMonth, last: ReportingMonth) -> ReportContext:
+        return replace(
+            _context(5, reference_date=date(2026, 3, 14)),
+            first_month=first,
+            last_month=last,
+        )
+
+    report = monthly_overview(gold, context(months[0], months[-1]), is_current=True)
+
+    singles = [monthly_overview(gold, context(m, m), is_current=True) for m in months]
+    assert all(s.coverage.status != "no_data" for s in singles)
+    assert (report.income, report.expenses, report.net_cash_flow) == (
+        sum(s.income or Decimal(0) for s in singles),
+        sum(s.expenses or Decimal(0) for s in singles),
+        sum(s.net_cash_flow or Decimal(0) for s in singles),
+    )
+    # The worked example's February income, now in 2025-12.
+    assert report.income is not None
+    assert report.income >= Decimal("25000.00")
+    assert {m.month for m in report.coverage.account_months} == set(months[:3])
 
 
 def test_may_is_provisional_and_its_zero_activity_is_not_a_confirmed_zero() -> None:

@@ -75,7 +75,7 @@ def answered_address(answered: ReportContext) -> PinnedAddress:
         answered.publication_id,
         answered.reference_date,
         tuple(answered.account_ids),
-        month_value(answered.month),
+        month_value(answered.last_month),
     )
 
 

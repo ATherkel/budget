@@ -240,15 +240,15 @@ def diagnostics(
         raise ValueError(message)
     accounts = sorted(selected_accounts(gold, context), key=lambda a: a.account_id)
     rows = every_row(gold, context.account_ids)
-    judged = trust(accounts, rows, context.month, context.reference_date)
+    judged = trust(accounts, rows, context.last_month, context.reference_date)
     transactions = gold.transactions(
-        start_date=first_day(context.month),
-        end_date=last_day(context.month),
+        start_date=first_day(context.last_month),
+        end_date=last_day(context.last_month),
         account_ids=context.account_ids,
     )
     known = judged.coverage.status != "no_data"
-    snapshots = {row.account_id: row for row in rows if row.month == context.month}
-    previous_month = _previous_month(context.month)
+    snapshots = {row.account_id: row for row in rows if row.month == context.last_month}
+    previous_month = _previous_month(context.last_month)
     previous = {row.account_id: row for row in rows if row.month == previous_month}
     incomplete = {row.account_id: row.status for row in judged.coverage.account_months}
     by_account: dict[str, list[GoldTransaction]] = {
@@ -257,8 +257,8 @@ def diagnostics(
     for transaction in transactions:
         by_account[transaction.account_id].append(transaction)
     allocations = gold.category_allocations(
-        start_date=first_day(context.month),
-        end_date=last_day(context.month),
+        start_date=first_day(context.last_month),
+        end_date=last_day(context.last_month),
         account_ids=context.account_ids,
     )
     categories = gold.categories()
@@ -284,7 +284,7 @@ def diagnostics(
                 _ReconciliationInput(
                     account_id=account.account_id,
                     display_name=account.display_name,
-                    month=context.month,
+                    month=context.last_month,
                     transactions=by_account[account.account_id],
                     snapshot=snapshots.get(account.account_id),
                     previous=previous.get(account.account_id),

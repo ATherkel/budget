@@ -36,7 +36,7 @@ def _render_explanation(
         failure = templates.get_template("explanation/explanation_failure.html")
         return failure.render(failure=overview_report)
     page = templates.get_template("explanation/explanation.html")
-    label = month_label(overview_report.context.month)
+    label = month_label(overview_report.context.last_month)
     return page.render(
         heading=f"Om tallene for {label}",
         overview=overview_report,

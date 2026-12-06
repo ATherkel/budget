@@ -154,7 +154,8 @@ def test_an_account_without_data_reads_unknown_in_each_card() -> None:
     context = ReportContext(
         publication_id=PUBLICATION.publication_id,
         account_ids=frozenset((NEW,)),
-        month=ReportingMonth(2026, 3),
+        first_month=ReportingMonth(2026, 3),
+        last_month=ReportingMonth(2026, 3),
         reference_date=date(2026, 5, 14),
     )
     [account] = account_activity(LATER_GOLD, context, is_current=True).accounts

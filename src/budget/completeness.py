@@ -190,7 +190,8 @@ def _account_month(
         ReportContext(
             publication_id=options.publication.publication_id,
             account_ids=frozenset({account_id}),
-            month=month,
+            first_month=month,
+            last_month=month,
             reference_date=reference_date,
         )
     )

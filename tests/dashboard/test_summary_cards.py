@@ -56,7 +56,8 @@ def _overview(month: int, reference_date: date = date(2026, 5, 14)) -> MonthlyOv
     context = ReportContext(
         publication_id=PUBLICATION.publication_id,
         account_ids=frozenset((CURRENT, SAVINGS)),
-        month=ReportingMonth(2026, month),
+        first_month=ReportingMonth(2026, month),
+        last_month=ReportingMonth(2026, month),
         reference_date=reference_date,
     )
     return monthly_overview(GoldResult(PUBLICATION, RECORDS), context, is_current=True)
@@ -82,7 +83,8 @@ def test_a_group_card_row_names_its_rule_category_and_group() -> None:
     context = ReportContext(
         publication_id=PUBLICATION.publication_id,
         account_ids=frozenset((CURRENT, SAVINGS)),
-        month=ReportingMonth(2026, 2),
+        first_month=ReportingMonth(2026, 2),
+        last_month=ReportingMonth(2026, 2),
         reference_date=date(2026, 5, 14),
     )
     overview = monthly_overview(

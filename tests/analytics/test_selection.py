@@ -95,7 +95,8 @@ def _context(*account_ids: str, month: ReportingMonth = FEBRUARY) -> ReportConte
     return ReportContext(
         publication_id=1,
         account_ids=frozenset(account_ids),
-        month=month,
+        first_month=month,
+        last_month=month,
         reference_date=REFERENCE_DATE,
     )
 
@@ -141,6 +142,33 @@ def test_a_month_outside_the_selectable_range_is_refused(
     }
 
 
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [
+        (ReportingMonth(2025, 12), ReportingMonth(2026, 2)),
+        (ReportingMonth(2026, 4), ReportingMonth(2026, 6)),
+    ],
+    ids=["starting-before-the-first-snapshot", "ending-after-the-last-selectable"],
+)
+def test_a_range_with_an_end_outside_the_selectable_months_is_refused(
+    first: ReportingMonth, last: ReportingMonth
+) -> None:
+    context = replace(_context(CURRENT), first_month=first, last_month=last)
+
+    assert _broken_rules(GOLD, context).reasons == {"month_out_of_range"}
+
+
+def test_a_reversed_range_is_refused() -> None:
+    # report-contract.md, "Invalid contexts": 2026-04 through 2026-02.
+    context = replace(
+        _context(CURRENT),
+        first_month=ReportingMonth(2026, 4),
+        last_month=ReportingMonth(2026, 2),
+    )
+
+    assert _broken_rules(GOLD, context).reasons == {"month_out_of_range"}
+
+
 def test_every_broken_rule_is_named_at_once() -> None:
     context = _context(CURRENT, "old-current", month=ReportingMonth(2025, 12))
 
@@ -163,4 +191,4 @@ def test_the_first_selectable_month_is_valid() -> None:
         GOLD, _context(CURRENT, month=ReportingMonth(2026, 1)), is_current=True
     )
 
-    assert report.context.month == ReportingMonth(2026, 1)
+    assert report.context.last_month == ReportingMonth(2026, 1)

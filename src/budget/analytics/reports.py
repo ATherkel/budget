@@ -48,7 +48,8 @@ class ReportContext:
 
     publication_id: int
     account_ids: frozenset[str]
-    month: ReportingMonth
+    first_month: ReportingMonth
+    last_month: ReportingMonth
     reference_date: date
 
 

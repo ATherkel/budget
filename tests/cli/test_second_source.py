@@ -166,7 +166,8 @@ def _overview(profile: Profile, month: ReportingMonth) -> MonthlyOverview:
         context = ReportContext(
             publication_id=current.publication_id,
             account_ids=frozenset({"joint-current"}),
-            month=month,
+            first_month=month,
+            last_month=month,
             reference_date=date(2026, 4, 15),
         )
         return HouseholdReports(store).monthly_overview(context)
