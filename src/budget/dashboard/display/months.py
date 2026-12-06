@@ -76,13 +76,18 @@ def month_label(month: ReportingMonth) -> str:
 
 
 def period_label(first: ReportingMonth, last: ReportingMonth) -> str:
-    """Return a period within one year: `januar 2026`, or January to February.
+    """Return a period: one month as `januar 2026`, or a span of months.
 
-    A span joins its months with an en dash, as Danish writes a range.
+    A span joins its months with an en dash, as Danish writes a range. Within
+    one year the year follows the last month only; across New Year each end
+    names its own year, as `december 2025` to `januar 2026`.
     """
     if first == last:
         return month_label(last)
-    return f"{_MONTH_NAMES[first.month - 1]}\N{EN DASH}{month_label(last)}"
+    start = (
+        month_label(first) if first.year != last.year else _MONTH_NAMES[first.month - 1]
+    )
+    return f"{start}\N{EN DASH}{month_label(last)}"
 
 
 def months_between(
