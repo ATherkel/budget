@@ -71,15 +71,22 @@ if (selection !== null && reportRegion !== null) {
   });
 
   // The shortcuts sit outside the swapped report, so their addresses follow
-  // the month and mode by hand: one opened in a new tab shows this page's.
+  // the months and mode by hand: one opened in a new tab shows this page's.
+  // The month picker names one month: a range of that month alone.
+  const shortcutParameters = {
+    month: ["first_month", "last_month"],
+    mode: ["mode"],
+  };
   selection.addEventListener("change", (event) => {
-    const name = event.target.name;
-    if (name !== "month" && name !== "mode") {
+    const names = shortcutParameters[event.target.name];
+    if (names === undefined) {
       return;
     }
     for (const shortcut of selection.querySelectorAll("a[data-account-shortcut]")) {
       const address = new URL(shortcut.href);
-      address.searchParams.set(name, event.target.value);
+      for (const name of names) {
+        address.searchParams.set(name, event.target.value);
+      }
       shortcut.href = address.pathname + address.search;
     }
   });
