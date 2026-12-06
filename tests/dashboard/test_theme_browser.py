@@ -112,7 +112,9 @@ def test_a_chosen_scheme_on_the_page_overrides_the_operating_system(
 
 def dark_mode_toggle(page: Page) -> Locator:
     """The page header's switch between the light and the dark scheme."""
-    return page.get_by_role("banner").get_by_role("button", name="Mørkt tema", exact=True)
+    return page.get_by_role("banner").get_by_role(
+        "button", name="Mørkt tema", exact=True
+    )
 
 
 @pytest.mark.parametrize(
