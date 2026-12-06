@@ -192,3 +192,8 @@ select {
   border-radius: 3px;
   background: var(--surface-muted);
 }
+
+/* The months of the range, filled in while sliding as well. */
+.timeline-month[aria-pressed="true"] {
+  background: var(--primary);
+}
