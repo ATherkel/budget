@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app
-from budget.gold import Classification, GoldRecords, GoldResult
+from budget.gold import Classification, GoldRecords, GoldResult, ReportingMonth
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.dashboard.pages import Page, read
@@ -200,6 +200,33 @@ def test_year_to_date_is_a_shortcut_to_the_range_from_january_to_the_last_month(
         None,
         None,
     ), "'År til dato' is not a link to the range from January to the last month"
+
+
+def test_year_to_date_starts_at_the_first_selectable_month_when_that_is_later(
+    tmp_path: Path,
+) -> None:
+    # report-contract.md, ReportContext rule 4: no month before the earliest
+    # snapshot month can be selected. Here the snapshots start in March, so
+    # January would be refused; "År til dato" through April starts in March.
+    from_march = replace(
+        RECORDS,
+        monthly_balances=tuple(
+            snapshot
+            for snapshot in RECORDS.monthly_balances
+            if snapshot.month >= ReportingMonth(2026, 3)
+        ),
+    )
+    client = logged_in(tmp_path, records=from_march)
+    april = detail(client, "2026-04", "category=rent")
+    link = april.attributes("shortcut-year-to-date").get("href") or ""
+
+    assert (link, read(client.get(link).text).text_of("detail-failure")) == (
+        (
+            f"/category?{PINNED}&first_month=2026-03&last_month=2026-04"
+            f"{MODE_STATE}&category=rent"
+        ),
+        None,
+    ), "'År til dato' links to a month before the first selectable month"
 
 
 def test_a_category_detail_links_its_whole_group_in_the_same_range(
