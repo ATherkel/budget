@@ -198,3 +198,28 @@ def test_the_chosen_scheme_is_kept_across_reload_and_pages(
 
         # Each entry: the background's shade, and whether the toggle is pressed.
         assert shown == [kept, kept, kept]
+
+
+# Runs before any page script: notes whether the page body existed yet each
+# time the chosen scheme was set on <html>.
+WATCH_THEME_TIMING = """
+window.themeSetWithBody = [];
+new MutationObserver(() => {
+  window.themeSetWithBody.push(document.body !== null);
+}).observe(document, { attributeFilter: ["data-theme"], subtree: true });
+"""
+
+
+def test_a_kept_scheme_is_applied_before_the_page_is_drawn(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+) -> None:
+    with screen_set_to(browser, "light") as screen:
+        screen.goto(f"{dashboard.url}/login")
+        press_by_keyboard(dark_mode_toggle(screen))
+        screen.add_init_script(WATCH_THEME_TIMING)
+
+        screen.reload()
+
+        # Set while only <head> existed, so the light scheme never shows.
+        assert screen.evaluate("window.themeSetWithBody") == [False]
