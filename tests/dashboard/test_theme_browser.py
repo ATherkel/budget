@@ -167,3 +167,34 @@ def test_pressing_the_toggle_switches_to_the_other_scheme_and_back(
 
         # Each entry: the background's shade, and whether the toggle is pressed.
         assert shown == after_each_press
+
+
+@pytest.mark.parametrize(
+    ("os_scheme", "chosen", "kept"),
+    [("light", "dark", ("dark", "true")), ("dark", "light", ("light", "false"))],
+    ids=["light OS, dark chosen", "dark OS, light chosen"],
+)
+def test_the_chosen_scheme_is_kept_across_reload_and_pages(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+    os_scheme: Scheme,
+    chosen: Scheme,
+    kept: tuple[Shade, str],
+) -> None:
+    with screen_set_to(browser, os_scheme) as screen:
+        screen.goto(f"{dashboard.url}/login")
+        toggle = dark_mode_toggle(screen)
+        press_by_keyboard(toggle)
+        shown = []
+
+        screen.reload()
+        shown.append((page_shades(screen)[0], toggle.get_attribute("aria-pressed")))
+        log_in(screen, dashboard)
+        shown.append((page_shades(screen)[0], toggle.get_attribute("aria-pressed")))
+        # The choice names a scheme: it holds when the system later moves too.
+        screen.emulate_media(color_scheme=chosen)
+        screen.reload()
+        shown.append((page_shades(screen)[0], toggle.get_attribute("aria-pressed")))
+
+        # Each entry: the background's shade, and whether the toggle is pressed.
+        assert shown == [kept, kept, kept]
