@@ -144,3 +144,25 @@ select {
   color: var(--ink-soft);
   font-size: 0.78rem;
 }
+
+/* The month timeline that replaces "Fra" and "Til" when scripts run. */
+.timeline {
+  display: grid;
+  grid-template-rows: auto 1.5rem;
+  column-gap: 2px;
+}
+
+.timeline-year {
+  grid-row: 1;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.timeline-month {
+  grid-row: 2;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-muted);
+}

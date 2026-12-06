@@ -1,0 +1,45 @@
+"use strict";
+
+// With scripts, "Fra" and "Til" become one line of every selectable month.
+// The selects stay in the form, hidden, and the timeline writes them, so the
+// address and the server read the range as they do without scripts.
+const firstSelect = document.getElementById("first_month");
+const lastSelect = document.getElementById("last_month");
+
+const buildTimeline = (first, last) => {
+  const months = Array.from(first.options, (option) => ({
+    value: option.value,
+    label: option.textContent.trim(),
+  }));
+  const timeline = document.createElement("div");
+  timeline.className = "timeline";
+  timeline.setAttribute("role", "group");
+  timeline.setAttribute("aria-label", "Periode");
+  timeline.style.gridTemplateColumns = `repeat(${months.length}, minmax(0, 1fr))`;
+
+  months.forEach((month, index) => {
+    if (month.value.endsWith("-01")) {
+      const year = document.createElement("span");
+      year.className = "timeline-year";
+      year.textContent = month.value.slice(0, 4);
+      year.style.gridColumn = `${index + 1} / span 6`;
+      timeline.append(year);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "timeline-month";
+    button.setAttribute("aria-label", month.label);
+    button.style.gridColumn = String(index + 1);
+    timeline.append(button);
+  });
+
+  for (const control of [first, last]) {
+    control.hidden = true;
+    first.form.querySelector(`label[for="${control.id}"]`).hidden = true;
+  }
+  first.before(timeline);
+};
+
+if (firstSelect !== null && lastSelect !== null) {
+  buildTimeline(firstSelect, lastSelect);
+}
