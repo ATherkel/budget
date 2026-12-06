@@ -10,14 +10,41 @@ from tests.dashboard.colour import contrast_ratio, hex_luminance
 DASHBOARD = Path(budget.dashboard.__file__).parent
 TOKENS = DASHBOARD / "static" / "base.css"
 
+# CSS Color Module Level 4's named colours, as regex alternatives.
+NAMED_COLOURS = (
+    "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|"
+    "blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|"
+    "chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|"
+    "darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|"
+    "darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|"
+    "darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|"
+    "deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|"
+    "forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|"
+    "greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|"
+    "lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|"
+    "lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|"
+    "lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|"
+    "lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|"
+    "mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|"
+    "mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|"
+    "mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|"
+    "orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|"
+    "papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|"
+    "rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|"
+    "sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|"
+    "steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|"
+    "whitesmoke|yellow|yellowgreen"
+)
+
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 DECLARATION = re.compile(r"([\w-]+)\s*:\s*([^;{}]+);")
 COLOUR_LITERAL = re.compile(
     r"#[0-9a-fA-F]{3,8}\b"
     r"|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\("
-    r"|(?<![\w-])(?:white|black)(?![\w-])",
+    rf"|(?<![\w-])(?:{NAMED_COLOURS})(?![\w(-])",
     re.IGNORECASE,
 )
+TEXT_COLOUR = re.compile(r"(?<![\w-])color\s*:\s*var\(--([\w-]+)\)")
 
 
 def hard_coded_colours() -> list[str]:
@@ -82,3 +109,22 @@ def test_text_meets_wcag_aa_contrast_in_both_schemes() -> None:
     ]
 
     assert too_faint == []
+
+
+def test_every_text_colour_token_has_its_contrast_checked() -> None:
+    used_as_text = {
+        token
+        for sheet in DASHBOARD.rglob("*.css")
+        for token in TEXT_COLOUR.findall(sheet.read_text(encoding="utf-8"))
+    }
+
+    assert used_as_text - TEXT_ON.keys() == set()
+
+
+def test_contrast_matches_published_wcag_answers() -> None:
+    # Black on white is the scale's maximum; #777777 on white is the
+    # well-known grey that just misses AA at 4.48:1.
+    assert (
+        round(contrast_ratio(hex_luminance("#000000"), hex_luminance("#ffffff")), 2),
+        round(contrast_ratio(hex_luminance("#777777"), hex_luminance("#ffffff")), 2),
+    ) == (21.0, 4.48)
