@@ -143,6 +143,23 @@ const buildTimeline = (first, last) => {
     probe.hidden = true;
   });
 
+  // An arrow key on a focused handle moves its end by one month.
+  const steps = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+  handles.forEach((handle, end) => {
+    handle.tabIndex = 0;
+    handle.addEventListener("keydown", (event) => {
+      const step = steps[event.key];
+      if (step === undefined) {
+        return;
+      }
+      event.preventDefault();
+      const range = chosen();
+      range[end] = Math.min(months.length - 1, Math.max(0, range[end] + step));
+      anchor = null;
+      choose(Math.min(...range), Math.max(...range));
+    });
+  });
+
   buttons.forEach((button, index) => {
     button.addEventListener("click", (event) => {
       // A pointer click that ends a sweep is not a tap; Enter's click is.
