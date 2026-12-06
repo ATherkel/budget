@@ -241,7 +241,6 @@ def test_the_demo_has_categorized_spending_to_investigate(tmp_path: Path) -> Non
             "account": ["demo-current", "demo-savings"],
             "month": f"{today.year}-{today.month:02d}",
             "category": "groceries",
-            "scope": "month",
         },
     )
 

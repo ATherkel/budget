@@ -554,8 +554,8 @@ def test_a_category_detail_is_readable_at_phone_width(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(
         f"{dashboard.url}/category?publication=2&reference_date=2026-05-31"
-        "&account=joint-current&account=joint-savings&first_month=2026-04&last_month=2026-04"
-        "&group=housing&scope=year_to_date"
+        "&account=joint-current&account=joint-savings&first_month=2026-01&last_month=2026-04"
+        "&group=housing"
     )
 
     expect(
