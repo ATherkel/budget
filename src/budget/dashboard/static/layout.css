@@ -21,6 +21,7 @@
 
 .brand {
   display: inline-flex;
+  margin-inline-end: auto;
   align-items: center;
   gap: 0.65rem;
   color: var(--ink);

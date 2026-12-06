@@ -12,21 +12,9 @@ from playwright.sync_api import Locator, Page, Route, expect
 from budget.gold import GoldResult
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE
-from tests.dashboard.live import BrowserDashboard
+from tests.dashboard.live import BrowserDashboard, log_in
 from tests.gold.publishing import CONFIGURATION, RECIPE
 from tests.gold.worked_example import PUBLICATION, RECORDS
-
-
-def log_in(page: Page, dashboard: BrowserDashboard) -> None:
-    """Log in through the real form and wait for the overview."""
-    page.goto(f"{dashboard.url}/login")
-    page.get_by_label("Adgangskode").fill(HOUSEHOLD_PHRASE)
-    page.get_by_role("button", name="Log ind").click()
-    expect(page.get_by_role("heading", name="Oversigt")).to_be_visible()
-    page.wait_for_function("window.htmx !== undefined")
-    page.wait_for_function(
-        "location.pathname === '/' && location.search.includes('publication=')"
-    )
 
 
 def test_back_after_a_new_publication_restores_the_initially_opened_build(
