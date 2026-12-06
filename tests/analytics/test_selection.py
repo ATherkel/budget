@@ -159,14 +159,15 @@ def test_a_range_with_an_end_outside_the_selectable_months_is_refused(
 
 
 def test_a_reversed_range_is_refused() -> None:
-    # report-contract.md, "Invalid contexts": 2026-04 through 2026-02.
+    # 2026-04 through 2026-02: both ends are selectable, but first is later
+    # than last, which is a rule of its own, not a month out of range.
     context = replace(
         _context(CURRENT),
         first_month=ReportingMonth(2026, 4),
         last_month=ReportingMonth(2026, 2),
     )
 
-    assert _broken_rules(GOLD, context).reasons == {"month_out_of_range"}
+    assert _broken_rules(GOLD, context).reasons == {"reversed_range"}
 
 
 def test_every_broken_rule_is_named_at_once() -> None:

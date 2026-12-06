@@ -258,8 +258,8 @@ def test_the_explanation_of_unclassified_payments_in_a_range_speaks_of_the_perio
 
 @pytest.mark.parametrize(
     ("first", "last"),
-    [("2025-12", "2026-02"), ("2026-04", "2026-07"), ("2026-03", "2026-02")],
-    ids=["first-before-the-data", "last-after-the-pinned-month", "reversed"],
+    [("2025-12", "2026-02"), ("2026-04", "2026-07")],
+    ids=["first-before-the-data", "last-after-the-pinned-month"],
 )
 def test_a_range_with_an_end_outside_the_selectable_months_says_why(
     client: TestClient, first: str, last: str
@@ -285,6 +285,28 @@ def test_a_range_with_an_end_outside_the_selectable_months_says_why(
         in fragment.visible(),
         fragment.text_of("money-left"),
     ) == (200, True, None), "a range with an end outside was not refused"
+
+
+def test_a_reversed_range_says_fra_lies_after_til(client: TestClient) -> None:
+    # Both ends lie within the selectable months, so saying a month lies
+    # outside them would be false: the reader is told the ends are swapped.
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-03",
+            "last_month": "2026-02",
+        },
+        headers={"HX-Request": "true"},
+    )
+    visible = read(response.text).visible()
+
+    assert (
+        "'Fra' ligger efter 'Til'." in visible,
+        "uden for de måneder, der kan vælges" in visible,
+    ) == (True, False), "a reversed range was not told apart from one outside"
 
 
 def test_an_older_address_naming_one_month_opens_that_month_alone(
