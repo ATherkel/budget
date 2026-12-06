@@ -74,6 +74,27 @@ def test_february_groceries_lists_the_purchase_and_its_refund(
     assert detail.spending == Decimal("520.00")
 
 
+def test_a_range_lists_every_entry_of_every_month_in_it(
+    reports: HouseholdReports,
+) -> None:
+    # report-contract.md, "Spending detail": groceries, 2026-01 to 2026-02.
+    context = replace(_context(2), first_month=ReportingMonth(2026, 1))
+
+    detail = reports.spending_detail(context, _category("groceries"))
+
+    assert [row.spending for row in detail.rows] == [
+        Decimal("-120.00"),
+        Decimal("640.00"),
+        Decimal("842.50"),
+    ]
+    assert detail.spending == Decimal("1362.50")
+    assert [(m.account_id, m.month.month) for m in detail.coverage.account_months] == [
+        ("joint-current", 1),
+        ("joint-current", 2),
+        ("joint-savings", 1),
+    ]
+
+
 def test_a_row_names_its_date_text_account_and_category_but_no_identifiers(
     reports: HouseholdReports,
 ) -> None:
