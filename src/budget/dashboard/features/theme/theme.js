@@ -47,6 +47,8 @@ const switchScheme = () => {
   showPressed();
 };
 
+darkPreferred.addEventListener("change", showPressed);
+
 document.addEventListener("DOMContentLoaded", () => {
   showPressed();
   for (const toggle of document.querySelectorAll("[data-theme-toggle]")) {
