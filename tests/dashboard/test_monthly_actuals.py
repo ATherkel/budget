@@ -187,6 +187,30 @@ def test_the_report_and_its_explanation_are_headed_with_the_period_of_a_range(
     ) == (period, True), "a range's headings do not name its period"
 
 
+def test_the_explanation_names_each_incomplete_month_of_a_range_by_its_own_month(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": Joint current is
+    # partial in both February and March.
+    response = client.get(
+        "/explanation",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    coverage = read(response.text).text_of("explanation-coverage") or ""
+
+    assert (
+        "Joint current, februar 2026:" in coverage,
+        "Joint current, marts 2026:" in coverage,
+    ) == (True, True), "an incomplete month is not named by its own month"
+
+
 def test_an_older_address_naming_one_month_opens_that_month_alone(
     client: TestClient,
 ) -> None:
