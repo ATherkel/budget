@@ -1114,3 +1114,23 @@ def test_without_scripts_fra_and_til_choose_the_range(
         )
     finally:
         context.close()
+
+
+def test_moving_and_clicking_elsewhere_after_a_tap_keeps_the_range(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A tap ends its press: the pointer moving over the months with no
+    # button held, then a click elsewhere on the page, chooses nothing.
+    log_in(page, long_history)
+    april = _timeline(page).get_by_role("button", name="april 2026", exact=True)
+    october = _timeline(page).get_by_role("button", name="oktober 2026", exact=True)
+
+    april.click()
+    expect_months(page, "2026-04", "2026-04")
+    page.mouse.move(*_centre(october), steps=5)
+    page.get_by_role("checkbox", name="Joint savings").uncheck()
+    page.wait_for_function("!location.search.includes('account=joint-savings')")
+
+    expect_months(page, "2026-04", "2026-04")
+    expect(_timeline(page).get_by_text("oktober 2026", exact=True)).to_be_hidden()
