@@ -1587,6 +1587,22 @@ class SafeSavingTests(unittest.TestCase):
             assert _saved(profile_file)[2] == publication + 1
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
 
+    def test_an_interrupt_before_gold_published_puts_the_files_back(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            # Ctrl-C lands after the files are written, while they are checked.
+            with mock.patch("budget.checking.check", side_effect=KeyboardInterrupt):
+                status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
+
+            assert (status, stderr) == (
+                EXIT_INTERRUPTED,
+                "budget: sorting stopped; every answer saved so far is kept.\n",
+            )
+            assert _saved(profile_file) == before
+
     def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
         self,
     ) -> None:
