@@ -21,7 +21,7 @@ from budget.analytics.reports import (
     SelectionOptions,
     SelectionRule,
 )
-from budget.analytics.trust import trust
+from budget.analytics.trust import trust_over
 from budget.gold import (
     GoldAccount,
     GoldRepository,
@@ -130,9 +130,10 @@ def monthly_overview(
         )
         raise ValueError(message)
     accounts = selected_accounts(gold, context)
-    judged = trust(
+    judged = trust_over(
         accounts,
         every_row(gold, context.account_ids),
+        context.first_month,
         context.last_month,
         context.reference_date,
     )
