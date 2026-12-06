@@ -105,8 +105,10 @@ def selected_accounts(
         # Gold contract invariant 13: never aggregate across currencies.
         "mixed_currencies": len({account.currency for account in selected}) > 1,
         "month_out_of_range": not (
-            first_month <= context.first_month <= context.last_month <= last_month
+            first_month <= context.first_month <= last_month
+            and first_month <= context.last_month <= last_month
         ),
+        "reversed_range": context.first_month > context.last_month,
     }
     reasons = [rule for rule, is_broken in broken.items() if is_broken]
     reasons.extend(also_broken)

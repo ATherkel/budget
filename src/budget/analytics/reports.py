@@ -27,6 +27,7 @@ type SelectionRule = Literal[
     "unknown_account",
     "mixed_currencies",
     "month_out_of_range",
+    "reversed_range",
     "unknown_category",
 ]
 
