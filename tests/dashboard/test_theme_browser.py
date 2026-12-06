@@ -232,3 +232,18 @@ def test_a_kept_scheme_is_applied_before_the_page_is_drawn(
 
         # Set while only <head> existed, so the light scheme never shows.
         assert screen.evaluate("window.themeSetWithBody") == [False]
+
+
+def test_the_toggle_follows_a_live_change_of_system_scheme(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+) -> None:
+    with screen_set_to(browser, "light") as screen:
+        screen.goto(f"{dashboard.url}/login")
+        toggle = dark_mode_toggle(screen)
+
+        screen.emulate_media(color_scheme="dark")
+
+        # Nothing chosen: the page follows the system, and so does the toggle.
+        expect(toggle).to_have_attribute("aria-pressed", "true")
+        assert page_shades(screen)[0] == "dark"
