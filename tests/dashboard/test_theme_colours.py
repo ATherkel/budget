@@ -45,6 +45,9 @@ COLOUR_LITERAL = re.compile(
     re.IGNORECASE,
 )
 TEXT_COLOUR = re.compile(r"(?<![\w-])color\s*:\s*var\(--([\w-]+)\)")
+BACKGROUND_COLOUR = re.compile(
+    r"(?<![\w-])background(?:-color)?\s*:\s*var\(--([\w-]+)\)"
+)
 
 
 def hard_coded_colours() -> list[str]:
@@ -111,14 +114,23 @@ def test_text_meets_wcag_aa_contrast_in_both_schemes() -> None:
     assert too_faint == []
 
 
-def test_every_text_colour_token_has_its_contrast_checked() -> None:
-    used_as_text = {
+def tokens_used(pattern: re.Pattern[str]) -> set[str]:
+    """Every token `pattern` finds in the dashboard's stylesheets, comments aside."""
+    return {
         token
         for sheet in DASHBOARD.rglob("*.css")
-        for token in TEXT_COLOUR.findall(sheet.read_text(encoding="utf-8"))
+        for token in pattern.findall(COMMENT.sub("", sheet.read_text(encoding="utf-8")))
     }
 
-    assert used_as_text - TEXT_ON.keys() == set()
+
+def test_every_text_colour_token_has_its_contrast_checked() -> None:
+    assert tokens_used(TEXT_COLOUR) - TEXT_ON.keys() == set()
+
+
+def test_every_background_token_has_its_contrast_checked() -> None:
+    paired = {background for pairs in TEXT_ON.values() for background in pairs}
+
+    assert tokens_used(BACKGROUND_COLOUR) - paired == set()
 
 
 def test_contrast_matches_published_wcag_answers() -> None:
