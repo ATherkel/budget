@@ -54,17 +54,22 @@ class DetailRequest:
 
 
 def _range_links(
-    answered: ReportContext, subject: DetailSubject, view: ViewState
+    answered: ReportContext,
+    subject: DetailSubject,
+    view: ViewState,
+    first_selectable: ReportingMonth,
 ) -> list[SwitchLink]:
     """Return the shortcuts to the last month alone and to the year to date.
 
-    The one whose range the page shows is marked as the current page.
+    The year to date starts in January, or at `first_selectable` when that is
+    later, since no earlier month can be selected. The one whose range the
+    page shows is marked as the current page.
     """
     last = answered.last_month
     shortcuts = (
         (MonthRange.of(last, last), "shortcut-month", "Måned"),
         (
-            MonthRange.of(ReportingMonth(last.year, 1), last),
+            MonthRange.of(max(ReportingMonth(last.year, 1), first_selectable), last),
             "shortcut-year-to-date",
             "År til dato",
         ),
@@ -124,12 +129,19 @@ def _read_detail(
     dashboard: Dashboard,
     pin: tuple[int, date],
     request: DetailRequest,
-) -> SpendingDetail | TemplateModule:
-    """Return the detail `request` asks for, or a fragment saying why not."""
+) -> tuple[SpendingDetail, ReportingMonth] | TemplateModule:
+    """Return the detail `request` asks for and the first selectable month.
+
+    Or, when the detail cannot be shown, a fragment saying why not.
+    """
     try:
         context = range_context(pin, request.accounts, request.months)
         with GoldStore(dashboard.profile, read_only=True) as store:
-            return HouseholdReports(store).spending_detail(context, request.subject)
+            reports = HouseholdReports(store)
+            return (
+                reports.spending_detail(context, request.subject),
+                reports.selection_options(*pin).first_month,
+            )
     except (InvalidSelectionError, PublicationUnavailableError) as error:
         return failure_fragment(dashboard, error)
 
@@ -140,10 +152,11 @@ def _render_detail(
     request: DetailRequest,
 ) -> str:
     """Render the detail page of one subject under one pinned selection."""
-    detail_report = _read_detail(dashboard, pin, request)
-    if isinstance(detail_report, TemplateModule):
+    read_detail = _read_detail(dashboard, pin, request)
+    if isinstance(read_detail, TemplateModule):
         page = dashboard.templates.get_template("category/category_failure.html")
-        return page.render(failure=detail_report)
+        return page.render(failure=read_detail)
+    detail_report, first_selectable = read_detail
     answered = detail_report.context
     subject = detail_report.subject
     period = period_label(detail_report.first_month, detail_report.last_month)
@@ -155,7 +168,7 @@ def _render_detail(
         classification_headings=HEADINGS,
         rows=detail_rows(detail_report),
         title=f"{detail_report.name}, {period}",
-        shortcut_links=_range_links(answered, subject, request.view),
+        shortcut_links=_range_links(answered, subject, request.view, first_selectable),
         group_url=detail_url(
             answered,
             "group",
