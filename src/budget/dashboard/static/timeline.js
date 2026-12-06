@@ -135,12 +135,23 @@ const buildTimeline = (first, last) => {
       markRange(...swept());
     }
   });
+  // Letting go ends the press; the click that may follow it asks
+  // `endedSweep` whether it was a tap.
+  let endedSweep = false;
   document.addEventListener("pointerup", () => {
-    if (press?.swept) {
+    endedSweep = press?.swept ?? false;
+    if (endedSweep) {
       anchor = null;
       choose(...swept());
     }
+    press = null;
     probe.hidden = true;
+  });
+  // A press the browser takes over, such as for scrolling, chooses nothing.
+  document.addEventListener("pointercancel", () => {
+    press = null;
+    probe.hidden = true;
+    mark();
   });
 
   // An arrow key on a focused handle moves its end by one month.
@@ -163,7 +174,7 @@ const buildTimeline = (first, last) => {
   buttons.forEach((button, index) => {
     button.addEventListener("click", (event) => {
       // A pointer click that ends a sweep is not a tap; Enter's click is.
-      if (event.detail === 0 || !press?.swept) {
+      if (event.detail === 0 || !endedSweep) {
         tap(index);
       }
     });
