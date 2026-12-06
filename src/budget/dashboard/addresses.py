@@ -23,19 +23,13 @@ class PinnedAddress:
     months: MonthRange
 
 
-class PinnedQuery(BaseModel):
-    """Required query parameters shared by pinned report pages."""
+class MonthsQuery(BaseModel):
+    """The selected range of months in a pinned page's query string."""
 
-    publication: int
-    reference_date: date
     first_month: str | None = None
     last_month: str | None = None
     # An older address names a single month: a range of that month alone.
     month: str | None = None
-    account: list[str] = []
-    mode: str = "simple"
-    tab: str = "overview"
-    comparison: str = "amounts"
 
     @model_validator(mode="after")
     def _names_months(self) -> Self:
@@ -45,16 +39,27 @@ class PinnedQuery(BaseModel):
             raise ValueError(message)
         return self
 
-    def pin(self) -> tuple[int, date]:
-        """Return this address's publication and reference date."""
-        return (self.publication, self.reference_date)
-
     def months(self) -> MonthRange:
         """Return the range of months this address selects."""
         return MonthRange(
             self.first_month or self.month or self.last_month or "",
             self.last_month or self.month or self.first_month or "",
         )
+
+
+class PinnedQuery(MonthsQuery):
+    """Required query parameters shared by pinned report pages."""
+
+    publication: int
+    reference_date: date
+    account: list[str] = []
+    mode: str = "simple"
+    tab: str = "overview"
+    comparison: str = "amounts"
+
+    def pin(self) -> tuple[int, date]:
+        """Return this address's publication and reference date."""
+        return (self.publication, self.reference_date)
 
 
 @dataclass(frozen=True)

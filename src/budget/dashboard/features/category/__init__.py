@@ -9,7 +9,7 @@ from typing import Annotated, Self
 from fastapi import Query, Request, Response
 from fastapi.responses import HTMLResponse
 from jinja2.environment import TemplateModule
-from pydantic import BaseModel, model_validator
+from pydantic import Field, model_validator
 
 from budget.analytics import (
     DetailScope,
@@ -19,7 +19,12 @@ from budget.analytics import (
     PublicationUnavailableError,
     SpendingDetail,
 )
-from budget.dashboard.addresses import answered_address, detail_url, pinned_url
+from budget.dashboard.addresses import (
+    MonthsQuery,
+    answered_address,
+    detail_url,
+    pinned_url,
+)
 from budget.dashboard.display.classification import HEADINGS
 from budget.dashboard.display.links import switch_links
 from budget.dashboard.display.months import MonthRange, period_label
@@ -54,13 +59,12 @@ class DetailRequest:
     view: ViewState
 
 
-class DetailAddress(BaseModel):
+class DetailAddress(MonthsQuery):
     """The query string of a detail page: the pin, the selection and the subject."""
 
     publication: int
     reference_date: date
-    month: str
-    account: list[str] = []
+    account: list[str] = Field(default_factory=list)
     category: str | None = None
     group: str | None = None
     scope: DetailScope = "month"
@@ -85,7 +89,7 @@ class DetailAddress(BaseModel):
         )
         return DetailRequest(
             tuple(self.account),
-            MonthRange(self.month, self.month),
+            self.months(),
             subject,
             self.scope,
             parse_view_state(self.mode, self.tab, self.comparison),
