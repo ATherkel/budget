@@ -51,8 +51,11 @@ and category page need it registered to explain a failure, and a dashboard
 without it answers a malformed address with FastAPI's own JSON. A feature that
 serves no page of its own, such as `view_state` (the month, mode and account pickers), adds no routes: the pages that show
 it include its templates. A feature's templates are named
-`<folder>/<file>.html`, and `base.html` links every stylesheet in its folder,
-so adding a feature with its own page edits no shared file. Helpers more than one feature uses live in the
+`<folder>/<file>.html`, and `base.html` links every stylesheet in its folder
+and loads every script in its `<head>`, so adding a feature with its own page
+edits no shared file. `theme` adds no routes either: `base.html` includes its
+light/dark toggle in every page header, and a dashboard without it follows the
+system's colour scheme. Helpers more than one feature uses live in the
 `budget.dashboard.display` package, the pinned address every page links by
 lives in `budget.dashboard.addresses`, reading the overview several pages show
 lives in `budget.dashboard.reading`, and markup more than one page repeats is
