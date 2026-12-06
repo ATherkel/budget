@@ -151,18 +151,25 @@ class _Answers:
         self.last: UnknownGroup | None = None
         # Every save, latest last, as `draft` and `pairs` add them.
         self.journal: list[Saved] = []
-        self._groups: list[UnknownGroup] = []
+        # For each save: its group, and the group answered before it.
+        self._groups: list[tuple[UnknownGroup, UnknownGroup | None]] = []
 
     def note(self, group: UnknownGroup) -> None:
         """Mark `group` as answered last, and each save since as about it."""
+        saved = len(self.journal) - len(self._groups)
+        self._groups += [(group, self.last)] * saved
         self.last = group
-        self._groups += [group] * (len(self.journal) - len(self._groups))
 
     def undo(self, profile: Profile) -> UnknownGroup | None:
-        """Take back the latest save; return its group, or `None` if none was."""
+        """Take back the latest save; return its group, or `None` if none was.
+
+        The group answered before it is the last answered again, so a group
+        a narrowed rule left is asked again as what that rule left.
+        """
         undo(profile, self.journal)
         if len(self.journal) < len(self._groups):
-            return self._groups.pop()
+            group, self.last = self._groups.pop()
+            return group
         return None
 
 
