@@ -256,6 +256,37 @@ def test_the_explanation_of_unclassified_payments_in_a_range_speaks_of_the_perio
     ), "the unclassified explanation does not fit a range and a single month"
 
 
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [("2025-12", "2026-02"), ("2026-04", "2026-07"), ("2026-03", "2026-02")],
+    ids=["first-before-the-data", "last-after-the-pinned-month", "reversed"],
+)
+def test_a_range_with_an_end_outside_the_selectable_months_says_why(
+    client: TestClient, first: str, last: str
+) -> None:
+    # report-contract.md, ReportContext rule 4: both ends lie within the
+    # selectable months, first no later than last.
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": first,
+            "last_month": last,
+        },
+        headers={"HX-Request": "true"},
+    )
+    fragment = read(response.text)
+
+    assert (
+        response.status_code,
+        "Den valgte måned ligger uden for de måneder, der kan vælges."
+        in fragment.visible(),
+        fragment.text_of("money-left"),
+    ) == (200, True, None), "a range with an end outside was not refused"
+
+
 def test_an_older_address_naming_one_month_opens_that_month_alone(
     client: TestClient,
 ) -> None:
