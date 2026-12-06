@@ -134,3 +134,36 @@ def test_every_page_header_offers_a_dark_mode_toggle_showing_its_state(
 
         log_in(screen, dashboard)
         expect(dark_mode_toggle(screen)).to_have_attribute("aria-pressed", pressed)
+
+
+def press_by_keyboard(toggle: Locator) -> None:
+    """Activate `toggle` as a keyboard reader does: focus it, press Space."""
+    toggle.focus()
+    toggle.page.keyboard.press("Space")
+
+
+@pytest.mark.parametrize(
+    ("os_scheme", "after_each_press"),
+    [
+        ("light", [("dark", "true"), ("light", "false")]),
+        ("dark", [("light", "false"), ("dark", "true")]),
+    ],
+    ids=["light OS", "dark OS"],
+)
+def test_pressing_the_toggle_switches_to_the_other_scheme_and_back(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+    os_scheme: Scheme,
+    after_each_press: list[tuple[Shade, str]],
+) -> None:
+    with screen_set_to(browser, os_scheme) as screen:
+        screen.goto(f"{dashboard.url}/login")
+        toggle = dark_mode_toggle(screen)
+        shown = []
+
+        for _ in after_each_press:
+            press_by_keyboard(toggle)
+            shown.append((page_shades(screen)[0], toggle.get_attribute("aria-pressed")))
+
+        # Each entry: the background's shade, and whether the toggle is pressed.
+        assert shown == after_each_press
