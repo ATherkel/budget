@@ -77,3 +77,28 @@ def test_the_page_follows_the_operating_system_colour_scheme(
         screen.goto(f"{dashboard.url}/login")
 
         assert page_shades(screen) == (background, text)
+
+
+@pytest.mark.parametrize(
+    ("os_scheme", "chosen", "background_and_text"),
+    [("dark", "light", ("light", "dark")), ("light", "dark", ("dark", "light"))],
+)
+def test_a_chosen_scheme_on_the_page_overrides_the_operating_system(
+    browser: Browser,
+    dashboard: BrowserDashboard,
+    os_scheme: Scheme,
+    chosen: Scheme,
+    background_and_text: tuple[Shade, Shade],
+) -> None:
+    with screen_set_to(browser, os_scheme) as screen:
+        screen.goto(f"{dashboard.url}/login")
+
+        screen.evaluate(
+            "chosen => document.documentElement.dataset.theme = chosen", chosen
+        )
+
+        # Native controls and scrollbars follow the chosen scheme too.
+        colour_scheme = screen.evaluate(
+            "() => getComputedStyle(document.documentElement).colorScheme"
+        )
+        assert (page_shades(screen), colour_scheme) == (background_and_text, chosen)
