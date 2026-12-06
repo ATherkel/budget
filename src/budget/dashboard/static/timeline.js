@@ -35,18 +35,37 @@ const buildTimeline = (first, last) => {
 
   const buttons = Array.from(timeline.querySelectorAll(".timeline-month"));
 
-  // Mark the months from `low` through `high` as chosen.
+  // A handle under each end of the range, to drag that end.
+  const handles = ["Start på perioden", "Slut på perioden"].map((name) => {
+    const handle = document.createElement("span");
+    handle.className = "timeline-handle";
+    handle.setAttribute("role", "slider");
+    handle.setAttribute("aria-label", name);
+    handle.setAttribute("aria-valuemin", "0");
+    handle.setAttribute("aria-valuemax", String(months.length - 1));
+    timeline.append(handle);
+    return handle;
+  });
+
+  // Show the months from `low` through `high` as chosen, a handle under each end.
   const markRange = (low, high) => {
     buttons.forEach((button, index) => {
       button.setAttribute("aria-pressed", String(low <= index && index <= high));
     });
+    [low, high].forEach((index, end) => {
+      handles[end].style.gridColumn = String(index + 1);
+      handles[end].setAttribute("aria-valuenow", String(index));
+      handles[end].setAttribute("aria-valuetext", months[index].label);
+    });
   };
 
-  // Mark the months from "Fra" through "Til" as chosen.
-  const mark = () => {
+  // The range "Fra" through "Til" name, as month positions.
+  const chosen = () => {
     const values = months.map((month) => month.value);
-    markRange(values.indexOf(first.value), values.indexOf(last.value));
+    return [values.indexOf(first.value), values.indexOf(last.value)];
   };
+
+  const mark = () => markRange(...chosen());
 
   // Write the range into the selects and send the change the form listens for.
   const choose = (firstIndex, lastIndex) => {
@@ -72,9 +91,10 @@ const buildTimeline = (first, last) => {
   };
 
   // Pressing a month and sliding off it sweeps a range: where the press began
-  // is one end and where it is let go is the other. While sliding, the range
-  // fills in and a label names the month under the pointer. Only letting go
-  // writes the selects, so a sweep fetches one report.
+  // is one end and where it is let go is the other. Dragging a handle sweeps
+  // from the other end. While sliding, the range fills in and a label names
+  // the month under the pointer. Only letting go writes the selects, so a
+  // sweep fetches one report.
   const probe = document.createElement("span");
   probe.className = "timeline-probe";
   probe.hidden = true;
@@ -85,27 +105,40 @@ const buildTimeline = (first, last) => {
     return index === -1 ? buttons.length - 1 : index;
   };
 
+  const pressAt = (target) => {
+    const end = handles.indexOf(target);
+    if (end !== -1) {
+      const range = chosen();
+      return { fixed: range[1 - end], moving: range[end], swept: true };
+    }
+    const start = buttons.indexOf(target);
+    return start === -1 ? null : { fixed: start, moving: start, swept: false };
+  };
+  const swept = () => [
+    Math.min(press.fixed, press.moving),
+    Math.max(press.fixed, press.moving),
+  ];
+
   let press = null;
   timeline.addEventListener("pointerdown", (event) => {
-    const start = buttons.indexOf(event.target);
-    press = start === -1 ? null : { start, end: start, swept: false };
+    press = pressAt(event.target);
   });
   document.addEventListener("pointermove", (event) => {
     if (press === null) {
       return;
     }
-    press.end = indexAt(event.clientX);
-    press.swept ||= press.end !== press.start;
+    press.moving = indexAt(event.clientX);
+    press.swept ||= press.moving !== press.fixed;
     if (press.swept) {
-      probe.textContent = months[press.end].label;
+      probe.textContent = months[press.moving].label;
       probe.hidden = false;
-      markRange(Math.min(press.start, press.end), Math.max(press.start, press.end));
+      markRange(...swept());
     }
   });
   document.addEventListener("pointerup", () => {
     if (press?.swept) {
       anchor = null;
-      choose(Math.min(press.start, press.end), Math.max(press.start, press.end));
+      choose(...swept());
     }
     probe.hidden = true;
   });
