@@ -1,6 +1,6 @@
 {%- from "report/card.html" import summary_card -%}
 <p class="eyebrow">Rapporten er indlæst</p>
-<h3 id="report-ready-title">{{ month_label }}</h3>
+<h3 id="report-ready-title">{{ period_label }}</h3>
 <div class="summary">
 {% for card in summary_cards %}
 {{ summary_card(card) }}

@@ -27,6 +27,7 @@ type SelectionRule = Literal[
     "unknown_account",
     "mixed_currencies",
     "month_out_of_range",
+    "reversed_range",
     "unknown_category",
 ]
 
@@ -196,7 +197,6 @@ class MonthlyOverview:
 
 
 type DetailKind = Literal["category", "group"]
-type DetailScope = Literal["month", "year_to_date"]
 type TransferPairing = Literal["paired", "one_sided"]
 
 
@@ -228,7 +228,6 @@ class SpendingDetail:
 
     context: ReportContext
     subject: DetailSubject
-    scope: DetailScope
     publication: ReportPublication
     currency: str
     name: str

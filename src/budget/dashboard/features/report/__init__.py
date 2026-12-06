@@ -15,7 +15,6 @@ from budget.analytics import (
     HouseholdReports,
     InvalidSelectionError,
     PublicationUnavailableError,
-    ReportContext,
 )
 from budget.dashboard.addresses import (
     PinnedAddress,
@@ -27,7 +26,12 @@ from budget.dashboard.addresses import (
     pinned_url,
 )
 from budget.dashboard.display.links import switch_links
-from budget.dashboard.display.months import month_label, month_value, parse_month
+from budget.dashboard.display.months import (
+    MonthRange,
+    month_label,
+    month_value,
+    period_label,
+)
 from budget.dashboard.display.text import incomplete_months
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.checks import read_diagnostics
@@ -49,7 +53,7 @@ from budget.dashboard.features.view_state import (
     view_mode,
     view_state_controls,
 )
-from budget.dashboard.reading import read_overview
+from budget.dashboard.reading import range_context, read_overview
 from budget.gold.store import GoldStore
 
 # The advanced mode's tabs, in the order the report shows them.
@@ -67,7 +71,7 @@ class ReportAddress(PinnedQuery):
         return ReportRequest(
             pin=self.pin(),
             accounts=tuple(self.account),
-            month=self.month,
+            months=self.months(),
             view=view,
             active_mode=(
                 view.mode if self.active_mode is None else view_mode(self.active_mode)
@@ -79,18 +83,11 @@ def _read_activity(
     dashboard: Dashboard,
     pin: tuple[int, date],
     accounts: Collection[str],
-    month: str,
+    months: MonthRange,
 ) -> AccountActivity | TemplateModule:
     """Return account activity for a pinned selection, or a failure fragment."""
-    publication_id, reference_date = pin
     try:
-        context = ReportContext(
-            publication_id=publication_id,
-            account_ids=frozenset(accounts),
-            first_month=parse_month(month),
-            last_month=parse_month(month),
-            reference_date=reference_date,
-        )
+        context = range_context(pin, accounts, months)
         with GoldStore(dashboard.profile, read_only=True) as store:
             return HouseholdReports(store).account_activity(context)
     except (InvalidSelectionError, PublicationUnavailableError) as error:
@@ -109,7 +106,7 @@ def render_report(
         dashboard,
         requested.pin,
         requested.accounts,
-        requested.month,
+        requested.months,
     )
     if isinstance(overview_report, TemplateModule):
         return overview_report
@@ -119,7 +116,7 @@ def render_report(
             dashboard,
             requested.pin,
             requested.accounts,
-            requested.month,
+            requested.months,
         )
         if requested.view.mode == "advanced" and requested.view.tab == "details"
         else None
@@ -127,7 +124,7 @@ def render_report(
     if isinstance(activity, TemplateModule):
         return activity
     diagnostics = read_diagnostics(
-        dashboard, requested.pin, requested.accounts, requested.month
+        dashboard, requested.pin, requested.accounts, requested.months
     )
     if isinstance(diagnostics, TemplateModule):
         return diagnostics
@@ -162,11 +159,15 @@ def render_report(
             "accounts": " ".join(sorted(answered.account_ids)),
             "month": month_value(answered.last_month),
             "month_label": month_label(answered.last_month),
+            "period_label": period_label(answered.first_month, answered.last_month),
             "overview": overview_report,
-            "incomplete": [
-                account_month.display_name
-                for account_month in incomplete_months(overview_report.coverage)
-            ],
+            # A range lists an account once per month; the note names it once.
+            "incomplete": list(
+                {
+                    account_month.account_id: account_month.display_name
+                    for account_month in incomplete_months(overview_report.coverage)
+                }.values()
+            ),
             "activity": activity,
             "activity_accounts": account_rows(activity),
             "checks": checks_view(
@@ -212,7 +213,7 @@ def _report_response(
     if view.mode != requested.active_mode:
         view = ViewState(view.mode, "overview", view.comparison)
     page = pinned_url(
-        PinnedAddress(*requested.pin, requested.accounts, requested.month),
+        PinnedAddress(*requested.pin, requested.accounts, requested.months),
         view=view,
     )
     state = view_state_controls(dashboard.templates, view)
@@ -221,7 +222,7 @@ def _report_response(
         ReportRequest(
             requested.pin,
             requested.accounts,
-            requested.month,
+            requested.months,
             view,
             view.mode,
         ),

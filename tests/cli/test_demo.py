@@ -217,7 +217,7 @@ def test_the_demo_command_serves_a_real_login_and_htmx_report(
         200,
         (
             f"/?publication=1&reference_date={reference_date}"
-            f"&account=demo-current&month={month}"
+            f"&account=demo-current&first_month={month}&last_month={month}"
             "&mode=simple&tab=overview&comparison=amounts"
         ),
     ), (stdout, stderr)
@@ -241,7 +241,6 @@ def test_the_demo_has_categorized_spending_to_investigate(tmp_path: Path) -> Non
             "account": ["demo-current", "demo-savings"],
             "month": f"{today.year}-{today.month:02d}",
             "category": "groceries",
-            "scope": "month",
         },
     )
 

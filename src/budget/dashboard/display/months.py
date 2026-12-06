@@ -2,6 +2,7 @@
 """Danish display of dates and months, as the dashboard's reader sees them."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from budget.analytics import InvalidSelectionError
@@ -22,6 +23,22 @@ _MONTH_NAMES = (
     "november",
     "december",
 )
+
+
+@dataclass(frozen=True)
+class MonthRange:
+    """A selected range of months as an address carries it: `YYYY-MM` text.
+
+    Analytics validates the months; the dashboard only carries them.
+    """
+
+    first: str
+    last: str
+
+    @classmethod
+    def of(cls, first: ReportingMonth, last: ReportingMonth) -> "MonthRange":
+        """Return the range from `first` through `last`."""
+        return cls(month_value(first), month_value(last))
 
 
 def copenhagen_date(now: datetime) -> date:
@@ -59,13 +76,18 @@ def month_label(month: ReportingMonth) -> str:
 
 
 def period_label(first: ReportingMonth, last: ReportingMonth) -> str:
-    """Return a period within one year: `januar 2026`, or January to February.
+    """Return a period: one month as `januar 2026`, or a span of months.
 
-    A span joins its months with an en dash, as Danish writes a range.
+    A span joins its months with an en dash, as Danish writes a range. Within
+    one year the year follows the last month only; across New Year each end
+    names its own year, as `december 2025` to `januar 2026`.
     """
     if first == last:
         return month_label(last)
-    return f"{_MONTH_NAMES[first.month - 1]}\N{EN DASH}{month_label(last)}"
+    start = (
+        month_label(first) if first.year != last.year else _MONTH_NAMES[first.month - 1]
+    )
+    return f"{start}\N{EN DASH}{month_label(last)}"
 
 
 def months_between(

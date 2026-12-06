@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app
-from budget.gold import Classification, GoldRecords, GoldResult
+from budget.gold import Classification, GoldRecords, GoldResult, ReportingMonth
 from budget.gold.store import GoldStore
 from tests.dashboard.households import HOUSEHOLD_PHRASE, dashboard_profile
 from tests.dashboard.pages import Page, read
@@ -69,9 +69,14 @@ def report(client: TestClient, month: str) -> Page:
     return read(response.text)
 
 
-def detail(client: TestClient, month: str, query: str) -> Page:
-    """Return the detail page `query` (`category=…&scope=…`) asks for."""
-    response = client.get(f"/category?{PINNED}&month={month}&{query}")
+def detail(client: TestClient, month: str, query: str, first: str = "") -> Page:
+    """Return the detail page of `query` (`category=…`) from `first` to `month`.
+
+    Without `first`, the detail is of `month` alone.
+    """
+    response = client.get(
+        f"/category?{PINNED}&first_month={first or month}&last_month={month}&{query}"
+    )
     assert response.status_code == 200
     return read(response.text)
 
@@ -87,9 +92,23 @@ def test_each_overview_category_links_to_its_detail_in_the_same_pinned_context(
         february.attributes("category-link-groceries").get("href"),
         february.attributes("category-link-rent").get("href"),
     ) == (
-        f"/category?{PINNED}&month=2026-02{MODE_STATE}&category=groceries&scope=month",
-        f"/category?{PINNED}&month=2026-02{MODE_STATE}&category=rent&scope=month",
+        f"/category?{PINNED}&first_month=2026-02&last_month=2026-02{MODE_STATE}&category=groceries",
+        f"/category?{PINNED}&first_month=2026-02&last_month=2026-02{MODE_STATE}&category=rent",
     )
+
+
+def test_a_category_detail_answers_an_address_naming_a_range_of_months(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "Spending detail": groceries, 2026-01 to 2026-02.
+    response = client.get(
+        f"/category?{PINNED}&first_month=2026-01&last_month=2026-02&category=groceries"
+    )
+    assert response.status_code == 200, (
+        "a first_month/last_month detail address was refused"
+    )
+
+    assert read(response.text).text_of("detail-spending") == "1.362,50 kr."
 
 
 def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
@@ -97,7 +116,7 @@ def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
 ) -> None:
     # February groceries: the 120.00 Refund, then the 640.00 purchase, newest
     # first and in the spending sign, adding up to the overview's 520.00.
-    groceries = detail(client, "2026-02", "category=groceries&scope=month")
+    groceries = detail(client, "2026-02", "category=groceries")
 
     assert (
         groceries.text_of("detail-title"),
@@ -142,32 +161,78 @@ def test_a_detail_row_names_its_rule_category_and_group(tmp_path: Path) -> None:
     )
 
 
-def test_the_scope_switch_keeps_the_pin_and_marks_the_scope_shown(
+def test_year_to_date_is_a_shortcut_to_the_range_from_january_to_the_last_month(
     client: TestClient,
 ) -> None:
-    # Year to date through February adds January's 842.50: 1,362.50.
-    groceries = f"/category?{PINNED}&month=2026-02{MODE_STATE}&category=groceries"
-    year = detail(client, "2026-02", "category=groceries&scope=year_to_date")
+    # presentation-layer.md, "Selection Panel": "År til dato" sets the range to
+    # January through its last month; through February it adds January's
+    # 842.50: 1,362.50. "Måned" is the last month alone.
+    def groceries(first: str, last: str) -> str:
+        return (
+            f"/category?{PINNED}&first_month={first}&last_month={last}"
+            f"{MODE_STATE}&category=groceries"
+        )
+
+    year = detail(client, "2026-02", "category=groceries", first="2026-01")
+    spring = detail(client, "2026-03", "category=groceries", first="2026-02")
+    february = detail(client, "2026-02", "category=groceries")
 
     assert (
+        february.attributes("shortcut-month").get("aria-current"),
+        february.attributes("shortcut-year-to-date").get("aria-current"),
+    ) == ("page", None), "'Måned' is not marked current on a single month"
+    assert (
         year.text_of("detail-spending"),
-        year.attributes("scope-month").get("href"),
-        year.attributes("scope-year-to-date").get("href"),
-        year.attributes("scope-month").get("aria-current"),
-        year.attributes("scope-year-to-date").get("aria-current"),
+        year.attributes("shortcut-month").get("href"),
+        year.attributes("shortcut-year-to-date").get("href"),
+        year.attributes("shortcut-month").get("aria-current"),
+        year.attributes("shortcut-year-to-date").get("aria-current"),
+        spring.attributes("shortcut-year-to-date").get("href"),
+        spring.attributes("shortcut-month").get("aria-current"),
+        spring.attributes("shortcut-year-to-date").get("aria-current"),
     ) == (
         "1.362,50 kr.",
-        f"{groceries}&scope=month",
-        f"{groceries}&scope=year_to_date",
+        groceries("2026-02", "2026-02"),
+        groceries("2026-01", "2026-02"),
         None,
         "page",
+        groceries("2026-01", "2026-03"),
+        None,
+        None,
+    ), "'År til dato' is not a link to the range from January to the last month"
+
+
+def test_year_to_date_starts_at_the_first_selectable_month_when_that_is_later(
+    tmp_path: Path,
+) -> None:
+    # report-contract.md, ReportContext rule 4: no month before the earliest
+    # snapshot month can be selected. Here the snapshots start in March, so
+    # January would be refused; "År til dato" through April starts in March.
+    from_march = replace(
+        RECORDS,
+        monthly_balances=tuple(
+            snapshot
+            for snapshot in RECORDS.monthly_balances
+            if snapshot.month >= ReportingMonth(2026, 3)
+        ),
     )
+    client = logged_in(tmp_path, records=from_march)
+    april = detail(client, "2026-04", "category=rent")
+    link = april.attributes("shortcut-year-to-date").get("href") or ""
+
+    assert (link, read(client.get(link).text).text_of("detail-failure")) == (
+        (
+            f"/category?{PINNED}&first_month=2026-03&last_month=2026-04"
+            f"{MODE_STATE}&category=rent"
+        ),
+        None,
+    ), "'År til dato' links to a month before the first selectable month"
 
 
-def test_a_category_detail_links_its_whole_group_in_the_same_scope(
+def test_a_category_detail_links_its_whole_group_in_the_same_range(
     client: TestClient,
 ) -> None:
-    rent = detail(client, "2026-04", "category=rent&scope=year_to_date")
+    rent = detail(client, "2026-04", "category=rent", first="2026-01")
 
     assert (
         rent.text_of("group-link"),
@@ -175,8 +240,8 @@ def test_a_category_detail_links_its_whole_group_in_the_same_scope(
     ) == (
         "Hele Housing",
         (
-            f"/category?{PINNED}&month=2026-04{MODE_STATE}"
-            "&group=housing&scope=year_to_date"
+            f"/category?{PINNED}&first_month=2026-01&last_month=2026-04{MODE_STATE}"
+            "&group=housing"
         ),
     )
 
@@ -185,7 +250,7 @@ def test_a_group_detail_names_each_rows_category_and_adds_up_the_group(
     client: TestClient,
 ) -> None:
     # April housing year to date: rent, utilities and rent, 18,000.00.
-    housing = detail(client, "2026-04", "group=housing&scope=year_to_date")
+    housing = detail(client, "2026-04", "group=housing", first="2026-01")
 
     assert (
         housing.text_of("detail-title"),
@@ -213,12 +278,12 @@ def test_leaving_a_detail_returns_to_the_same_overview_with_the_same_figure(
 ) -> None:
     # The way back keeps the pin, accounts and month, and the overview it
     # opens shows the month detail's own figure: Groceries 520.00.
-    groceries = detail(client, "2026-02", "category=groceries&scope=month")
+    groceries = detail(client, "2026-02", "category=groceries")
     back = groceries.attributes("back-to-overview").get("href")
     overview = client.get(back or "/")
 
     assert (back, overview.status_code) == (
-        f"/?{PINNED}&month=2026-02{MODE_STATE}",
+        f"/?{PINNED}&first_month=2026-02&last_month=2026-02{MODE_STATE}",
         200,
     )
     assert groceries.text_of("detail-spending") == "520,00 kr."
@@ -227,12 +292,12 @@ def test_leaving_a_detail_returns_to_the_same_overview_with_the_same_figure(
     )
 
 
-def test_a_detail_names_each_incomplete_month_of_its_scope_by_account(
+def test_a_detail_names_each_incomplete_month_of_its_range_by_account(
     client: TestClient,
 ) -> None:
     # February year to date: Joint current's January and February and Joint
     # savings' January are partial. Neither month can still change.
-    year = detail(client, "2026-02", "category=groceries&scope=year_to_date")
+    year = detail(client, "2026-02", "category=groceries", first="2026-01")
 
     assert (year.text_of("coverage-note"), year.text_of("provisional-label")) == (
         (
@@ -243,11 +308,11 @@ def test_a_detail_names_each_incomplete_month_of_its_scope_by_account(
     )
 
 
-def test_a_detail_whose_scope_can_still_change_is_labelled_provisional(
+def test_a_detail_whose_range_can_still_change_is_labelled_provisional(
     client: TestClient,
 ) -> None:
     # May is the current month, and its bookings are not settled.
-    may = detail(client, "2026-05", "category=groceries&scope=year_to_date")
+    may = detail(client, "2026-05", "category=groceries", first="2026-01")
 
     assert may.text_of("provisional-label") == "Foreløbige tal"
 
@@ -256,25 +321,25 @@ def test_a_detail_whose_scope_can_still_change_is_labelled_provisional(
     ("address", "said"),
     [
         (
-            f"/category?{PINNED}&month=2026-02&category=homeware&scope=month",
+            f"/category?{PINNED}&first_month=2026-02&last_month=2026-02&category=homeware",
             "Kategorien findes ikke i disse tal.",
         ),
         (
-            f"/category?{PINNED}&month=2026-02&group=income&scope=month",
+            f"/category?{PINNED}&first_month=2026-02&last_month=2026-02&group=income",
             "Kategorien findes ikke i disse tal.",
         ),
         (
-            f"/category?{PINNED}&month=2026-02&category=salary&scope=month",
+            f"/category?{PINNED}&first_month=2026-02&last_month=2026-02&category=salary",
             "Kategorien findes ikke i disse tal.",
         ),
         (
-            f"/category?{PINNED}&month=2026-06&category=groceries&scope=month",
+            f"/category?{PINNED}&first_month=2026-06&last_month=2026-06&category=groceries",
             "Den valgte måned ligger uden for de måneder, der kan vælges.",
         ),
         (
             (
                 "/category?publication=9&reference_date=2026-05-14"
-                f"&account={CURRENT}&month=2026-02&category=groceries&scope=month"
+                f"&account={CURRENT}&first_month=2026-02&last_month=2026-02&category=groceries"
             ),
             "Disse tal findes ikke længere.",
         ),
@@ -297,8 +362,8 @@ def test_a_detail_without_data_shows_its_figure_as_unknown_and_no_rows(
     # June on reference date 2026-06-03: both accounts' June is no_data.
     response = client.get(
         "/category?publication=1&reference_date=2026-06-03"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-06"
-        "&category=groceries&scope=month"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-06&last_month=2026-06"
+        "&category=groceries"
     )
     june = read(response.text)
 
@@ -312,7 +377,7 @@ def test_a_year_to_date_detail_is_headed_with_its_whole_period(
     client: TestClient,
 ) -> None:
     # The year to date through February covers January and February.
-    year = detail(client, "2026-02", "category=groceries&scope=year_to_date")
+    year = detail(client, "2026-02", "category=groceries", first="2026-01")
 
     assert year.text_of("detail-title") == "Groceries, januar\N{EN DASH}februar 2026"
 
@@ -323,7 +388,9 @@ def test_a_detail_of_a_superseded_publication_offers_the_newer_figures(
     # Publication 2 is current, so a detail pinned to 1 says newer figures exist.
     older = read(
         logged_in(tmp_path, publications=2)
-        .get(f"/category?{PINNED}&month=2026-02&category=groceries&scope=month")
+        .get(
+            f"/category?{PINNED}&first_month=2026-02&last_month=2026-02&category=groceries"
+        )
         .text
     )
 
@@ -342,7 +409,9 @@ def test_a_detail_of_a_superseded_publication_offers_the_newer_figures(
 def test_a_detail_address_must_name_exactly_one_category_or_group(
     client: TestClient, subject: str
 ) -> None:
-    response = client.get(f"/category?{PINNED}&month=2026-02{subject}&scope=month")
+    response = client.get(
+        f"/category?{PINNED}&first_month=2026-02&last_month=2026-02{subject}"
+    )
 
     assert response.status_code == 400
     assert read(response.text).text_of("detail-spending") is None
@@ -361,7 +430,9 @@ def test_two_accounts_sharing_a_name_keep_their_own_incomplete_months(
     )
     year = read(
         logged_in(tmp_path, records=same_name)
-        .get(f"/category?{PINNED}&month=2026-02&category=groceries&scope=year_to_date")
+        .get(
+            f"/category?{PINNED}&first_month=2026-01&last_month=2026-02&category=groceries"
+        )
         .text
     )
 
@@ -374,7 +445,7 @@ def test_two_accounts_sharing_a_name_keep_their_own_incomplete_months(
 def test_a_detail_with_no_accounts_selected_asks_for_one(client: TestClient) -> None:
     response = client.get(
         f"/category?publication=1&reference_date={REFERENCE_DATE}"
-        "&month=2026-02&category=groceries&scope=month"
+        "&first_month=2026-02&last_month=2026-02&category=groceries"
     )
 
     assert "Vælg mindst én konto." in (

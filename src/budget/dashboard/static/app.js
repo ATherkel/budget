@@ -71,10 +71,11 @@ if (selection !== null && reportRegion !== null) {
   });
 
   // The shortcuts sit outside the swapped report, so their addresses follow
-  // the month and mode by hand: one opened in a new tab shows this page's.
+  // the months and mode by hand: one opened in a new tab shows this page's.
+  const followed = ["first_month", "last_month", "mode"];
   selection.addEventListener("change", (event) => {
     const name = event.target.name;
-    if (name !== "month" && name !== "mode") {
+    if (!followed.includes(name)) {
       return;
     }
     for (const shortcut of selection.querySelectorAll("a[data-account-shortcut]")) {

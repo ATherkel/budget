@@ -46,6 +46,10 @@ def selection_problems(error: InvalidSelectionError) -> list[str]:
         problems.append("De valgte konti har forskellig valuta.")
     if "month_out_of_range" in error.reasons:
         problems.append("Den valgte måned ligger uden for de måneder, der kan vælges.")
+    if "reversed_range" in error.reasons:
+        problems.append(
+            "'Fra' ligger efter 'Til'. Vælg en 'Fra' i samme måned som 'Til' eller før."
+        )
     if "unknown_category" in error.reasons:
         problems.append("Kategorien findes ikke i disse tal.")
     return problems

@@ -14,6 +14,7 @@ from typing import Literal
 from jinja2 import Environment
 
 from budget.analytics import SelectionOptions
+from budget.dashboard.display.months import MonthRange
 from budget.dashboard.features import Dashboard, Feature
 from budget.dashboard.features.view_state.display import (
     account_inputs,
@@ -88,7 +89,7 @@ class Selection:
     publication_id: int
     reference_date: date
     accounts: Collection[str]
-    month: str
+    months: MonthRange
     view: ViewState
 
 
@@ -107,8 +108,11 @@ def selection_form(
         "reference_date": chosen.reference_date.isoformat(),
         "accounts": options.accounts,
         "account_inputs": account_inputs(account_ids, chosen.accounts),
-        "month_options": month_options(
-            options.first_month, options.last_month, chosen.month
+        "first_month_options": month_options(
+            options.first_month, options.last_month, chosen.months.first
+        ),
+        "last_month_options": month_options(
+            options.first_month, options.last_month, chosen.months.last
         ),
         "shortcuts": account_shortcuts(account_ids, selecting),
         "mode": chosen.view.mode,

@@ -81,6 +81,262 @@ def test_the_report_shows_income_expenses_and_money_left_in_danish_kroner(
     ) == ("25.000,00 kr.", "9.020,00 kr.", "15.980,00 kr.")
 
 
+def report_range(client: TestClient, first: str, last: str) -> Page:
+    """Return the report fragment of a range, both accounts selected."""
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": first,
+            "last_month": last,
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text, (
+        "a first_month/last_month address was not read as a report"
+    )
+    return read(response.text)
+
+
+def test_a_range_of_months_reports_the_figures_of_every_month_in_it(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range".
+    page = report_range(client, "2026-02", "2026-03")
+
+    assert (
+        page.text_of("income"),
+        page.text_of("expenses"),
+        page.text_of("money-left"),
+    ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
+
+
+def test_a_range_links_its_explanation_under_the_same_range(
+    client: TestClient,
+) -> None:
+    # February and March are partial, so the coverage note links its explanation.
+    page = report_range(client, "2026-02", "2026-03")
+
+    assert page.attributes("coverage-explanation").get("href") == (
+        "/explanation?publication=1&reference_date=2026-05-14"
+        f"&account={CURRENT}&account={SAVINGS}"
+        f"&first_month=2026-02&last_month=2026-03{MODE_STATE}"
+    )
+
+
+def test_a_restored_overview_opens_the_range_its_address_names(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range".
+    response = client.get(
+        "/",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    page = read(response.text)
+    assert (
+        [value for value, _ in page.selected("first_month")],
+        [value for value, _ in page.selected("last_month")],
+    ) == (["2026-02"], ["2026-03"]), (
+        "'Fra' and 'Til' do not show the range the address names"
+    )
+
+    assert (
+        page.text_of("income"),
+        page.text_of("expenses"),
+        page.text_of("money-left"),
+    ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
+
+
+def test_the_report_and_its_explanation_are_headed_with_the_period_of_a_range(
+    client: TestClient,
+) -> None:
+    # The category detail already heads a span with its period (period_label);
+    # the overview and its explanation follow it, or February-March figures
+    # would sit under the heading "marts 2026".
+    period = "februar\N{EN DASH}marts 2026"
+    fragment = report_range(client, "2026-02", "2026-03")
+    response = client.get(
+        "/explanation",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text, (
+        "a first_month/last_month address was not read as an explanation"
+    )
+    explained = read(response.text)
+
+    assert (
+        fragment.text_of("report-ready-title"),
+        f"Om tallene for {period}" in explained.visible(),
+    ) == (period, True), "a range's headings do not name its period"
+
+
+def test_the_explanation_names_each_incomplete_month_of_a_range_by_its_own_month(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": Joint current is
+    # partial in both February and March.
+    response = client.get(
+        "/explanation",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    coverage = read(response.text).text_of("explanation-coverage") or ""
+
+    assert (
+        "Joint current, februar 2026:" in coverage,
+        "Joint current, marts 2026:" in coverage,
+    ) == (True, True), "an incomplete month is not named by its own month"
+
+
+def test_the_coverage_note_of_a_range_names_each_incomplete_account_once(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": Joint current is
+    # partial in both months, and is still one account.
+    note = report_range(client, "2026-02", "2026-03").text_of("coverage-note") or ""
+
+    assert note.count("Joint current") == 1, (
+        f"the coverage note names an account once per incomplete month: {note!r}"
+    )
+
+
+def test_the_explanation_of_unclassified_payments_in_a_range_speaks_of_the_period(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range": March's one
+    # unclassified payment; a range is a period, March alone stays a month.
+    def unclassified(first: str, last: str) -> str | None:
+        response = client.get(
+            "/explanation",
+            params={
+                "publication": str(PUBLICATION.publication_id),
+                "reference_date": REFERENCE_DATE,
+                "account": [CURRENT, SAVINGS],
+                "first_month": first,
+                "last_month": last,
+            },
+        )
+        assert response.status_code == 200
+        return read(response.text).text_of("explanation-unclassified")
+
+    rest = (
+        "er endnu ikke placeret i en kategori. "
+        "Penge tilbage medregner dem ikke, så beløbet kan ændre sig, "
+        "når de bliver placeret."
+    )
+    assert (
+        unclassified("2026-02", "2026-03"),
+        unclassified("2026-03", "2026-03"),
+    ) == (
+        f"Nogle betalinger i perioden {rest}",
+        f"Nogle betalinger i måneden {rest}",
+    ), "the unclassified explanation does not fit a range and a single month"
+
+
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [("2025-12", "2026-02"), ("2026-04", "2026-07")],
+    ids=["first-before-the-data", "last-after-the-pinned-month"],
+)
+def test_a_range_with_an_end_outside_the_selectable_months_says_why(
+    client: TestClient, first: str, last: str
+) -> None:
+    # report-contract.md, ReportContext rule 4: both ends lie within the
+    # selectable months, first no later than last.
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": first,
+            "last_month": last,
+        },
+        headers={"HX-Request": "true"},
+    )
+    fragment = read(response.text)
+
+    assert (
+        response.status_code,
+        "Den valgte måned ligger uden for de måneder, der kan vælges."
+        in fragment.visible(),
+        fragment.text_of("money-left"),
+    ) == (200, True, None), "a range with an end outside was not refused"
+
+
+def test_a_reversed_range_says_fra_lies_after_til(client: TestClient) -> None:
+    # Both ends lie within the selectable months, so saying a month lies
+    # outside them would be false: the reader is told the ends are swapped.
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-03",
+            "last_month": "2026-02",
+        },
+        headers={"HX-Request": "true"},
+    )
+    visible = read(response.text).visible()
+
+    assert (
+        "'Fra' ligger efter 'Til'." in visible,
+        "uden for de måneder, der kan vælges" in visible,
+    ) == (True, False), "a reversed range was not told apart from one outside"
+
+
+def test_an_older_address_naming_one_month_opens_that_month_alone(
+    client: TestClient,
+) -> None:
+    # presentation-layer.md, "Selection Panel": `month=` is a range of one.
+    pinned = {
+        "publication": str(PUBLICATION.publication_id),
+        "reference_date": REFERENCE_DATE,
+        "account": [CURRENT, SAVINGS],
+        "month": "2026-02",
+    }
+    page = read(client.get("/", params=pinned).text)
+    fragment = read(
+        client.get("/report", params=pinned, headers={"HX-Request": "true"}).text
+    )
+
+    assert (
+        page.selected("first_month"),
+        page.selected("last_month"),
+        page.text_of("money-left"),
+        fragment.text_of("money-left"),
+    ) == (
+        [("2026-02", "februar 2026")],
+        [("2026-02", "februar 2026")],
+        "15.980,00 kr.",
+        "15.980,00 kr.",
+    )
+
+
 def test_every_category_is_listed_in_the_order_the_report_gives(
     client: TestClient,
 ) -> None:
@@ -114,7 +370,7 @@ def test_a_partial_report_names_its_incomplete_accounts_and_links_the_explanatio
         False,
         (
             "/explanation?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-02{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-02&last_month=2026-02{MODE_STATE}"
         ),
     )
 
@@ -146,7 +402,7 @@ def test_unclassified_money_keeps_its_quiet_note_and_explanation_link(
         True,
         (
             "/explanation?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-03{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-03&last_month=2026-03{MODE_STATE}"
         ),
         None,
     )
@@ -327,7 +583,7 @@ def test_the_explanation_names_the_incomplete_and_unsettled_months_of_the_pinned
         False,
         (
             "/?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-05{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-05&last_month=2026-05{MODE_STATE}"
         ),
     )
 
@@ -390,7 +646,7 @@ def test_a_report_without_data_names_its_accounts_and_links_the_explanation(
         True,
         (
             "/explanation?publication=1&reference_date=2026-06-03"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-06{MODE_STATE}"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-06&last_month=2026-06{MODE_STATE}"
         ),
     )
 
@@ -404,7 +660,7 @@ def test_the_provisional_label_links_the_explanation_of_why(
 
     assert may.attributes("provisional-explanation").get("href") == (
         "/explanation?publication=1&reference_date=2026-05-14"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-05{MODE_STATE}"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-05&last_month=2026-05{MODE_STATE}"
     )
 
 
@@ -508,6 +764,51 @@ def test_the_trust_notes_read_as_quiet_danish_sentences_without_counts(
             "Hvorfor tallene er ufuldstændige"
         ),
     )
+
+
+def test_a_range_outside_every_selected_accounts_history_names_its_period(
+    tmp_path: Path,
+) -> None:
+    # Person current starts in April, so February and March both lie outside
+    # its history; the sentences name the range, not only its last month.
+    profile = dashboard_profile(tmp_path)
+    with GoldStore(profile) as store:
+        store.publish(LATER_GOLD, RECIPE, CONFIGURATION)
+    client = TestClient(
+        create_app(profile, clock=lambda: datetime(2026, 5, 14, 10, tzinfo=UTC)),
+        follow_redirects=False,
+    )
+    login = client.post("/login", data={"passphrase": HOUSEHOLD_PHRASE})
+    assert login.status_code == 303, "the household passphrase did not log in"
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [PERSON],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text
+    fragment = read(response.text)
+    link = fragment.attributes("coverage-explanation").get("href") or ""
+    assert link, "the coverage note does not link its explanation"
+    explained = read(client.get(link).text)
+
+    period = "februar\N{EN DASH}marts 2026"
+    assert (
+        fragment.text_of("coverage-note"),
+        explained.text_of("explanation-coverage"),
+    ) == (
+        f"Ingen af de valgte konti har historik i {period}. Hvorfor der ingen tal er",
+        (
+            f"Ingen af de valgte konti har historik i {period}, så der er "
+            "ingen tal for perioden. Vælg en anden periode eller andre konti."
+        ),
+    ), "a range's no-history sentences do not name its period"
 
 
 def test_a_month_outside_every_selected_accounts_history_says_so_on_both_pages(

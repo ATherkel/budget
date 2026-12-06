@@ -102,6 +102,25 @@ def log_in(page: Page, dashboard: BrowserDashboard) -> None:
     )
 
 
+def choose_months(page: Page, first: str, last: str) -> None:
+    """Pick a range with "Fra" and "Til", then wait for the address to name it."""
+    assert (
+        page.get_by_label("Fra", exact=True).count(),
+        page.get_by_label("Til", exact=True).count(),
+    ) == (1, 1), "the form offers no 'Fra' and 'Til' month pickers"
+    page.get_by_label("Fra", exact=True).select_option(first)
+    page.get_by_label("Til", exact=True).select_option(last)
+    page.wait_for_function(
+        f"location.search.includes('first_month={first}&last_month={last}')"
+    )
+
+
+def expect_months(page: Page, first: str, last: str) -> None:
+    """Expect "Fra" and "Til" to show the range from `first` to `last`."""
+    expect(page.get_by_label("Fra", exact=True)).to_have_value(first)
+    expect(page.get_by_label("Til", exact=True)).to_have_value(last)
+
+
 def test_back_after_a_new_publication_restores_the_initially_opened_build(
     page: Page,
     dashboard: BrowserDashboard,
@@ -163,7 +182,7 @@ def test_empty_selection_survives_reload_back_and_forward(
     expect(page.locator("#report-region")).to_contain_text("Vælg mindst én konto.")
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             rf"&mode={mode}&tab={tab}&comparison=amounts$"
         )
     )
@@ -177,7 +196,7 @@ def test_empty_selection_survives_reload_back_and_forward(
     expect(page.locator("#report-region")).to_contain_text("Vælg mindst én konto.")
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             rf"&mode={mode}&tab={tab}&comparison=amounts$"
         )
     )
@@ -206,7 +225,7 @@ def test_only_ticks_only_its_account_and_updates_the_report_in_place(
     expect(page).to_have_url(
         re.compile(
             r"/\?publication=2&reference_date=2026-06-01"
-            r"&account=joint-savings&month=2026-06"
+            r"&account=joint-savings&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -227,7 +246,7 @@ def test_none_and_all_change_every_box_in_place_and_move_the_address(
     expect(page.get_by_label("Joint savings", exact=True)).not_to_be_checked()
     expect(page).to_have_url(
         re.compile(
-            r"/\?publication=2&reference_date=2026-06-01&month=2026-06"
+            r"/\?publication=2&reference_date=2026-06-01&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -241,7 +260,7 @@ def test_none_and_all_change_every_box_in_place_and_move_the_address(
     expect(page).to_have_url(
         re.compile(
             r"/\?publication=2&reference_date=2026-06-01"
-            r"&account=joint-current&account=joint-savings&month=2026-06"
+            r"&account=joint-current&account=joint-savings&first_month=2026-06&last_month=2026-06"
             r"&mode=simple&tab=overview&comparison=amounts$"
         )
     )
@@ -257,23 +276,22 @@ def test_a_shortcut_opened_in_a_new_tab_leaves_this_page_as_it_was(
     with page.context.expect_page(timeout=5000) as opened:
         page.locator("#only-joint-savings").click(modifiers=["Control"])
 
-    expect(opened.value).to_have_url(re.compile(r"&account=joint-savings&month="))
+    expect(opened.value).to_have_url(re.compile(r"&account=joint-savings&first_month="))
     expect(page.get_by_label("Joint current", exact=True)).to_be_checked()
     expect(page.get_by_label("Joint savings", exact=True)).to_be_checked()
 
 
-def test_a_shortcut_names_the_month_shown_after_the_month_changes(
+def test_a_shortcut_names_the_months_shown_after_the_months_change(
     page: Page,
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
 
-    page.get_by_label("Måned", exact=True).select_option("2026-05")
-    page.wait_for_function("location.search.includes('month=2026-05')")
+    choose_months(page, "2026-03", "2026-04")
 
     for shortcut in ("#only-joint-savings", "#accounts-all", "#accounts-none"):
         expect(page.locator(shortcut)).to_have_attribute(
-            "href", re.compile(r"&month=2026-05&")
+            "href", re.compile(r"&first_month=2026-03&last_month=2026-04&")
         )
 
 
@@ -353,7 +371,7 @@ def test_a_superseded_failure_cannot_replace_a_newer_successful_report(
     try:
         old_url = (
             "/report?publication=2&reference_date=2026-06-01"
-            f"&account=joint-current&month=2026-06&mode={mode}&tab={tab}"
+            f"&account=joint-current&first_month=2026-06&last_month=2026-06&mode={mode}&tab={tab}"
         )
         page.evaluate(
             """(url) => {
@@ -374,7 +392,7 @@ def test_a_superseded_failure_cannot_replace_a_newer_successful_report(
 
         new_url = (
             "/report?publication=2&reference_date=2026-06-01"
-            f"&account=joint-current&month=2026-05&mode={mode}&tab={tab}"
+            f"&account=joint-current&first_month=2026-05&last_month=2026-05&mode={mode}&tab={tab}"
         )
         page.evaluate(
             """(url) => {
@@ -508,8 +526,7 @@ def test_a_category_detail_opens_and_closes_by_keyboard_and_through_history(
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
-    page.get_by_label("Måned", exact=True).select_option("2026-04")
-    page.wait_for_function("location.search.includes('month=2026-04')")
+    choose_months(page, "2026-04", "2026-04")
 
     rent = page.get_by_role("link", name="Rent")
     rent.focus()
@@ -518,7 +535,7 @@ def test_a_category_detail_opens_and_closes_by_keyboard_and_through_history(
 
     page.go_back()
     expect(page.get_by_role("heading", name="Oversigt")).to_be_visible()
-    expect(page.get_by_label("Måned", exact=True)).to_have_value("2026-04")
+    expect_months(page, "2026-04", "2026-04")
     expect(page.get_by_role("link", name="Rent")).to_be_visible()
 
     page.go_forward()
@@ -526,7 +543,7 @@ def test_a_category_detail_opens_and_closes_by_keyboard_and_through_history(
     back = page.get_by_role("link", name="Tilbage til oversigten")
     back.focus()
     page.keyboard.press("Enter")
-    expect(page.get_by_label("Måned", exact=True)).to_have_value("2026-04")
+    expect_months(page, "2026-04", "2026-04")
 
 
 def test_a_category_detail_is_readable_at_phone_width(
@@ -537,8 +554,8 @@ def test_a_category_detail_is_readable_at_phone_width(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(
         f"{dashboard.url}/category?publication=2&reference_date=2026-05-31"
-        "&account=joint-current&account=joint-savings&month=2026-04"
-        "&group=housing&scope=year_to_date"
+        "&account=joint-current&account=joint-savings&first_month=2026-01&last_month=2026-04"
+        "&group=housing"
     )
 
     expect(
@@ -553,8 +570,7 @@ def test_advanced_mode_is_keyboard_accessible_and_survives_history(
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
-    page.get_by_label("Måned", exact=True).select_option("2026-04")
-    page.wait_for_function("location.search.includes('month=2026-04')")
+    choose_months(page, "2026-04", "2026-04")
 
     advanced = page.get_by_role("radio", name="Avanceret")
     advanced.focus()
@@ -569,7 +585,8 @@ def test_advanced_mode_is_keyboard_accessible_and_survives_history(
     )
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.get_by_role("group", name="Visning")).to_be_visible()
-    expect(page.get_by_label("Måned", exact=True)).to_be_visible()
+    expect(page.get_by_label("Fra", exact=True)).to_be_visible()
+    expect(page.get_by_label("Til", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     rent = page.get_by_role("link", name="Rent")
@@ -579,7 +596,7 @@ def test_advanced_mode_is_keyboard_accessible_and_survives_history(
     expect(page).to_have_url(re.compile(r".*mode=advanced&tab=overview.*"))
 
     page.go_back()
-    expect(page.get_by_label("Måned", exact=True)).to_have_value("2026-04")
+    expect_months(page, "2026-04", "2026-04")
     expect(page.get_by_role("radio", name="Avanceret")).to_be_checked()
     expect(page.locator("#report")).to_have_attribute("data-mode", "advanced")
     assert "25.000" not in str(page.evaluate("history.state"))
@@ -598,8 +615,7 @@ def _open_details_at_month(
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
-    page.get_by_label("Måned", exact=True).select_option("2026-03")
-    page.wait_for_function("location.search.includes('month=2026-03')")
+    choose_months(page, "2026-03", "2026-03")
 
     advanced = page.get_by_role("radio", name="Avanceret")
     advanced.focus()
@@ -638,11 +654,9 @@ def test_details_tab_keeps_selection_through_history_and_resets_after_mode_switc
 ) -> None:
     _open_details_at_month(page, dashboard)
 
-    page.get_by_label("Måned", exact=True).select_option("2026-04")
-    page.wait_for_function("location.search.includes('month=2026-04')")
+    choose_months(page, "2026-04", "2026-04")
     expect(page.locator("#report")).to_have_attribute("data-tab", "details")
-    page.get_by_label("Måned", exact=True).select_option("2026-03")
-    page.wait_for_function("location.search.includes('month=2026-03')")
+    choose_months(page, "2026-03", "2026-03")
     expect(page.locator("#report")).to_have_attribute("data-tab", "details")
 
     advanced = page.get_by_role("radio", name="Avanceret")
@@ -701,8 +715,7 @@ def test_empty_switches_and_basic_explanation_restore_the_pinned_advanced_view(
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
-    page.get_by_label("Måned", exact=True).select_option("2026-03")
-    page.wait_for_function("location.search.includes('month=2026-03')")
+    choose_months(page, "2026-03", "2026-03")
     advanced = page.get_by_role("radio", name="Avanceret")
     advanced.focus()
     page.keyboard.press("Space")
@@ -716,7 +729,7 @@ def test_empty_switches_and_basic_explanation_restore_the_pinned_advanced_view(
     ).to_be_visible()
     page.go_back()
     expect(advanced).to_be_checked()
-    expect(page.get_by_label("Måned", exact=True)).to_have_value("2026-03")
+    expect_months(page, "2026-03", "2026-03")
 
     page.get_by_label("Joint current", exact=True).uncheck()
     page.get_by_label("Joint savings", exact=True).uncheck()
@@ -751,7 +764,7 @@ def test_kontrol_and_its_waterfall_are_readable_at_phone_width(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(
         f"{dashboard.url}/?publication=2&reference_date=2026-05-31"
-        "&account=joint-current&account=joint-savings&month=2026-03"
+        "&account=joint-current&account=joint-savings&first_month=2026-03&last_month=2026-03"
         "&mode=advanced&tab=checks"
     )
     page.get_by_text("Beregning for Joint current").click()
@@ -766,8 +779,7 @@ def test_a_summary_card_opens_by_click_and_by_keyboard_and_fits_a_phone(
     dashboard: BrowserDashboard,
 ) -> None:
     log_in(page, dashboard)
-    page.get_by_label("Måned", exact=True).select_option("2026-04")
-    page.wait_for_function("location.search.includes('month=2026-04')")
+    choose_months(page, "2026-04", "2026-04")
     card = page.locator("#income-card")
     head = card.locator("summary")
     expect(card).not_to_have_attribute("open", "")

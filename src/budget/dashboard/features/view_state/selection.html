@@ -1,5 +1,5 @@
-{# The month, mode and account pickers of the overview's report; display.py
-   marks the chosen month, mode and accounts.
+{# The month range, mode and account pickers of the overview's report;
+   display.py marks the chosen months, mode and accounts.
    Without scripts the form reloads the page; htmx swaps only the report, and
    a newer change replaces any request still outstanding. #}
 <form id="selection" method="get" action="/" hx-get="/report" hx-target="#report-region" hx-swap="innerHTML"
@@ -9,9 +9,15 @@
 <input id="active-mode" type="hidden" name="active_mode" value="{{ mode }}">
 <input id="active-tab" type="hidden" name="tab" value="{{ tab }}">
 <input id="comparison" type="hidden" name="comparison" value="{{ comparison }}">
-<label class="field-label" for="month">Måned</label>
-<select id="month" name="month">
-{% for month in month_options %}
+<label class="field-label" for="first_month">Fra</label>
+<select id="first_month" name="first_month">
+{% for month in first_month_options %}
+<option{{ month.attributes | xmlattr }}>{{ month.label }}</option>
+{% endfor %}
+</select>
+<label class="field-label" for="last_month">Til</label>
+<select id="last_month" name="last_month">
+{% for month in last_month_options %}
 <option{{ month.attributes | xmlattr }}>{{ month.label }}</option>
 {% endfor %}
 </select>

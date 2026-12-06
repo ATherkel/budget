@@ -58,6 +58,11 @@ def _context(month: int, reference_date: date = date(2026, 5, 14)) -> ReportCont
     )
 
 
+def _year_to(month: int, reference_date: date = date(2026, 5, 14)) -> ReportContext:
+    """Return the range from January through `month`: its year to date."""
+    return replace(_context(month, reference_date), first_month=ReportingMonth(2026, 1))
+
+
 def _category(category_id: str) -> DetailSubject:
     return DetailSubject("category", category_id)
 
@@ -65,7 +70,7 @@ def _category(category_id: str) -> DetailSubject:
 def test_february_groceries_lists_the_purchase_and_its_refund(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(_context(2), _category("groceries"), "month")
+    detail = reports.spending_detail(_context(2), _category("groceries"))
 
     assert [row.spending for row in detail.rows] == [
         Decimal("-120.00"),
@@ -98,7 +103,7 @@ def test_a_range_lists_every_entry_of_every_month_in_it(
 def test_a_row_names_its_date_text_account_and_category_but_no_identifiers(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(_context(2), _category("groceries"), "month")
+    detail = reports.spending_detail(_context(2), _category("groceries"))
 
     assert detail.rows[0] == SpendingDetailRow(
         transaction_date=date(2026, 2, 12),
@@ -133,7 +138,7 @@ def test_a_detail_row_names_what_classified_it_and_its_category_and_group(
     with GoldStore(profile) as store:
         store.publish(GoldResult(PUBLICATION, records), RECIPE, CONFIGURATION)
         detail = HouseholdReports(store).spending_detail(
-            _context(2), _category("groceries"), "month"
+            _context(2), _category("groceries")
         )
 
     [refund] = [row for row in detail.rows if row.spending == Decimal("-120.00")]
@@ -184,7 +189,7 @@ def _groceries_with(
     with GoldStore(profile) as store:
         store.publish(GoldResult(PUBLICATION, records), RECIPE, CONFIGURATION)
         return HouseholdReports(store).spending_detail(
-            _context(2), _category("groceries"), "month"
+            _context(2), _category("groceries")
         )
 
 
@@ -224,9 +229,7 @@ def test_an_older_row_comes_last_whatever_its_account(tmp_path: Path) -> None:
 def test_april_housing_year_to_date_lists_every_housing_allocation(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(
-        _context(4), DetailSubject("group", "housing"), "year_to_date"
-    )
+    detail = reports.spending_detail(_year_to(4), DetailSubject("group", "housing"))
 
     assert [(row.description, row.spending) for row in detail.rows] == [
         ("RENT", Decimal("8500.00")),
@@ -252,9 +255,7 @@ def test_april_housing_year_to_date_lists_every_housing_allocation(
 def test_february_groceries_year_to_date_adds_the_januarys_purchase(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(
-        _context(2), _category("groceries"), "year_to_date"
-    )
+    detail = reports.spending_detail(_year_to(2), _category("groceries"))
 
     assert [row.spending for row in detail.rows] == [
         Decimal("-120.00"),
@@ -264,12 +265,10 @@ def test_february_groceries_year_to_date_adds_the_januarys_purchase(
     assert detail.spending == Decimal("1362.50")
 
 
-def test_coverage_names_every_incomplete_account_month_in_the_scope(
+def test_coverage_names_every_incomplete_account_month_in_the_range(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(
-        _context(2), _category("groceries"), "year_to_date"
-    )
+    detail = reports.spending_detail(_year_to(2), _category("groceries"))
 
     assert detail.coverage.status == "partial"
     assert [
@@ -285,9 +284,7 @@ def test_coverage_names_every_incomplete_account_month_in_the_scope(
 def test_may_year_to_date_is_provisional_for_both_reasons(
     reports: HouseholdReports,
 ) -> None:
-    detail = reports.spending_detail(
-        _context(5), _category("groceries"), "year_to_date"
-    )
+    detail = reports.spending_detail(_year_to(5), _category("groceries"))
 
     assert detail.provisional is not None
     assert detail.provisional.reasons == {"current_month", "late_bookings_unsettled"}
@@ -302,7 +299,7 @@ def test_a_month_without_data_has_no_spending_and_no_rows(
     reports: HouseholdReports,
 ) -> None:
     detail = reports.spending_detail(
-        _context(6, date(2026, 6, 3)), _category("groceries"), "month"
+        _context(6, date(2026, 6, 3)), _category("groceries")
     )
 
     assert (detail.spending, detail.rows) == (None, ())
@@ -317,7 +314,7 @@ def test_a_year_to_date_gathers_unsettled_months_before_the_selected_one(
     # June, reference date 2026-06-03: May is unsettled as well as June, and
     # the earlier months' evidence keeps the year to date partial.
     detail = reports.spending_detail(
-        _context(6, date(2026, 6, 3)), _category("groceries"), "year_to_date"
+        _year_to(6, date(2026, 6, 3)), _category("groceries")
     )
 
     assert detail.provisional is not None
@@ -347,7 +344,7 @@ def test_a_year_to_date_gathers_unsettled_months_before_the_selected_one(
 def test_a_month_detail_reconciles_to_the_overview(
     reports: HouseholdReports, month: int, subject: DetailSubject
 ) -> None:
-    detail = reports.spending_detail(_context(month), subject, "month")
+    detail = reports.spending_detail(_context(month), subject)
     overview = reports.monthly_overview(_context(month))
 
     in_overview = [
@@ -365,7 +362,7 @@ def test_an_unknown_subject_is_named_beside_the_contexts_broken_rules(
     empty = replace(_context(2), account_ids=frozenset())
 
     with pytest.raises(InvalidSelectionError) as raised:
-        reports.spending_detail(empty, DetailSubject("category", "homeware"), "month")
+        reports.spending_detail(empty, DetailSubject("category", "homeware"))
 
     assert raised.value.reasons == {"no_accounts", "unknown_category"}
 
@@ -382,6 +379,6 @@ def test_a_subject_that_is_not_an_expense_category_or_group_is_unknown(
     reports: HouseholdReports, subject: DetailSubject
 ) -> None:
     with pytest.raises(InvalidSelectionError) as raised:
-        reports.spending_detail(_context(2), subject, "month")
+        reports.spending_detail(_context(2), subject)
 
     assert raised.value.reasons == {"unknown_category"}

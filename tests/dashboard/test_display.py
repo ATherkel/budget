@@ -17,7 +17,7 @@ from budget.analytics import (
 )
 from budget.analytics.reports import AccountMonthStatus
 from budget.analytics.trust import AccountMonthState
-from budget.dashboard.display.months import danish_date
+from budget.dashboard.display.months import danish_date, period_label
 from budget.dashboard.display.text import (
     account_names,
     balance_observation,
@@ -36,6 +36,31 @@ from budget.gold.models import TransactionType
 
 def test_a_date_reads_day_month_and_year_with_points() -> None:
     assert danish_date(date(2026, 2, 3)) == "03.02.2026"
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "expected"),
+    [
+        (ReportingMonth(2026, 3), ReportingMonth(2026, 3), "marts 2026"),
+        (
+            ReportingMonth(2026, 2),
+            ReportingMonth(2026, 3),
+            "februar\N{EN DASH}marts 2026",
+        ),
+        (
+            ReportingMonth(2025, 12),
+            ReportingMonth(2026, 1),
+            "december 2025\N{EN DASH}januar 2026",
+        ),
+    ],
+    ids=["one-month", "within-a-year", "across-new-year"],
+)
+def test_a_period_names_the_year_of_each_end_when_they_differ(
+    first: ReportingMonth, last: ReportingMonth, expected: str
+) -> None:
+    assert period_label(first, last) == expected, (
+        "a period is not written as Danish names it"
+    )
 
 
 def _row(transaction_type: TransactionType) -> ActivityRow:

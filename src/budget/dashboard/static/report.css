@@ -55,13 +55,13 @@
   padding: 0.35rem 0;
 }
 
-.scope-switch {
+.switch-row {
   display: flex;
   gap: 1rem;
   margin: 0 0 1rem;
 }
 
-.scope-switch [aria-current="page"] {
+.switch-row [aria-current="page"] {
   font-weight: 700;
   color: var(--ink);
   text-decoration: none;

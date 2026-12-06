@@ -14,8 +14,8 @@ class SwitchLink:
     attributes: dict[str, str | None]
 
 
-def switch_links(
-    current: str, choices: Iterable[tuple[str, str, str, str]]
+def switch_links[T](
+    current: T, choices: Iterable[tuple[T, str, str, str]]
 ) -> list[SwitchLink]:
     """Return one link per `(value, id, href, label)`, marking `current` the page."""
     return [

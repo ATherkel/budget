@@ -73,10 +73,18 @@ def test_avanceret_tab_bar_links_kontrol_and_marks_it_current_there(
         overview.attributes("tab-checks").get("aria-current"),
         link.get("tab"),
         link.get("account"),
-        link.get("month"),
+        (link.get("first_month"), link.get("last_month")),
         checks.attributes("tab-checks").get("aria-current"),
         checks.attributes("tab-overview").get("aria-current"),
-    ) == ("Kontrol", None, ["checks"], [CURRENT, SAVINGS], ["2026-03"], "page", None)
+    ) == (
+        "Kontrol",
+        None,
+        ["checks"],
+        [CURRENT, SAVINGS],
+        (["2026-03"], ["2026-03"]),
+        "page",
+        None,
+    )
 
 
 def test_kontrol_shows_the_selections_coverage(client: TestClient) -> None:
@@ -343,7 +351,8 @@ def test_changing_account_or_month_inside_kontrol_stays_on_kontrol(
             "publication": ["1"],
             "reference_date": ["2026-05-14"],
             "account": [CURRENT],
-            "month": ["2026-04"],
+            "first_month": ["2026-04"],
+            "last_month": ["2026-04"],
             "mode": ["advanced"],
             "tab": ["checks"],
             "comparison": ["amounts"],

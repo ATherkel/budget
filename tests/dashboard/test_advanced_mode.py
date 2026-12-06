@@ -63,7 +63,10 @@ def test_fresh_visit_offers_only_the_working_modes_and_defaults_to_enkel_belob(
         page.text_of("comparison-choice"),
         "Detaljer" in page.visible(),
         "Kontrol" in page.visible(),
-        html.find('id="month"') < html.find('id="mode-control"'),
+        -1
+        < html.find('id="first_month"')
+        < html.find('id="last_month"')
+        < html.find('id="mode-control"'),
         html.find('id="mode-control"') < html.find('class="account-fieldset"'),
     ) == (
         "group",
@@ -314,7 +317,7 @@ def test_full_get_and_htmx_agree_on_the_normalized_pinned_mode(
     fragment = read(response.text)
     expected = (
         "/?publication=1&reference_date=2026-05-14"
-        f"&account={CURRENT}&account={SAVINGS}&month=2026-04"
+        f"&account={CURRENT}&account={SAVINGS}&first_month=2026-04&last_month=2026-04"
         "&mode=advanced&tab=overview&comparison=amounts"
     )
 
@@ -363,7 +366,7 @@ def test_explicit_details_to_enkel_switch_lands_on_overview_and_preserves_pin(
     fragment = read(response.text)
     expected = (
         "/?publication=1&reference_date=2026-05-14"
-        f"&account={CURRENT}&month=2026-04"
+        f"&account={CURRENT}&first_month=2026-04&last_month=2026-04"
         "&mode=simple&tab=overview&comparison=amounts"
     )
 
@@ -501,12 +504,12 @@ def test_invalid_and_unavailable_fragments_still_sync_advanced_presentation_stat
         "amounts",
         (
             "/?publication=1&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-07"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-07&last_month=2026-07"
             "&mode=advanced&tab=overview&comparison=amounts"
         ),
         (
             "/?publication=999&reference_date=2026-05-14"
-            f"&account={CURRENT}&account={SAVINGS}&month=2026-03"
+            f"&account={CURRENT}&account={SAVINGS}&first_month=2026-03&last_month=2026-03"
             "&mode=advanced&tab=overview&comparison=amounts"
         ),
     )
@@ -528,7 +531,7 @@ def test_switching_while_empty_syncs_state_and_reselecting_keeps_advanced_overvi
     )
     prompt = read(prompt_response.text)
     expected_empty = (
-        "/?publication=1&reference_date=2026-05-14&month=2026-03"
+        "/?publication=1&reference_date=2026-05-14&first_month=2026-03&last_month=2026-03"
         "&mode=advanced&tab=overview&comparison=amounts"
     )
 
@@ -605,7 +608,7 @@ def test_category_and_basic_explanation_returns_keep_advanced_pinned_state(
         parse_qs(urlsplit(category_url).query)["comparison"],
         parse_qs(urlsplit(category_url).query)["account"],
         parse_qs(urlsplit(category_back).query)["mode"],
-        parse_qs(urlsplit(category_back).query)["month"],
+        parse_qs(urlsplit(category_back).query).get("last_month"),
         restored.checked("mode"),
         restored.attributes("report").get("data-mode"),
         parse_qs(urlsplit(explanation_url).query)["mode"],
