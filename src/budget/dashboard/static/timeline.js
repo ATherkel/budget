@@ -33,6 +33,32 @@ const buildTimeline = (first, last) => {
     timeline.append(button);
   });
 
+  const buttons = Array.from(timeline.querySelectorAll(".timeline-month"));
+
+  // Mark the months from "Fra" through "Til" as chosen.
+  const mark = () => {
+    buttons.forEach((button, index) => {
+      const value = months[index].value;
+      const chosen = first.value <= value && value <= last.value;
+      button.setAttribute("aria-pressed", String(chosen));
+    });
+  };
+
+  // Write the range into the selects and send the change the form listens for.
+  const choose = (firstIndex, lastIndex) => {
+    first.value = months[firstIndex].value;
+    last.value = months[lastIndex].value;
+    for (const control of [first, last]) {
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    mark();
+  };
+
+  buttons.forEach((button, index) => {
+    button.addEventListener("click", () => choose(index, index));
+  });
+  mark();
+
   for (const control of [first, last]) {
     control.hidden = true;
     first.form.querySelector(`label[for="${control.id}"]`).hidden = true;
