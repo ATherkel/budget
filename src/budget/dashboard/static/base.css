@@ -17,6 +17,8 @@
   --primary: light-dark(#17665a, #5cc0ad);
   --primary-strong: light-dark(#0d4d44, #84d6c6);
   --primary-tint: light-dark(#dceee9, #1d3a34);
+  --on-primary: light-dark(#ffffff, #10201c);
+  --field: light-dark(#ffffff, #101614);
   --accent: light-dark(#b74b2d, #e8957a);
   --danger: light-dark(#9f2f2f, #f08a80);
   --danger-tint: light-dark(#f8e7e2, #3d2220);
@@ -89,7 +91,7 @@ button {
   inset-inline-start: 0.75rem;
   z-index: 100;
   padding: 0.65rem 1rem;
-  color: white;
+  color: var(--canvas);
   background: var(--ink);
   border-radius: var(--radius);
   transform: translateY(-180%);
