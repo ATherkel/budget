@@ -913,3 +913,101 @@ def test_a_second_tap_stretches_the_range_and_the_next_starts_over(
     expect(page.locator("#report-ready-title")).to_have_text(
         "februar\N{EN DASH}juni 2026"
     )
+
+
+def _centre(locator: Locator) -> tuple[float, float]:
+    box = locator.bounding_box()
+    assert box is not None, "the month has no box on screen"
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+class _Finger:
+    """Press, slide and release with a touch through Chromium's input events.
+
+    Playwright's touchscreen only taps; a slide needs touchStart, touchMove
+    and touchEnd, where the browser captures the pointer at the press.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self._session = page.context.new_cdp_session(page)
+
+    def _send(self, kind: str, at: tuple[float, float] | None) -> None:
+        points = [] if at is None else [{"x": at[0], "y": at[1]}]
+        self._session.send(
+            "Input.dispatchTouchEvent", {"type": kind, "touchPoints": points}
+        )
+
+    def down(self, at: tuple[float, float]) -> None:
+        self._send("touchStart", at)
+
+    def move(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        for step in range(1, 6):
+            self._send(
+                "touchMove",
+                (
+                    start[0] + (end[0] - start[0]) * step / 5,
+                    start[1] + (end[1] - start[1]) * step / 5,
+                ),
+            )
+
+    def up(self) -> None:
+        self._send("touchEnd", None)
+
+
+class _Mouse:
+    """Press, slide and release with the mouse, as `_Finger` does with a touch."""
+
+    def __init__(self, page: Page) -> None:
+        self._mouse = page.mouse
+
+    def down(self, at: tuple[float, float]) -> None:
+        self._mouse.move(*at)
+        self._mouse.down()
+
+    def move(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        del start
+        self._mouse.move(*end, steps=5)
+
+    def up(self) -> None:
+        self._mouse.up()
+
+
+@pytest.mark.parametrize("pointer", ["mouse", "touch"])
+def test_pressing_sliding_and_releasing_selects_from_press_to_release(
+    browser: Browser,
+    long_history: BrowserDashboard,
+    pointer: str,
+) -> None:
+    # #720 acceptance: pressing 2026-10 and releasing on 2026-04 selects April
+    # through October, with a label naming the month under the pointer while
+    # sliding. A sweep leaves no first tap waiting: the next tap is a first.
+    # A finger is captured by the month it pressed, so touch is tried too.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=pointer == "touch"
+    )
+    page = context.new_page()
+    try:
+        log_in(page, long_history)
+
+        def month(name: str) -> Locator:
+            return _timeline(page).get_by_role("button", name=name, exact=True)
+
+        october, june, april = (
+            _centre(month(f"{name} 2026")) for name in ("oktober", "juni", "april")
+        )
+        hand = _Mouse(page) if pointer == "mouse" else _Finger(page)
+        hand.down(october)
+        hand.move(october, june)
+        expect(_timeline(page).get_by_text("juni 2026", exact=True)).to_be_visible()
+        hand.move(june, april)
+        hand.up()
+        expect_months(page, "2026-04", "2026-10")
+        expect(_timeline(page).get_by_text("april 2026", exact=True)).to_be_hidden()
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "april\N{EN DASH}oktober 2026"
+        )
+
+        month("august 2026").click()
+        expect_months(page, "2026-08", "2026-08")
+    finally:
+        context.close()
