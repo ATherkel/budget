@@ -157,6 +157,36 @@ def test_a_restored_overview_opens_the_range_its_address_names(
     ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
 
 
+def test_the_report_and_its_explanation_are_headed_with_the_period_of_a_range(
+    client: TestClient,
+) -> None:
+    # The category detail already heads a span with its period (period_label);
+    # the overview and its explanation follow it, or February-March figures
+    # would sit under the heading "marts 2026".
+    period = "februar\N{EN DASH}marts 2026"
+    fragment = report_range(client, "2026-02", "2026-03")
+    response = client.get(
+        "/explanation",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": "2026-02",
+            "last_month": "2026-03",
+        },
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text, (
+        "a first_month/last_month address was not read as an explanation"
+    )
+    explained = read(response.text)
+
+    assert (
+        fragment.text_of("report-ready-title"),
+        f"Om tallene for {period}" in explained.visible(),
+    ) == (period, True), "a range's headings do not name its period"
+
+
 def test_an_older_address_naming_one_month_opens_that_month_alone(
     client: TestClient,
 ) -> None:
