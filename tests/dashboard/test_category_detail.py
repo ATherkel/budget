@@ -92,6 +92,21 @@ def test_each_overview_category_links_to_its_detail_in_the_same_pinned_context(
     )
 
 
+def test_a_category_detail_answers_an_address_naming_a_range_of_months(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "Spending detail": groceries, 2026-01 to 2026-02.
+    response = client.get(
+        f"/category?{PINNED}&first_month=2026-01&last_month=2026-02"
+        "&category=groceries&scope=month"
+    )
+    assert response.status_code == 200, (
+        "a first_month/last_month detail address was refused"
+    )
+
+    assert read(response.text).text_of("detail-spending") == "1.362,50 kr."
+
+
 def test_a_category_detail_shows_its_total_and_the_rows_behind_it(
     client: TestClient,
 ) -> None:
