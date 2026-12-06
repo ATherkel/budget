@@ -1011,3 +1011,45 @@ def test_pressing_sliding_and_releasing_selects_from_press_to_release(
         expect_months(page, "2026-08", "2026-08")
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("pointer", ["mouse", "touch"])
+def test_dragging_either_handle_moves_that_end_of_the_range(
+    browser: Browser,
+    long_history: BrowserDashboard,
+    pointer: str,
+) -> None:
+    # #720 acceptance: dragging either handle changes that end of the range.
+    # April through October; the start handle goes to June, then the end
+    # handle to August.
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=pointer == "touch"
+    )
+    page = context.new_page()
+    try:
+        log_in(page, long_history)
+
+        def month(name: str) -> Locator:
+            return _timeline(page).get_by_role("button", name=name, exact=True)
+
+        month("april 2026").click()
+        month("oktober 2026").click()
+        expect_months(page, "2026-04", "2026-10")
+        expect(_timeline(page).get_by_role("slider")).to_have_count(2)
+
+        hand = _Mouse(page) if pointer == "mouse" else _Finger(page)
+        for handle, target, expected in (
+            ("Start på perioden", "juni 2026", ("2026-06", "2026-10")),
+            ("Slut på perioden", "august 2026", ("2026-06", "2026-08")),
+        ):
+            start = _centre(_timeline(page).get_by_role("slider", name=handle))
+            end = (_centre(month(target))[0], start[1])
+            hand.down(start)
+            hand.move(start, end)
+            hand.up()
+            expect_months(page, *expected)
+        expect(page.locator("#report-ready-title")).to_have_text(
+            "juni\N{EN DASH}august 2026"
+        )
+    finally:
+        context.close()
