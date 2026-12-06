@@ -1418,7 +1418,7 @@ class RefusedAnswerTests(unittest.TestCase):
                 "Not measured: the input files do not load. Save shows why."
             ]
             saving = _section(stdout, "NEXT ACTIONS")
-            assert saving[6:8] == ["[7] Save", "[8] Cancel draft"]
+            assert saving[6:8] == ["[7] Save", "[8] Cancel draft (or b)"]
             assert "food" in "\n".join(saving)
             assert saving[-1] == "Nothing was written."
             assert stdout.count('"netto kbh": ') == 2
@@ -1712,6 +1712,7 @@ class AnsweringANewCategoryTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "n\nb\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
+            assert _ASKED + "  name (b back): " in stdout, stdout
             shown = [line for line in stdout.splitlines() if line.endswith("in total")]
             assert len(shown) == 2, stdout
             assert all(
@@ -1734,9 +1735,12 @@ class AnsweringANewCategoryTests(unittest.TestCase):
             with self.subTest(typed=typed), TemporaryDirectory() as directory:
                 profile_file = _sortable(Path(directory))
 
-                status, _, stderr = sort(profile_file, typed)
+                status, stdout, stderr = sort(profile_file, typed)
 
                 assert (status, stderr) == (EXIT_OK, "")
+                # Each question names the key that goes back.
+                assert "  group (b back): " in stdout, stdout
+                assert "  direction [expense] (b back): " in stdout, stdout
                 taxonomy = tomllib.loads(
                     load_profile_file(profile_file)
                     .input_file("taxonomy.toml")
@@ -1974,7 +1978,7 @@ class DraftTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
+                "[8] Cancel draft (or b)",
                 _ACTION + "Nothing was written.",
             ]
             assert _saved(profile_file) == before
@@ -2012,7 +2016,7 @@ class DraftTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
+                "[8] Cancel draft (or b)",
                 _ACTION + "Enter 1-8 or b.",
                 _ACTION + "Nothing was written.",
             ]
@@ -2126,7 +2130,9 @@ class TextMatchTests(unittest.TestCase):
 
             texts = [each[0] for each in _sections(stdout, "FUTURE MATCHING CRITERIA")]
             assert texts == ['  Text: [default] normalised "netto kbh"'] * 3
-            assert "[6] Back without changing text" in _section(stdout, "MATCH TEXT")
+            assert "[6] Back without changing text (or b)" in _section(
+                stdout, "MATCH TEXT"
+            )
 
     def test_text_changed_back_to_the_groups_own_is_marked_chosen(self) -> None:
         with TemporaryDirectory() as directory:
@@ -2282,7 +2288,7 @@ class FilterTests(unittest.TestCase):
                 "[1] Both directions [current]",
                 "[2] Outgoing only",
                 "[3] Incoming only",
-                "[4] Back",
+                "[4] Back (or b)",
             ]
             criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
             assert criteria[2] == (
@@ -2390,7 +2396,7 @@ class OutcomeTests(unittest.TestCase):
             assert _section(stdout, "WHAT SHOULD THIS RULE DO?")[:3] == [
                 "[1] Assign a category [current]",
                 "[2] Treat as a transfer between accounts",
-                "[3] Back",
+                "[3] Back (or b)",
             ]
             assert _section(stdout, "OUTCOME · page 1/1")[:3] == [
                 "[1] Category: Groceries [current]",
@@ -2534,7 +2540,7 @@ class PriorityTests(unittest.TestCase):
                 "[2] Same: 0 [current]",
                 "[3] Above: 1",
                 "[4] Enter exact integer",
-                "[5] Back",
+                "[5] Back (or b)",
             ]
             # Above both disagreeing rules, the draft's rule decides the group.
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
@@ -2627,7 +2633,7 @@ class IneffectiveAnswerTests(unittest.TestCase):
                 "[5] Change priority",
                 "[6] Inspect direct and changed rows",
                 "[7] Save",
-                "[8] Cancel draft",
+                "[8] Cancel draft (or b)",
                 _ACTION + "This draft cannot apply.",
                 _ACTION + "Nothing was written.",
             ]
