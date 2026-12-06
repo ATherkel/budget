@@ -157,6 +157,34 @@ def test_a_restored_overview_opens_the_range_its_address_names(
     ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
 
 
+def test_an_older_address_naming_one_month_opens_that_month_alone(
+    client: TestClient,
+) -> None:
+    # presentation-layer.md, "Selection Panel": `month=` is a range of one.
+    pinned = {
+        "publication": str(PUBLICATION.publication_id),
+        "reference_date": REFERENCE_DATE,
+        "account": [CURRENT, SAVINGS],
+        "month": "2026-02",
+    }
+    page = read(client.get("/", params=pinned).text)
+    fragment = read(
+        client.get("/report", params=pinned, headers={"HX-Request": "true"}).text
+    )
+
+    assert (
+        page.selected("first_month"),
+        page.selected("last_month"),
+        page.text_of("money-left"),
+        fragment.text_of("money-left"),
+    ) == (
+        [("2026-02", "februar 2026")],
+        [("2026-02", "februar 2026")],
+        "15.980,00 kr.",
+        "15.980,00 kr.",
+    )
+
+
 def test_every_category_is_listed_in_the_order_the_report_gives(
     client: TestClient,
 ) -> None:
