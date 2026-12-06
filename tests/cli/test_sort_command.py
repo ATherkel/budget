@@ -1594,6 +1594,23 @@ class UndoTests(unittest.TestCase):
                 '"til opsparing": 1 transaction, -100.00 DKK in total'
             ), shown
 
+    def test_u_asks_a_narrowed_groups_rest_again_as_its_rest(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory), current=_NETTO_REFUND)
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY + _SNACKS)
+
+            # Purchases as Groceries, money out only; the refund left as
+            # Snacks; then undo the refund and draft it again.
+            typed = "groceries\n3\n2\n7\nsnacks\n7\nu\nsnacks\n8\nq\n"
+            _, stdout, _ = sort(profile_file, typed)
+
+            # Drafted again, the refund is still what the purchases' rule left.
+            criteria = _sections(stdout, "FUTURE MATCHING CRITERIA")[-1]
+            assert criteria[1:3] == [
+                "  Account: [default] joint-current",
+                "  Direction: [default] incoming",
+            ], stdout
+
 
 class SafeSavingTests(unittest.TestCase):
     def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
