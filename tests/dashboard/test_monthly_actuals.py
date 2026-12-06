@@ -81,6 +81,39 @@ def test_the_report_shows_income_expenses_and_money_left_in_danish_kroner(
     ) == ("25.000,00 kr.", "9.020,00 kr.", "15.980,00 kr.")
 
 
+def report_range(client: TestClient, first: str, last: str) -> Page:
+    """Return the report fragment of a range, both accounts selected."""
+    response = client.get(
+        "/report",
+        params={
+            "publication": str(PUBLICATION.publication_id),
+            "reference_date": REFERENCE_DATE,
+            "account": [CURRENT, SAVINGS],
+            "first_month": first,
+            "last_month": last,
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "Adressen er ikke gyldig" not in response.text, (
+        "a first_month/last_month address was not read as a report"
+    )
+    return read(response.text)
+
+
+def test_a_range_of_months_reports_the_figures_of_every_month_in_it(
+    client: TestClient,
+) -> None:
+    # report-contract.md, "February through March: a range".
+    page = report_range(client, "2026-02", "2026-03")
+
+    assert (
+        page.text_of("income"),
+        page.text_of("expenses"),
+        page.text_of("money-left"),
+    ) == ("25.000,00 kr.", "10.020,00 kr.", "14.980,00 kr.")
+
+
 def test_every_category_is_listed_in_the_order_the_report_gives(
     client: TestClient,
 ) -> None:
