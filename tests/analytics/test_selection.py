@@ -142,6 +142,22 @@ def test_a_month_outside_the_selectable_range_is_refused(
     }
 
 
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [
+        (ReportingMonth(2025, 12), ReportingMonth(2026, 2)),
+        (ReportingMonth(2026, 4), ReportingMonth(2026, 6)),
+    ],
+    ids=["starting-before-the-first-snapshot", "ending-after-the-last-selectable"],
+)
+def test_a_range_with_an_end_outside_the_selectable_months_is_refused(
+    first: ReportingMonth, last: ReportingMonth
+) -> None:
+    context = replace(_context(CURRENT), first_month=first, last_month=last)
+
+    assert _broken_rules(GOLD, context).reasons == {"month_out_of_range"}
+
+
 def test_every_broken_rule_is_named_at_once() -> None:
     context = _context(CURRENT, "old-current", month=ReportingMonth(2025, 12))
 
