@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-GIT = str(Path(shutil.which("git") or "git").resolve())
+ARGUMENTS = ("BASE", "HEAD")
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # Fix every diff setting the parser relies on, whatever the caller's config.
@@ -27,6 +27,7 @@ DIFF_OPTIONS = (
     "--no-relative",
     "--no-color",
     "--no-ext-diff",
+    "--find-renames",
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -41,12 +42,21 @@ class FileChange:
     deleted: list[int] = field(default_factory=list)
 
 
+def _git_executable() -> str:
+    """Return the absolute path of the git on PATH, never one in this folder."""
+    found = shutil.which("git")
+    if found is None:
+        message = "git is not on PATH"
+        raise FileNotFoundError(message)
+    return str(Path(found).resolve())
+
+
 def git(*args: str) -> bytes:
     """Return the raw output of a git command run in the current directory."""
     # Pending owner approval: arguments come from this script and the BASE and
     # HEAD revisions, run without a shell, which the S603 rule checks.
     done = subprocess.run(  # noqa: S603
-        [GIT, "-c", "core.quotePath=false", *args],
+        [_git_executable(), "-c", "core.quotePath=false", *args],
         capture_output=True,
         check=True,
     )
@@ -144,16 +154,20 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
     row = _row(path)
     if row != "Code" or path is None or not numbers:
         return Counter({row: len(numbers)})
-    docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
+    docstrings = _docstring_lines(git("show", "--end-of-options", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
 
 
 def split(base: str, head: str) -> dict[str, Counter[str]]:
-    """Count the added and deleted lines of ``base...head`` per row."""
+    """Count the added and deleted lines of ``base...head`` per row.
+
+    ``--end-of-options`` makes git read BASE and HEAD as revisions, never as
+    options, whatever they start with.
+    """
     counts = {"+": Counter[str](), "-": Counter[str]()}
-    fork = git("merge-base", base, head).decode().strip()
-    diff = git("diff", *DIFF_OPTIONS, f"{base}...{head}")
+    fork = git("merge-base", "--end-of-options", base, head).decode().strip()
+    diff = git("diff", *DIFF_OPTIONS, "--end-of-options", f"{base}...{head}")
     for change in parse_diff(diff.decode("utf-8", "replace")):
         counts["+"] += _count(change.new_path, head, change.added)
         counts["-"] += _count(change.old_path, fork, change.deleted)
@@ -172,10 +186,18 @@ def format_table(counts: dict[str, Counter[str]]) -> str:
 
 def main(argv: list[str]) -> int:
     """Print the line split table for ``git diff BASE...HEAD``."""
-    if len(argv) != len(("BASE", "HEAD")):
-        sys.stderr.write("usage: pr_line_split.py BASE HEAD\n")
+    if len(argv) != len(ARGUMENTS):
+        sys.stderr.write(f"usage: pr_line_split.py {' '.join(ARGUMENTS)}\n")
         return 2
-    sys.stdout.write(format_table(split(argv[0], argv[1])))
+    try:
+        table = format_table(split(argv[0], argv[1]))
+    except subprocess.CalledProcessError as error:
+        sys.stderr.write(error.stderr.decode("utf-8", "replace"))
+        return 1
+    except FileNotFoundError as error:
+        sys.stderr.write(f"pr_line_split.py: {error}\n")
+        return 1
+    sys.stdout.write(table)
     return 0
 
 

@@ -50,16 +50,22 @@ class Repo:
         """Move the base branch to the current commit, as if it were merged."""
         self.git("branch", "--force", "base", "HEAD")
 
-    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
-        """Run the script on base...head from a folder and read its table rows."""
-        done = subprocess.run(
-            [sys.executable, str(SCRIPT), "base", "head"],
+    def run(
+        self, *args: str, folder: str = "", env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the script with arguments from a folder of the repository."""
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
             cwd=self.root / folder,
-            env=ENV,
+            env=ENV if env is None else env,
             capture_output=True,
             text=True,
             check=False,
         )
+
+    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
+        """Run the script on base...head from a folder and read its table rows."""
+        done = self.run("base", "head", folder=folder)
         assert done.returncode == 0, done.stderr
         rows = {}
         for line in done.stdout.splitlines():
@@ -343,3 +349,94 @@ def test_the_callers_diff_settings_do_not_change_the_split(repo: Repo) -> None:
 
     assert rows.get("Docstrings") == (1, 1)
     assert rows.get("Code") == (1, 1)
+
+
+def test_an_unknown_base_reports_gits_error(repo: Repo) -> None:
+    done = repo.run("no-such-branch", "head")
+
+    assert done.returncode == 1
+    assert "no-such-branch" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_without_git_on_the_path_it_stops_without_running_a_local_git(
+    repo: Repo, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    marker = repo.root / "ran"
+    local_git = repo.root / "git"
+    local_git.write_text(f"#!/bin/sh\n: > '{marker}'\n", encoding="utf-8")
+    local_git.chmod(0o755)
+    no_git = tmp_path_factory.mktemp("no-git")
+
+    done = repo.run("base", "head", env={**ENV, "PATH": str(no_git)})
+
+    assert done.returncode == 1
+    assert "git" in done.stderr
+    assert "Traceback" not in done.stderr
+    assert not marker.exists()
+
+
+def test_the_callers_rename_setting_does_not_change_the_split(
+    repo: Repo,
+) -> None:
+    repo.commit(
+        "start",
+        {
+            "src/old.py": "one = 1\ntwo = 2\nthree = 3\n",
+        },
+    )
+    repo.advance_base()
+    repo.commit(
+        "rename",
+        {
+            "src/old.py": None,
+            "src/new.py": "one = 1\ntwo = 2\nthree = 3\nfour = 4\n",
+        },
+    )
+    repo.git("config", "diff.renames", "false")
+
+    rows = repo.split()
+
+    assert rows.get("Code") == (1, 0)
+
+
+def test_a_base_that_looks_like_an_option_is_not_run_as_one(repo: Repo) -> None:
+    written = repo.root / "written"
+
+    done = repo.run(f"--output={written}", "head")
+
+    assert done.returncode == 1
+    assert not written.exists()
+
+
+def test_a_missing_revision_argument_prints_the_usage(repo: Repo) -> None:
+    done = repo.run("base")
+
+    assert done.returncode == 2
+    assert "BASE HEAD" in done.stderr
+
+
+def test_a_binary_file_counts_no_lines(repo: Repo) -> None:
+    (repo.root / "logo.png").write_bytes(b"\x89PNG\x00\x01\x02")
+    repo.commit("logo", {})
+
+    rows = repo.split()
+
+    assert rows.get("Total") == (0, 0)
+
+
+def test_a_file_renamed_into_tests_counts_as_tests(repo: Repo) -> None:
+    repo.commit("start", {"src/check.py": "one = 1\ntwo = 2\nthree = 3\n"})
+    repo.advance_base()
+    repo.commit(
+        "move",
+        {
+            "src/check.py": None,
+            "tests/check.py": "one = 1\ntwo = 2\nthree = 3\nx = 4\n",
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Tests") == (1, 0)
+    assert rows.get("Code") == (0, 0)
