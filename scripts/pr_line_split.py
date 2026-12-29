@@ -18,6 +18,16 @@ from pathlib import Path
 GIT = str(Path(shutil.which("git") or "git").resolve())
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+# Fix every diff setting the parser relies on, whatever the caller's config.
+DIFF_OPTIONS = (
+    "-U0",
+    "--inter-hunk-context=0",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--no-relative",
+    "--no-color",
+    "--no-ext-diff",
+)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -143,7 +153,7 @@ def split(base: str, head: str) -> dict[str, Counter[str]]:
     """Count the added and deleted lines of ``base...head`` per row."""
     counts = {"+": Counter[str](), "-": Counter[str]()}
     fork = git("merge-base", base, head).decode().strip()
-    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
+    diff = git("diff", *DIFF_OPTIONS, f"{base}...{head}")
     for change in parse_diff(diff.decode("utf-8", "replace")):
         counts["+"] += _count(change.new_path, head, change.added)
         counts["-"] += _count(change.old_path, fork, change.deleted)
