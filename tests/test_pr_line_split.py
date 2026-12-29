@@ -50,16 +50,22 @@ class Repo:
         """Move the base branch to the current commit, as if it were merged."""
         self.git("branch", "--force", "base", "HEAD")
 
-    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
-        """Run the script on base...head from a folder and read its table rows."""
-        done = subprocess.run(
-            [sys.executable, str(SCRIPT), "base", "head"],
+    def run(
+        self, *args: str, folder: str = "", env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the script with arguments from a folder of the repository."""
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
             cwd=self.root / folder,
-            env=ENV,
+            env=ENV if env is None else env,
             capture_output=True,
             text=True,
             check=False,
         )
+
+    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
+        """Run the script on base...head from a folder and read its table rows."""
+        done = self.run("base", "head", folder=folder)
         assert done.returncode == 0, done.stderr
         rows = {}
         for line in done.stdout.splitlines():
@@ -343,3 +349,11 @@ def test_the_callers_diff_settings_do_not_change_the_split(repo: Repo) -> None:
 
     assert rows.get("Docstrings") == (1, 1)
     assert rows.get("Code") == (1, 1)
+
+
+def test_an_unknown_base_reports_gits_error(repo: Repo) -> None:
+    done = repo.run("no-such-branch", "head")
+
+    assert done.returncode == 1
+    assert "no-such-branch" in done.stderr
+    assert "Traceback" not in done.stderr
