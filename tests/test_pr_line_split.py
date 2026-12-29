@@ -78,3 +78,27 @@ def test_a_markdown_file_counts_as_other(repo: Repo) -> None:
     assert rows.get("Other") == (4, 0)
     assert rows.get("Code") == (0, 0)
     assert rows.get("Total") == (4, 0)
+
+
+def test_every_line_under_tests_counts_as_tests(repo: Repo) -> None:
+    repo.commit(
+        "test",
+        {
+            "tests/test_thing.py": (
+                '"""Tests for the thing."""\n'
+                "\n"
+                "# Check the thing.\n"
+                "def test_thing() -> None:\n"
+                '    """The thing works."""\n'
+                "    assert True\n"
+            ),
+            "tests/fixture.md": "fixture\n",
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Tests") == (7, 0)
+    assert rows.get("Other") == (0, 0)
+    assert rows.get("Docstrings") == (0, 0)
+    assert rows.get("Total") == (7, 0)
