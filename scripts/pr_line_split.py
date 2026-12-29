@@ -26,6 +26,7 @@ DIFF_OPTIONS = (
     "--no-relative",
     "--no-color",
     "--no-ext-diff",
+    "--find-renames",
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
