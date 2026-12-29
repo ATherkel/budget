@@ -214,3 +214,16 @@ def test_a_deleted_docstring_counts_as_deleted_docstrings(repo: Repo) -> None:
     assert rows.get("Docstrings") == (0, 10)
     assert rows.get("Code") == (0, 0)
     assert rows.get("Total") == (0, 10)
+
+
+def test_a_python_file_that_does_not_parse_counts_as_code(repo: Repo) -> None:
+    repo.commit(
+        "broken",
+        {"src/broken.py": 'def broken(:\n    """Never parsed."""\n    return\n'},
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Code") == (3, 0)
+    assert rows.get("Docstrings") == (0, 0)
+    assert rows.get("Total") == (3, 0)
