@@ -102,3 +102,26 @@ def test_every_line_under_tests_counts_as_tests(repo: Repo) -> None:
     assert rows.get("Other") == (0, 0)
     assert rows.get("Docstrings") == (0, 0)
     assert rows.get("Total") == (7, 0)
+
+
+def test_comments_and_blank_lines_in_source_count_as_code(repo: Repo) -> None:
+    repo.commit(
+        "code",
+        {
+            "src/thing.py": (
+                "# A comment.\n"
+                "import os\n"
+                "\n"
+                "\n"
+                "def thing() -> str:\n"
+                "    # Another comment.\n"
+                "    return os.sep\n"
+            ),
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Code") == (7, 0)
+    assert rows.get("Other") == (0, 0)
+    assert rows.get("Total") == (7, 0)
