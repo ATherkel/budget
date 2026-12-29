@@ -104,10 +104,12 @@ def _row(path: str | None) -> str:
     return "Other"
 
 
-def _docstring_lines(source: str) -> set[int]:
+def _docstring_lines(source: bytes) -> set[int]:
     """Return the line numbers of the module, class and function docstrings.
 
-    Source that does not parse has no docstrings, so all its lines are code.
+    The source stays bytes so Python reads its byte order mark and encoding
+    line itself. Source that does not parse has no docstrings, so all its lines
+    are code.
     """
     lines: set[int] = set()
     try:
@@ -132,9 +134,7 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
     row = _row(path)
     if row != "Code" or path is None:
         return Counter({row: len(numbers)})
-    docstrings = _docstring_lines(
-        git("show", f"{revision}:{path}").decode("utf-8", "replace")
-    )
+    docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
 
