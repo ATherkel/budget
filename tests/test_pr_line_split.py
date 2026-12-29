@@ -240,3 +240,64 @@ def test_a_python_file_with_a_space_in_its_name_is_split(repo: Repo) -> None:
     assert rows.get("Docstrings") == (10, 0)
     assert rows.get("Code") == (4, 0)
     assert rows.get("Other") == (0, 0)
+
+
+def test_one_edited_docstring_line_counts_once_each_way(repo: Repo) -> None:
+    repo.commit(
+        "function",
+        {"src/total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+    repo.advance_base()
+    edited = [
+        line.replace("first number", "number to add") for line in TEN_LINE_DOCSTRING
+    ]
+    repo.commit("edit docstring", {"src/total.py": _function_with_docstring(edited)})
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (1, 1)
+    assert rows.get("Code") == (0, 0)
+
+
+def test_templates_styles_and_settings_count_as_other(repo: Repo) -> None:
+    repo.commit(
+        "assets",
+        {
+            "src/page.html": "<p>\n</p>\n",
+            "src/page.css": "p {}\n",
+            "pyproject.toml": "[tool]\n",
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Other") == (4, 0)
+    assert rows.get("Total") == (4, 0)
+
+
+def test_the_total_matches_the_pull_request_diff(repo: Repo) -> None:
+    repo.commit(
+        "start",
+        {"src/old.py": "one = 1\ntwo = 2\nthree = 3\nfour = 4\n", "notes.md": "a\n"},
+    )
+    repo.advance_base()
+    repo.commit(
+        "head",
+        {
+            "src/old.py": None,
+            "src/new.py": "one = 1\ntwo = 2\nthree = 3\nfour = 4\nfive = 5\n",
+            "notes.md": "b",
+            "tests/test_x.py": "def test_x() -> None:\n    pass\n",
+        },
+    )
+    repo.git("checkout", "--quiet", "base")
+    repo.commit("base moves on", {"later.md": "not in the pull request\n"})
+    repo.git("checkout", "--quiet", "head")
+
+    rows = repo.split()
+
+    numstat = repo.git("diff", "--numstat", "base...head").splitlines()
+    added = sum(int(line.split("\t")[0]) for line in numstat)
+    deleted = sum(int(line.split("\t")[1]) for line in numstat)
+    assert rows.get("Total") == (added, deleted)
+    assert rows.get("Total") == (4, 1)
