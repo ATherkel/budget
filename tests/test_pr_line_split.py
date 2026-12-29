@@ -311,3 +311,15 @@ def test_a_line_separator_inside_a_line_does_not_split_it(repo: Repo) -> None:
     rows = repo.split()
 
     assert rows.get("Total") == (2, 2)
+
+
+def test_a_byte_order_mark_does_not_hide_docstrings(repo: Repo) -> None:
+    repo.commit(
+        "marked",
+        {"src/total.py": "\ufeff" + _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (10, 0)
+    assert rows.get("Code") == (4, 0)
