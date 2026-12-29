@@ -106,9 +106,16 @@ def _row(path: str | None) -> str:
 
 
 def _docstring_lines(source: str) -> set[int]:
-    """Return the line numbers of the module, class and function docstrings."""
+    """Return the line numbers of the module, class and function docstrings.
+
+    Source that does not parse has no docstrings, so all its lines are code.
+    """
     lines: set[int] = set()
-    for node in ast.walk(ast.parse(source)):
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return lines
+    for node in ast.walk(tree):
         if not isinstance(node, DOCUMENTED):
             continue
         first = node.body[0] if node.body else None
