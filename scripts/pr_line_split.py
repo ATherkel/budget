@@ -142,7 +142,7 @@ def _docstring_lines(source: bytes) -> set[int]:
 def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
     """Count one side of a file's changed lines per row."""
     row = _row(path)
-    if row != "Code" or path is None:
+    if row != "Code" or path is None or not numbers:
         return Counter({row: len(numbers)})
     docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
