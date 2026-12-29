@@ -357,3 +357,20 @@ def test_an_unknown_base_reports_gits_error(repo: Repo) -> None:
     assert done.returncode == 1
     assert "no-such-branch" in done.stderr
     assert "Traceback" not in done.stderr
+
+
+def test_without_git_on_the_path_it_stops_without_running_a_local_git(
+    repo: Repo, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    marker = repo.root / "ran"
+    local_git = repo.root / "git"
+    local_git.write_text(f"#!/bin/sh\n: > '{marker}'\n", encoding="utf-8")
+    local_git.chmod(0o755)
+    no_git = tmp_path_factory.mktemp("no-git")
+
+    done = repo.run("base", "head", env={**ENV, "PATH": str(no_git)})
+
+    assert done.returncode == 1
+    assert "git" in done.stderr
+    assert "Traceback" not in done.stderr
+    assert not marker.exists()
