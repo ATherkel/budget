@@ -92,13 +92,20 @@ def parse_diff(text: str) -> list[FileChange]:
     return changes
 
 
+def _row(path: str | None) -> str:
+    """Return the row a file's lines count in, judged by its path alone."""
+    if path is not None and path.startswith("tests/"):
+        return "Tests"
+    return "Other"
+
+
 def split(base: str, head: str) -> dict[str, Counter[str]]:
     """Count the added and deleted lines of ``base...head`` per row."""
     counts = {"+": Counter[str](), "-": Counter[str]()}
     diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
     for change in parse_diff(diff):
-        counts["+"]["Other"] += len(change.added)
-        counts["-"]["Other"] += len(change.deleted)
+        counts["+"][_row(change.new_path)] += len(change.added)
+        counts["-"][_row(change.old_path)] += len(change.deleted)
     return counts
 
 
