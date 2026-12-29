@@ -175,7 +175,12 @@ def main(argv: list[str]) -> int:
     if len(argv) != len(("BASE", "HEAD")):
         sys.stderr.write("usage: pr_line_split.py BASE HEAD\n")
         return 2
-    sys.stdout.write(format_table(split(argv[0], argv[1])))
+    try:
+        table = format_table(split(argv[0], argv[1]))
+    except subprocess.CalledProcessError as error:
+        sys.stderr.write(error.stderr.decode("utf-8", "replace"))
+        return 1
+    sys.stdout.write(table)
     return 0
 
 
