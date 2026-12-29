@@ -6,6 +6,7 @@ Run as ``uv run python scripts/pr_line_split.py BASE HEAD``. The script reads
 a Markdown table with added and deleted lines per row.
 """
 
+import ast
 import re
 import shutil
 import subprocess
@@ -103,12 +104,38 @@ def _row(path: str | None) -> str:
     return "Other"
 
 
+def _docstring_lines(source: str) -> set[int]:
+    """Return the line numbers of the function docstrings in Python source."""
+    lines: set[int] = set()
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        first = node.body[0]
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            lines.update(range(first.lineno, (first.end_lineno or first.lineno) + 1))
+    return lines
+
+
+def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
+    """Count one side of a file's changed lines per row."""
+    row = _row(path)
+    if row != "Code" or path is None:
+        return Counter({row: len(numbers)})
+    docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
+    in_docstrings = sum(1 for number in numbers if number in docstrings)
+    return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
+
+
 def split(base: str, head: str) -> dict[str, Counter[str]]:
     """Count the added and deleted lines of ``base...head`` per row."""
     counts = {"+": Counter[str](), "-": Counter[str]()}
     diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
     for change in parse_diff(diff):
-        counts["+"][_row(change.new_path)] += len(change.added)
+        counts["+"] += _count(change.new_path, head, change.added)
         counts["-"][_row(change.old_path)] += len(change.deleted)
     return counts
 
