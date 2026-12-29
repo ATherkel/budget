@@ -50,11 +50,11 @@ class Repo:
         """Move the base branch to the current commit, as if it were merged."""
         self.git("branch", "--force", "base", "HEAD")
 
-    def split(self) -> dict[str, tuple[int, int]]:
-        """Run the script on base...head and read its table rows."""
+    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
+        """Run the script on base...head from a folder and read its table rows."""
         done = subprocess.run(
             [sys.executable, str(SCRIPT), "base", "head"],
-            cwd=self.root,
+            cwd=self.root / folder,
             env=ENV,
             capture_output=True,
             text=True,
@@ -323,3 +323,23 @@ def test_a_byte_order_mark_does_not_hide_docstrings(repo: Repo) -> None:
 
     assert rows.get("Docstrings") == (10, 0)
     assert rows.get("Code") == (4, 0)
+
+
+def test_the_callers_diff_settings_do_not_change_the_split(repo: Repo) -> None:
+    repo.commit(
+        "function",
+        {"src/total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+    repo.advance_base()
+    edited = _function_with_docstring(['"""Sum two numbers.', *TEN_LINE_DOCSTRING[1:]])
+    repo.commit(
+        "edit", {"src/total.py": edited.replace("return first", "return 0 + first")}
+    )
+    repo.git("config", "diff.noprefix", "true")
+    repo.git("config", "diff.relative", "true")
+    repo.git("config", "diff.interHunkContext", "20")
+
+    rows = repo.split("src")
+
+    assert rows.get("Docstrings") == (1, 1)
+    assert rows.get("Code") == (1, 1)
