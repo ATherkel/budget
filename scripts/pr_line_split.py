@@ -134,10 +134,11 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
 def split(base: str, head: str) -> dict[str, Counter[str]]:
     """Count the added and deleted lines of ``base...head`` per row."""
     counts = {"+": Counter[str](), "-": Counter[str]()}
+    fork = git("merge-base", base, head).strip()
     diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
     for change in parse_diff(diff):
         counts["+"] += _count(change.new_path, head, change.added)
-        counts["-"][_row(change.old_path)] += len(change.deleted)
+        counts["-"] += _count(change.old_path, fork, change.deleted)
     return counts
 
 
