@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+ARGUMENTS = ("BASE", "HEAD")
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # Fix every diff setting the parser relies on, whatever the caller's config.
@@ -185,8 +186,8 @@ def format_table(counts: dict[str, Counter[str]]) -> str:
 
 def main(argv: list[str]) -> int:
     """Print the line split table for ``git diff BASE...HEAD``."""
-    if len(argv) != len(("BASE", "HEAD")):
-        sys.stderr.write("usage: pr_line_split.py BASE HEAD\n")
+    if len(argv) != len(ARGUMENTS):
+        sys.stderr.write(f"usage: pr_line_split.py {' '.join(ARGUMENTS)}\n")
         return 2
     try:
         table = format_table(split(argv[0], argv[1]))
