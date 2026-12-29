@@ -48,7 +48,8 @@ def git(*args: str) -> str:
 
 def _path(header: str) -> str | None:
     """Return the path in a ``---`` or ``+++`` header, or None for /dev/null."""
-    name = header[4:].rstrip("\n")
+    # Git ends the header with a tab when the path holds a space.
+    name = header[4:].removesuffix("\t")
     if name == "/dev/null":
         return None
     return name[2:]
