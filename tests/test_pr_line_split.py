@@ -163,3 +163,35 @@ def test_a_function_docstring_counts_as_docstrings(repo: Repo) -> None:
     assert rows.get("Docstrings") == (10, 0)
     assert rows.get("Code") == (4, 0)
     assert rows.get("Total") == (14, 0)
+
+
+def test_module_and_class_docstrings_count_as_docstrings(repo: Repo) -> None:
+    repo.commit(
+        "module",
+        {
+            "src/shapes.py": (
+                '"""Shapes.\n'
+                "\n"
+                "Each shape knows its area.\n"
+                '"""\n'
+                "\n"
+                "\n"
+                "class Square:\n"
+                '    """A square.\n'
+                "\n"
+                "    Its sides are equal.\n"
+                '    """\n'
+                "\n"
+                '    side = """\n'
+                "    not a docstring\n"
+                '    """\n'
+                '    """An attribute docstring counts as code."""\n'
+            ),
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (8, 0)
+    assert rows.get("Code") == (8, 0)
+    assert rows.get("Total") == (16, 0)
