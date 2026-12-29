@@ -407,3 +407,36 @@ def test_a_base_that_looks_like_an_option_is_not_run_as_one(repo: Repo) -> None:
 
     assert done.returncode == 1
     assert not written.exists()
+
+
+def test_a_missing_revision_argument_prints_the_usage(repo: Repo) -> None:
+    done = repo.run("base")
+
+    assert done.returncode == 2
+    assert "BASE HEAD" in done.stderr
+
+
+def test_a_binary_file_counts_no_lines(repo: Repo) -> None:
+    (repo.root / "logo.png").write_bytes(b"\x89PNG\x00\x01\x02")
+    repo.commit("logo", {})
+
+    rows = repo.split()
+
+    assert rows.get("Total") == (0, 0)
+
+
+def test_a_file_renamed_into_tests_counts_as_tests(repo: Repo) -> None:
+    repo.commit("start", {"src/check.py": "one = 1\ntwo = 2\nthree = 3\n"})
+    repo.advance_base()
+    repo.commit(
+        "move",
+        {
+            "src/check.py": None,
+            "tests/check.py": "one = 1\ntwo = 2\nthree = 3\nx = 4\n",
+        },
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Tests") == (1, 0)
+    assert rows.get("Code") == (0, 0)
