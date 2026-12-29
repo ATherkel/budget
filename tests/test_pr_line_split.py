@@ -398,3 +398,12 @@ def test_the_callers_rename_setting_does_not_change_the_split(
     rows = repo.split()
 
     assert rows.get("Code") == (1, 0)
+
+
+def test_a_base_that_looks_like_an_option_is_not_run_as_one(repo: Repo) -> None:
+    written = repo.root / "written"
+
+    done = repo.run(f"--output={written}", "head")
+
+    assert done.returncode == 1
+    assert not written.exists()
