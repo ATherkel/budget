@@ -17,6 +17,7 @@ from pathlib import Path
 
 GIT = str(Path(shutil.which("git") or "git").resolve())
 ROWS = ("Code", "Docstrings", "Tests", "Other")
+DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -105,12 +106,12 @@ def _row(path: str | None) -> str:
 
 
 def _docstring_lines(source: str) -> set[int]:
-    """Return the line numbers of the function docstrings in Python source."""
+    """Return the line numbers of the module, class and function docstrings."""
     lines: set[int] = set()
     for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        if not isinstance(node, DOCUMENTED):
             continue
-        first = node.body[0]
+        first = node.body[0] if node.body else None
         if (
             isinstance(first, ast.Expr)
             and isinstance(first.value, ast.Constant)
