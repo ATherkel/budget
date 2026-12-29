@@ -227,3 +227,16 @@ def test_a_python_file_that_does_not_parse_counts_as_code(repo: Repo) -> None:
     assert rows.get("Code") == (3, 0)
     assert rows.get("Docstrings") == (0, 0)
     assert rows.get("Total") == (3, 0)
+
+
+def test_a_python_file_with_a_space_in_its_name_is_split(repo: Repo) -> None:
+    repo.commit(
+        "spaced",
+        {"src/my total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (10, 0)
+    assert rows.get("Code") == (4, 0)
+    assert rows.get("Other") == (0, 0)
