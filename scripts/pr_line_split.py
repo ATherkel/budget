@@ -31,16 +31,13 @@ class FileChange:
     deleted: list[int] = field(default_factory=list)
 
 
-def git(*args: str) -> str:
-    """Return the output of a git command run in the current directory."""
+def git(*args: str) -> bytes:
+    """Return the raw output of a git command run in the current directory."""
     # Pending owner approval: arguments come from this script and the BASE and
     # HEAD revisions, run without a shell, which the S603 rule checks.
     done = subprocess.run(  # noqa: S603
         [GIT, "-c", "core.quotePath=false", *args],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         check=True,
     )
     return done.stdout
@@ -78,7 +75,8 @@ def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
 def parse_diff(text: str) -> list[FileChange]:
     """Return the changed line numbers of every file in a ``-U0`` diff."""
     changes: list[FileChange] = []
-    lines = text.splitlines()
+    # Split on newlines only: a line may hold other line-break characters.
+    lines = text.split("\n")
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -134,7 +132,9 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
     row = _row(path)
     if row != "Code" or path is None:
         return Counter({row: len(numbers)})
-    docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
+    docstrings = _docstring_lines(
+        git("show", f"{revision}:{path}").decode("utf-8", "replace")
+    )
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
 
@@ -142,9 +142,9 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
 def split(base: str, head: str) -> dict[str, Counter[str]]:
     """Count the added and deleted lines of ``base...head`` per row."""
     counts = {"+": Counter[str](), "-": Counter[str]()}
-    fork = git("merge-base", base, head).strip()
+    fork = git("merge-base", base, head).decode().strip()
     diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
-    for change in parse_diff(diff):
+    for change in parse_diff(diff.decode("utf-8", "replace")):
         counts["+"] += _count(change.new_path, head, change.added)
         counts["-"] += _count(change.old_path, fork, change.deleted)
     return counts
