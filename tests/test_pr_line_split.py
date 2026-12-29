@@ -374,3 +374,27 @@ def test_without_git_on_the_path_it_stops_without_running_a_local_git(
     assert "git" in done.stderr
     assert "Traceback" not in done.stderr
     assert not marker.exists()
+
+
+def test_the_callers_rename_setting_does_not_change_the_split(
+    repo: Repo,
+) -> None:
+    repo.commit(
+        "start",
+        {
+            "src/old.py": "one = 1\ntwo = 2\nthree = 3\n",
+        },
+    )
+    repo.advance_base()
+    repo.commit(
+        "rename",
+        {
+            "src/old.py": None,
+            "src/new.py": "one = 1\ntwo = 2\nthree = 3\nfour = 4\n",
+        },
+    )
+    repo.git("config", "diff.renames", "false")
+
+    rows = repo.split()
+
+    assert rows.get("Code") == (1, 0)
