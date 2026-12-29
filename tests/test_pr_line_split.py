@@ -46,6 +46,10 @@ class Repo:
         self.git("add", "--all")
         self.git("commit", "--quiet", "-m", message)
 
+    def advance_base(self) -> None:
+        """Move the base branch to the current commit, as if it were merged."""
+        self.git("branch", "--force", "base", "HEAD")
+
     def split(self) -> dict[str, tuple[int, int]]:
         """Run the script on base...head and read its table rows."""
         done = subprocess.run(
@@ -195,3 +199,18 @@ def test_module_and_class_docstrings_count_as_docstrings(repo: Repo) -> None:
     assert rows.get("Docstrings") == (8, 0)
     assert rows.get("Code") == (8, 0)
     assert rows.get("Total") == (16, 0)
+
+
+def test_a_deleted_docstring_counts_as_deleted_docstrings(repo: Repo) -> None:
+    repo.commit(
+        "function",
+        {"src/total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+    repo.advance_base()
+    repo.commit("drop docstring", {"src/total.py": _function_with_docstring([])})
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (0, 10)
+    assert rows.get("Code") == (0, 0)
+    assert rows.get("Total") == (0, 10)
