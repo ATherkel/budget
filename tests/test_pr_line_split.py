@@ -1,0 +1,80 @@
+# Copyright 2026 Therkel
+"""The PR line split script splits a diff's lines into code, docstrings and tests."""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+GIT = shutil.which("git") or "git"
+# The repository ignores the caller's git config, such as signing or hooks.
+ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "pr_line_split.py"
+
+
+class Repo:
+    """A throwaway git repository with a base branch and a head branch."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.git("init", "--quiet", "--initial-branch=base")
+        self.commit("start", {"start.txt": "start\n"})
+        self.git("checkout", "--quiet", "-b", "head")
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            [GIT, "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+            cwd=self.root,
+            env=ENV,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout
+
+    def commit(self, message: str, files: dict[str, str | None]) -> None:
+        for name, text in files.items():
+            path = self.root / name
+            if text is None:
+                path.unlink()
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message)
+
+    def split(self) -> dict[str, tuple[int, int]]:
+        """Run the script on base...head and read its table rows."""
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "base", "head"],
+            cwd=self.root,
+            env=ENV,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        rows = {}
+        for line in done.stdout.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) == 3 and cells[1].isdigit() and cells[2].isdigit():
+                rows[cells[0]] = (int(cells[1]), int(cells[2]))
+        return rows
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Repo:
+    return Repo(tmp_path)
+
+
+def test_a_markdown_file_counts_as_other(repo: Repo) -> None:
+    repo.commit("notes", {"notes.md": "# Notes\n\nOne\nTwo\n"})
+
+    rows = repo.split()
+
+    assert rows.get("Other") == (4, 0)
+    assert rows.get("Code") == (0, 0)
+    assert rows.get("Total") == (4, 0)
