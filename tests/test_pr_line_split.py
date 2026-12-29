@@ -125,3 +125,41 @@ def test_comments_and_blank_lines_in_source_count_as_code(repo: Repo) -> None:
     assert rows.get("Code") == (7, 0)
     assert rows.get("Other") == (0, 0)
     assert rows.get("Total") == (7, 0)
+
+
+def _function_with_docstring(docstring_lines: list[str]) -> str:
+    """Return a function whose docstring spans the given lines and a 3-line body."""
+    docstring = "".join(f"    {line}\n" if line else "\n" for line in docstring_lines)
+    return (
+        f"def total(first: int, second: int) -> int:\n{docstring}"
+        "    first += 1\n"
+        "    second += 1\n"
+        "    return first + second\n"
+    )
+
+
+TEN_LINE_DOCSTRING = [
+    '"""Add two numbers.',
+    "",
+    "Args:",
+    "    first: The first number.",
+    "    second: The second number.",
+    "",
+    "Returns:",
+    "    The sum of both numbers.",
+    "",
+    '"""',
+]
+
+
+def test_a_function_docstring_counts_as_docstrings(repo: Repo) -> None:
+    repo.commit(
+        "function",
+        {"src/total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
+    )
+
+    rows = repo.split()
+
+    assert rows.get("Docstrings") == (10, 0)
+    assert rows.get("Code") == (4, 0)
+    assert rows.get("Total") == (14, 0)
