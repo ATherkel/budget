@@ -94,8 +94,12 @@ def parse_diff(text: str) -> list[FileChange]:
 
 def _row(path: str | None) -> str:
     """Return the row a file's lines count in, judged by its path alone."""
-    if path is not None and path.startswith("tests/"):
+    if path is None:
+        return "Other"
+    if path.startswith("tests/"):
         return "Tests"
+    if path.endswith(".py"):
+        return "Code"
     return "Other"
 
 
