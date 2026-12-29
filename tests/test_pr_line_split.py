@@ -301,3 +301,13 @@ def test_the_total_matches_the_pull_request_diff(repo: Repo) -> None:
     deleted = sum(int(line.split("\t")[1]) for line in numstat)
     assert rows.get("Total") == (added, deleted)
     assert rows.get("Total") == (4, 1)
+
+
+def test_a_line_separator_inside_a_line_does_not_split_it(repo: Repo) -> None:
+    repo.commit("start", {"notes.txt": "one\ntwo\n"})
+    repo.advance_base()
+    repo.commit("edit", {"notes.txt": "one\u2028-a\u2028+b\nthree\n"})
+
+    rows = repo.split()
+
+    assert rows.get("Total") == (2, 2)
