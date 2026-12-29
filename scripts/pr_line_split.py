@@ -153,16 +153,20 @@ def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
     row = _row(path)
     if row != "Code" or path is None or not numbers:
         return Counter({row: len(numbers)})
-    docstrings = _docstring_lines(git("show", f"{revision}:{path}"))
+    docstrings = _docstring_lines(git("show", "--end-of-options", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
 
 
 def split(base: str, head: str) -> dict[str, Counter[str]]:
-    """Count the added and deleted lines of ``base...head`` per row."""
+    """Count the added and deleted lines of ``base...head`` per row.
+
+    ``--end-of-options`` makes git read BASE and HEAD as revisions, never as
+    options, whatever they start with.
+    """
     counts = {"+": Counter[str](), "-": Counter[str]()}
-    fork = git("merge-base", base, head).decode().strip()
-    diff = git("diff", *DIFF_OPTIONS, f"{base}...{head}")
+    fork = git("merge-base", "--end-of-options", base, head).decode().strip()
+    diff = git("diff", *DIFF_OPTIONS, "--end-of-options", f"{base}...{head}")
     for change in parse_diff(diff.decode("utf-8", "replace")):
         counts["+"] += _count(change.new_path, head, change.added)
         counts["-"] += _count(change.old_path, fork, change.deleted)
