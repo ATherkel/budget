@@ -15,7 +15,6 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-GIT = str(Path(shutil.which("git") or "git").resolve())
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # Fix every diff setting the parser relies on, whatever the caller's config.
@@ -41,12 +40,21 @@ class FileChange:
     deleted: list[int] = field(default_factory=list)
 
 
+def _git_executable() -> str:
+    """Return the absolute path of the git on PATH, never one in this folder."""
+    found = shutil.which("git")
+    if found is None:
+        message = "git is not on PATH"
+        raise FileNotFoundError(message)
+    return str(Path(found).resolve())
+
+
 def git(*args: str) -> bytes:
     """Return the raw output of a git command run in the current directory."""
     # Pending owner approval: arguments come from this script and the BASE and
     # HEAD revisions, run without a shell, which the S603 rule checks.
     done = subprocess.run(  # noqa: S603
-        [GIT, "-c", "core.quotePath=false", *args],
+        [_git_executable(), "-c", "core.quotePath=false", *args],
         capture_output=True,
         check=True,
     )
@@ -179,6 +187,9 @@ def main(argv: list[str]) -> int:
         table = format_table(split(argv[0], argv[1]))
     except subprocess.CalledProcessError as error:
         sys.stderr.write(error.stderr.decode("utf-8", "replace"))
+        return 1
+    except FileNotFoundError as error:
+        sys.stderr.write(f"pr_line_split.py: {error}\n")
         return 1
     sys.stdout.write(table)
     return 0
