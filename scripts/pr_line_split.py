@@ -1,12 +1,123 @@
 # Copyright 2026 Therkel
-"""Split a pull request's line counts into code, docstrings, tests and other."""
+"""Split a pull request's line counts into code, docstrings, tests and other.
 
+Run as ``uv run python scripts/pr_line_split.py BASE HEAD``. The script reads
+``git diff BASE...HEAD``, the range GitHub shows for a pull request, and prints
+a Markdown table with added and deleted lines per row.
+"""
+
+import re
+import shutil
+import subprocess
 import sys
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+GIT = str(Path(shutil.which("git") or "git").resolve())
+ROWS = ("Code", "Docstrings", "Tests", "Other")
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+@dataclass
+class FileChange:
+    """The changed line numbers of one file in the diff."""
+
+    old_path: str | None = None
+    new_path: str | None = None
+    added: list[int] = field(default_factory=list)
+    deleted: list[int] = field(default_factory=list)
+
+
+def git(*args: str) -> str:
+    """Return the output of a git command run in the current directory."""
+    # Pending owner approval: arguments come from this script and the BASE and
+    # HEAD revisions, run without a shell, which the S603 rule checks.
+    done = subprocess.run(  # noqa: S603
+        [GIT, "-c", "core.quotePath=false", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
+    return done.stdout
+
+
+def _path(header: str) -> str | None:
+    """Return the path in a ``---`` or ``+++`` header, or None for /dev/null."""
+    name = header[4:].rstrip("\n")
+    if name == "/dev/null":
+        return None
+    return name[2:]
+
+
+def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
+    """Record one hunk's added and deleted line numbers; return the next index."""
+    match = HUNK.match(lines[start])
+    if match is None:
+        return start + 1
+    old_line, old_count = int(match[1]), int(match[2] or "1")
+    new_line, new_count = int(match[3]), int(match[4] or "1")
+    index = start + 1
+    while (old_count or new_count) and index < len(lines):
+        line = lines[index]
+        if line.startswith("-"):
+            change.deleted.append(old_line)
+            old_line, old_count = old_line + 1, old_count - 1
+        elif line.startswith("+"):
+            change.added.append(new_line)
+            new_line, new_count = new_line + 1, new_count - 1
+        index += 1
+    return index
+
+
+def parse_diff(text: str) -> list[FileChange]:
+    """Return the changed line numbers of every file in a ``-U0`` diff."""
+    changes: list[FileChange] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith("diff --git "):
+            changes.append(FileChange())
+        elif changes and line.startswith("--- "):
+            changes[-1].old_path = _path(line)
+        elif changes and line.startswith("+++ "):
+            changes[-1].new_path = _path(line)
+        elif changes and line.startswith("@@ "):
+            index = _read_hunk(lines, index, changes[-1])
+            continue
+        index += 1
+    return changes
+
+
+def split(base: str, head: str) -> dict[str, Counter[str]]:
+    """Count the added and deleted lines of ``base...head`` per row."""
+    counts = {"+": Counter[str](), "-": Counter[str]()}
+    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}")
+    for change in parse_diff(diff):
+        counts["+"]["Other"] += len(change.added)
+        counts["-"]["Other"] += len(change.deleted)
+    return counts
+
+
+def format_table(counts: dict[str, Counter[str]]) -> str:
+    """Return the Markdown table of added and deleted lines per row."""
+    lines = ["| Lines | + | - |", "| --- | ---: | ---: |"]
+    lines.extend(f"| {row} | {counts['+'][row]} | {counts['-'][row]} |" for row in ROWS)
+    total_added = sum(counts["+"][row] for row in ROWS)
+    total_deleted = sum(counts["-"][row] for row in ROWS)
+    lines.append(f"| Total | {total_added} | {total_deleted} |")
+    return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str]) -> int:
     """Print the line split table for ``git diff BASE...HEAD``."""
-    del argv
+    if len(argv) != len(("BASE", "HEAD")):
+        sys.stderr.write("usage: pr_line_split.py BASE HEAD\n")
+        return 2
+    sys.stdout.write(format_table(split(argv[0], argv[1])))
     return 0
 
 
