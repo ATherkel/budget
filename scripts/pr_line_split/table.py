@@ -87,10 +87,10 @@ def format_table(tally: Tally) -> str:
     total_added = sum(tally.added.values())
     total_deleted = sum(tally.deleted.values())
     changed = total_added + total_deleted
-    counts = {row: tally.row(row) for row in Row}
-    shares = _shares([added + deleted for added, deleted in counts.values()])
+    shares = _row_shares(tally)
     lines = [HEADER]
-    for (row, (added, deleted)), share in zip(counts.items(), shares, strict=True):
+    for row in Row:
+        added, deleted = tally.row(row)
         file_types = FILE_TYPE_SEPARATOR.join(
             fill(FILE_TYPE, file_type=file_type, lines=_lines_cell(plus, minus))
             for file_type, plus, minus in tally.file_types(row)
@@ -99,7 +99,7 @@ def format_table(tally: Tally) -> str:
             fill(
                 ROW,
                 row=row,
-                share=share,
+                share=shares[row],
                 lines=_lines_cell(added, deleted),
                 file_types=file_types,
             )
@@ -128,9 +128,7 @@ def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
     """
     added = sum(stack.added.values())
     deleted = sum(stack.deleted.values())
-    # The same share as the stack table's Code row, which rounds all rows.
-    shares = _shares([sum(stack.row(row)) for row in Row])
-    code_share = shares[list(Row).index(Row.CODE)]
+    code_share = _row_shares(stack)[Row.CODE]
     return fill(THIS_PR, split=format_table(pr)) + fill(
         STACK,
         branch=default_branch,
@@ -180,6 +178,23 @@ def _lines_cell(added: int, deleted: int) -> str:
         added=fill(COLOURED, colour=ADDED_COLOUR, text=f"+{added}"),
         deleted=fill(COLOURED, colour=DELETED_COLOUR, text=f"{MINUS}{deleted}"),
     )
+
+
+def _row_shares(tally: Tally) -> dict[Row, str]:
+    """Return each row's share of the tally's changed lines, as ``_shares`` rounds.
+
+    The table's Share column and the stack summary's code share both come
+    from here, so they always agree.
+
+    Args:
+        tally: The counts from ``counting.count_lines``.
+
+    Returns:
+        Each ``settings.Row`` and its share, such as ``"46%"``.
+
+    """
+    shares = _shares([sum(tally.row(row)) for row in Row])
+    return dict(zip(Row, shares, strict=True))
 
 
 def _shares(changed: list[int]) -> list[str]:
