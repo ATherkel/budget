@@ -141,54 +141,41 @@ def _docstring_lines(source: bytes) -> set[int]:
 
 # A changed line's place in the table: its row and the type of its file.
 Key = tuple[str, str]
+# What each file extension is called in the table, and the row its lines count
+# in outside tests/. Python's docstrings move to the Docstrings row. An
+# extension that isn't listed counts as Other, named by the extension itself.
 FILE_TYPES = {
-    ".css": "CSS",
-    ".html": "HTML",
-    ".js": "JavaScript",
-    ".md": "Markdown",
-    ".ps1": "PowerShell",
-    ".psm1": "PowerShell",
-    ".py": "Python",
-    ".sh": "Shell",
-    ".sql": "SQL",
-    ".toml": "TOML",
-    ".yaml": "YAML",
-    ".yml": "YAML",
-}
-# Outside tests/, these file types are code; every other type is Other.
-CODE_TYPES = {
-    "CSS",
-    "HTML",
-    "JavaScript",
-    "PowerShell",
-    "Python",
-    "Shell",
-    "SQL",
-    "YAML",
+    ".css": ("CSS", "Code"),
+    ".html": ("HTML", "Code"),
+    ".js": ("JavaScript", "Code"),
+    ".md": ("Markdown", "Other"),
+    ".ps1": ("PowerShell", "Code"),
+    ".psm1": ("PowerShell", "Code"),
+    ".py": ("Python", "Code"),
+    ".sh": ("Shell", "Code"),
+    ".sql": ("SQL", "Code"),
+    ".toml": ("TOML", "Other"),
+    ".yaml": ("YAML", "Code"),
+    ".yml": ("YAML", "Code"),
 }
 
 
-def _file_type(path: str) -> str:
-    """Return the name of a file's type, from its extension."""
-    suffix = PurePosixPath(path).suffix
-    return FILE_TYPES.get(suffix, suffix.removeprefix(".") or PurePosixPath(path).name)
-
-
-def _row(path: str, kind: str) -> str:
-    """Return the row a file's lines count in, before docstrings are split off."""
+def _file_type(path: str) -> tuple[str, str]:
+    """Return a file's type name and its row, judged by its path."""
+    file = PurePosixPath(path)
+    kind, row = FILE_TYPES.get(
+        file.suffix, (file.suffix.removeprefix(".") or file.name, "Other")
+    )
     if path.startswith("tests/"):
-        return "Tests"
-    if kind in CODE_TYPES:
-        return "Code"
-    return "Other"
+        row = "Tests"
+    return kind, row
 
 
 def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[Key]:
     """Count one side of a file's changed lines per row and file type."""
     if path is None or not numbers:
         return Counter()
-    kind = _file_type(path)
-    row = _row(path, kind)
+    kind, row = _file_type(path)
     if row != "Code" or kind != "Python":
         return Counter({(row, kind): len(numbers)})
     docstrings = _docstring_lines(git("show", "--end-of-options", f"{revision}:{path}"))
