@@ -887,3 +887,28 @@ def test_a_missing_or_empty_stack_diff_stops_with_an_error(
     assert done.stderr.startswith(f"pr_line_split: no stack diff in {stack}.")
     assert "Traceback" not in done.stderr
     assert done.stdout == ""
+
+
+def test_a_stack_diff_without_full_context_is_refused_by_its_file(
+    repo: Repo,
+) -> None:
+    lines = [f"line_{number} = {number}\n" for number in range(20)]
+    repo.commit("lower PR", {"src/long.py": "".join(lines)})
+    repo.git("branch", "lower", "refs/heads/head")
+    lines[1] = "line_1 = 'changed'\n"
+    lines[18] = "line_18 = 'changed'\n"
+    repo.commit("this PR", {"src/long.py": "".join(lines)})
+    stack = repo.root / "stack.diff"
+    # Two hunks of a default diff: visibly not full context.
+    stack.write_bytes(repo.git("diff", "lower...head").encode())
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(
+        f"pr_line_split: src/long.py isn't shown in full context in {stack}."
+    )
+    assert done.stdout == ""
