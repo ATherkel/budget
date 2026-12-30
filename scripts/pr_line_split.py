@@ -216,9 +216,16 @@ def split(base: str, head: str) -> dict[str, Counter[Key]]:
     return counts
 
 
+def _coloured(colour: str, text: str) -> str:
+    """Return text that GitHub shows in a colour, written as maths."""
+    return f"$\\color{{{colour}}}{{\\textsf{{{text}}}}}$"
+
+
 def _lines_cell(added: int, deleted: int) -> str:
-    """Return a Lines cell: ``+12 / `` then a minus sign and ``3``."""
-    return f"+{added} / {MINUS}{deleted}"
+    """Return a Lines cell: green ``+12``, then `` / `` and a red minus ``3``."""
+    return (
+        f"{_coloured('green', f'+{added}')} / {_coloured('red', f'{MINUS}{deleted}')}"
+    )
 
 
 def _share(changed: int, total: int) -> str:
