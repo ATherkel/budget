@@ -17,7 +17,7 @@ from budget.gold.result import GoldResult
 from budget.inputs.snapshot import canonical_amount
 
 CONTRACT_VERSION: Final = "0.3"
-FINGERPRINT_SCHEME: Final = "2"
+FINGERPRINT_SCHEME: Final = "3"
 
 
 def result_fingerprint(result: GoldResult) -> str:

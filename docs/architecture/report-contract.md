@@ -136,6 +136,7 @@ rather than substituting it.
 | `categories` | list of `CategorySpending` | One row per expense-direction Category with at least one allocation in the month, ordered by `spending`, largest first, and then by `category_id`. Empty when `coverage.status` is `no_data`. |
 | `unclassified` | `MoneyInOut`/null | Unclassified money: `unknown` transactions. |
 | `adjustments` | `MoneyInOut`/null | `adjustment` transactions, which carry no allocation. |
+| `movements` | list of `MovementGroup`/null | The transactions behind each summary group, below. Null exactly when `coverage.status` is `no_data`. |
 | `coverage` | `ReportCoverage` | Coverage of every figure above. |
 | `provisional` | `Provisional`/null | Why the month is provisional; null when it is not. |
 
@@ -153,7 +154,7 @@ Category is a known zero only when coverage is `complete`.
 `spending`, the Category's net spending as Money: −(Σ allocations of `expense`
 transactions + Σ allocations of `refund` transactions), negative when Refunds
 exceed purchases. The overview carries no Category group totals and no
-transaction rows; reports that need them add them.
+transaction rows besides `movements`; reports that need them add them.
 
 Enkel shows every row in the given order, neither reordered nor truncated, so
 the list adds up to Expenses with no remainder line; a net Refund Category
@@ -171,6 +172,23 @@ with a plus sign when positive, and `money_out` as Ud with its minus sign. A
 known zero reads 0,00 kr. and a null reads as unknown. The count belongs to
 Kontrol; the explanation shows neither amounts nor count. Adjustments carry no
 note.
+
+`MovementGroup`: `group` (`income`, `expenses`, `transfers` or
+`unclassified`, in card order), `rows`, `total` (Σ `contribution`) and `flows`
+(`MoneyInOut`). Rows are grouped by the same rule as the figures above, and
+adjustments belong to no group. A `MovementRow` keeps the signed bank `amount`
+and adds `contribution`: Expenses flip the sign, so a Refund reduces them, and
+both legs of a selected Transfer add to zero. Rows are newest first by date,
+account ID and account sequence. Show Unclassified by its `flows`. Each row
+carries a [row classification](#row-classification).
+
+### Row Classification
+
+Every row that lists a transaction (`MovementRow`, `ActivityRow`,
+`SpendingDetailRow`) carries a `RowClassification`: `classified_by`, the
+transaction's [`Classification`](gold-contract.md#goldtransaction), and the
+`category_name` and `group_name` of its allocation, both null when it has
+none. It says why the row sits where it does.
 
 ### Coverage
 
@@ -222,12 +240,13 @@ including null. Transfer counts count selected legs, not pairs.
 For each selected account-month:
 
 ```text
-internal_residual = closing_balance - (opening_balance + income_minus_expenses
-    + transfers + unclassified_in + unclassified_out + adjustments_in + adjustments_out)
+expected_closing = opening_balance + income_minus_expenses + transfers
+    + unclassified_in + unclassified_out + adjustments_in + adjustments_out
+internal_residual = closing_balance - expected_closing
 opening_gap = opening_balance - previous_closing_balance
 ```
 
-Either result is unknown if any of its inputs is missing. Arithmetic agreement
+Each result is unknown if any of its inputs is missing. Arithmetic agreement
 never upgrades Coverage: the synthetic March example has internal residual
 `0.00`, opening gap `-500.00` and Coverage `partial`.
 
@@ -257,7 +276,7 @@ month.
 `account_display_name`, `category_id`, `category_name`, and `spending`, the
 allocation's amount with its sign flipped, so a Refund is negative. Newest
 first: by date, then `account_id`, then booking sequence, descending. A row
-carries no other identifier.
+carries no other identifier, and a [row classification](#row-classification).
 
 The rows add up to `spending`, and `spending` equals the overview: for
 `month`, the Category's row (0.00 when absent) or the sum of the group's rows;
@@ -339,7 +358,8 @@ governs what is stored and reused, not what the rendered page displays.
 selected accounts' balance evidence under the same pinned context,
 [Coverage](#coverage) and [Provisional](#provisional) rules as the overview.
 Rows preserve the published date, description, signed amount and transaction
-type, newest first by date, account ID and account sequence.
+type, and carry a [row classification](#row-classification), newest first by
+date, account ID and account sequence.
 
 A dated balance is the account month's last transaction's
 [`balance_after`](gold-contract.md#goldtransaction), ordered by
@@ -358,11 +378,16 @@ Transfers keep Gold's published classification
 outside the selected account or month; that other leg is evidence, never an
 extra activity row. A Transfer without a group is one-sided. Unknown
 descriptions stay unknown text, and an unknown transaction is never inferred
-to be a Transfer. Matching evidence and decisions remain private lineage.
+to be a Transfer. Matching evidence remains private lineage.
 
 The selected account carries [`GoldAccount.evidence_through`](gold-contract.md#goldaccount)
 directly, including null and gaps between Evidence ranges. It is not inferred
 from a transaction, export date or Coverage status.
+
+Each account's `money_in_out` is a [`MoneyInOut`](#monthlyoverview) over its
+month's transactions of every type, Transfers included; the household's
+Income and Expenses don't change. It is null exactly when the account's
+Coverage is `no_data`, and a known zero when it is `outside_history`.
 
 ## Worked Examples (synthetic)
 

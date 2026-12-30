@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """The entries behind one Category's or group's overview figure."""
 
+from budget.analytics.classifications import row_classification
 from budget.analytics.measures import ZERO
 from budget.analytics.overview import (
     every_row,
@@ -93,6 +94,9 @@ def spending_detail(
             category_id=a.category_id,
             category_name=categories[a.category_id].name,
             spending=-a.amount,
+            classification=row_classification(
+                transactions[a.transaction_id], categories[a.category_id]
+            ),
         )
         for a in entries
     )

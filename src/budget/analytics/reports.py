@@ -13,6 +13,7 @@ from typing import Literal
 
 from budget.gold import (
     AccountType,
+    Classification,
     Coverage,
     PublicationKind,
     ReportingMonth,
@@ -101,6 +102,44 @@ class MoneyInOut:
     count: int
 
 
+type SummaryGroup = Literal["income", "expenses", "transfers", "unclassified"]
+
+
+@dataclass(frozen=True)
+class RowClassification:
+    """Why a row sits where it does: what decided it, and its Category and group."""
+
+    classified_by: Classification
+    category_name: str | None = None
+    group_name: str | None = None
+
+
+UNCLASSIFIED_ROW = RowClassification(Classification("unclassified"))
+
+
+@dataclass(frozen=True)
+class MovementRow:
+    """One transaction behind a summary group: its bank amount and signed effect."""
+
+    transaction_date: date
+    description: str
+    account_id: str
+    account_display_name: str
+    amount: Decimal
+    contribution: Decimal
+    classification: RowClassification = UNCLASSIFIED_ROW
+
+
+@dataclass(frozen=True)
+class MovementGroup:
+    """One summary group's rows, their summed contribution and money in and out."""
+
+    group: SummaryGroup
+    rows: tuple[MovementRow, ...]
+    total: Decimal
+    flows: MoneyInOut
+
+
 @dataclass(frozen=True)
 class AccountMonth:
     """One selected account in one month."""
@@ -150,6 +189,7 @@ class MonthlyOverview:
     categories: tuple[CategorySpending, ...]
     unclassified: MoneyInOut | None
     adjustments: MoneyInOut | None
+    movements: tuple[MovementGroup, ...] | None
     coverage: ReportCoverage
     provisional: Provisional | None
 
@@ -178,6 +218,7 @@ class SpendingDetailRow:
     category_id: str
     category_name: str
     spending: Decimal
+    classification: RowClassification = UNCLASSIFIED_ROW
 
 
 @dataclass(frozen=True)
@@ -229,6 +270,7 @@ class AccountActivitySnapshot:
     monthly_snapshot: MonthlyBalanceObservation | None
     evidence_through: date | None
     coverage: Coverage | Literal["outside_history"]
+    money_in_out: MoneyInOut | None
 
 
 @dataclass(frozen=True)
@@ -245,6 +287,7 @@ class ActivityRow:
     counterpart_account_id: str | None
     counterpart_account_display_name: str | None
     counterpart_transaction_date: date | None
+    classification: RowClassification = UNCLASSIFIED_ROW
 
 
 @dataclass(frozen=True)
@@ -294,6 +337,7 @@ class Reconciliation:
     unclassified_out: Decimal | None
     adjustments_in: Decimal | None
     adjustments_out: Decimal | None
+    expected_closing: Decimal | None
     closing_balance: Decimal | None
     internal_residual: Decimal | None
     previous_closing_balance: Decimal | None
