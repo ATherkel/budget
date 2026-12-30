@@ -13,9 +13,10 @@ import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ARGUMENTS = ("BASE", "HEAD")
+MINUS = "\N{MINUS SIGN}"
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # Fix every diff setting the parser relies on, whatever the caller's config.
@@ -113,17 +114,6 @@ def parse_diff(text: str) -> list[FileChange]:
     return changes
 
 
-def _row(path: str | None) -> str:
-    """Return the row a file's lines count in, judged by its path alone."""
-    if path is None:
-        return "Other"
-    if path.startswith("tests/"):
-        return "Tests"
-    if path.endswith(".py"):
-        return "Code"
-    return "Other"
-
-
 def _docstring_lines(source: bytes) -> set[int]:
     """Return the line numbers of the module, class and function docstrings.
 
@@ -149,23 +139,75 @@ def _docstring_lines(source: bytes) -> set[int]:
     return lines
 
 
-def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[str]:
-    """Count one side of a file's changed lines per row."""
-    row = _row(path)
-    if row != "Code" or path is None or not numbers:
-        return Counter({row: len(numbers)})
+# A changed line's place in the table: its row and the type of its file.
+Key = tuple[str, str]
+FILE_TYPES = {
+    ".css": "CSS",
+    ".html": "HTML",
+    ".js": "JavaScript",
+    ".md": "Markdown",
+    ".ps1": "PowerShell",
+    ".psm1": "PowerShell",
+    ".py": "Python",
+    ".sh": "Shell",
+    ".sql": "SQL",
+    ".toml": "TOML",
+    ".yaml": "YAML",
+    ".yml": "YAML",
+}
+# Outside tests/, these file types are code; every other type is Other.
+CODE_TYPES = {
+    "CSS",
+    "HTML",
+    "JavaScript",
+    "PowerShell",
+    "Python",
+    "Shell",
+    "SQL",
+    "YAML",
+}
+
+
+def _file_type(path: str) -> str:
+    """Return the name of a file's type, from its extension."""
+    suffix = PurePosixPath(path).suffix
+    return FILE_TYPES.get(suffix, suffix.removeprefix(".") or PurePosixPath(path).name)
+
+
+def _row(path: str, kind: str) -> str:
+    """Return the row a file's lines count in, before docstrings are split off."""
+    if path.startswith("tests/"):
+        return "Tests"
+    if kind in CODE_TYPES:
+        return "Code"
+    return "Other"
+
+
+def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[Key]:
+    """Count one side of a file's changed lines per row and file type."""
+    if path is None or not numbers:
+        return Counter()
+    kind = _file_type(path)
+    row = _row(path, kind)
+    if row != "Code" or kind != "Python":
+        return Counter({(row, kind): len(numbers)})
     docstrings = _docstring_lines(git("show", "--end-of-options", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
-    return Counter({"Docstrings": in_docstrings, "Code": len(numbers) - in_docstrings})
+    return Counter(
+        {
+            ("Docstrings", kind): in_docstrings,
+            ("Code", kind): len(numbers) - in_docstrings,
+        }
+    )
 
 
-def split(base: str, head: str) -> dict[str, Counter[str]]:
-    """Count the added and deleted lines of ``base...head`` per row.
+def split(base: str, head: str) -> dict[str, Counter[Key]]:
+    """Count the added and deleted lines of ``base...head`` per row and file type.
 
     ``--end-of-options`` makes git read BASE and HEAD as revisions, never as
     options, whatever they start with.
     """
-    counts = {"+": Counter[str](), "-": Counter[str]()}
+    counts = {"+": Counter[Key](), "-": Counter[Key]()}
     fork = git("merge-base", "--end-of-options", base, head).decode().strip()
     diff = git("diff", *DIFF_OPTIONS, "--end-of-options", f"{base}...{head}")
     for change in parse_diff(diff.decode("utf-8", "replace")):
@@ -174,13 +216,61 @@ def split(base: str, head: str) -> dict[str, Counter[str]]:
     return counts
 
 
-def format_table(counts: dict[str, Counter[str]]) -> str:
+def _coloured(colour: str, text: str) -> str:
+    """Return text that GitHub shows in a colour, written as maths."""
+    return f"$\\color{{{colour}}}{{\\textsf{{{text}}}}}$"
+
+
+def _lines_cell(added: int, deleted: int) -> str:
+    """Return a Lines cell: green ``+12``, then `` / `` and a red minus ``3``."""
+    return (
+        f"{_coloured('green', f'+{added}')} / {_coloured('red', f'{MINUS}{deleted}')}"
+    )
+
+
+def _share(changed: int, total: int) -> str:
+    """Return ``changed`` as a whole percent of ``total`` changed lines."""
+    return f"{round(100 * changed / total) if total else 0}%"
+
+
+def _file_types_cell(row: str, counts: dict[str, Counter[Key]]) -> str:
+    """Return a row's file types, the most changed lines first, one per line."""
+    added, deleted = counts["+"], counts["-"]
+    kinds = {kind for (name, kind) in [*added, *deleted] if name == row}
+    ordered = sorted(
+        kinds,
+        key=lambda kind: (-added[row, kind] - deleted[row, kind], kind.casefold()),
+    )
+    return "<br>".join(
+        f"{kind} {_lines_cell(added[row, kind], deleted[row, kind])}"
+        for kind in ordered
+    )
+
+
+def footer(head: str) -> str:
+    """Return a small line naming the commit the table is built from."""
+    short = git("rev-parse", "--short=7", "--end-of-options", head).decode().strip()
+    return f"\n<sub>Built from {short}</sub>\n"
+
+
+def format_table(counts: dict[str, Counter[Key]]) -> str:
     """Return the Markdown table of added and deleted lines per row."""
-    lines = ["| Lines | + | - |", "| --- | ---: | ---: |"]
-    lines.extend(f"| {row} | {counts['+'][row]} | {counts['-'][row]} |" for row in ROWS)
-    total_added = sum(counts["+"][row] for row in ROWS)
-    total_deleted = sum(counts["-"][row] for row in ROWS)
-    lines.append(f"| Total | {total_added} | {total_deleted} |")
+    added = Counter[str]()
+    deleted = Counter[str]()
+    for (row, _), number in counts["+"].items():
+        added[row] += number
+    for (row, _), number in counts["-"].items():
+        deleted[row] += number
+    total = sum(added.values()) + sum(deleted.values())
+    lines = ["| Type | Share | Lines | File types |", "| --- | --- | --- | --- |"]
+    lines.extend(
+        f"| {row} | {_share(added[row] + deleted[row], total)} "
+        f"| {_lines_cell(added[row], deleted[row])} "
+        f"| {_file_types_cell(row, counts)} |"
+        for row in ROWS
+    )
+    lines_total = _lines_cell(sum(added.values()), sum(deleted.values()))
+    lines.append(f"| **Total** | **100%** | **{lines_total}** |  |")
     return "\n".join(lines) + "\n"
 
 
@@ -190,7 +280,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"usage: pr_line_split.py {' '.join(ARGUMENTS)}\n")
         return 2
     try:
-        table = format_table(split(argv[0], argv[1]))
+        table = format_table(split(argv[0], argv[1])) + footer(argv[1])
     except subprocess.CalledProcessError as error:
         sys.stderr.write(error.stderr.decode("utf-8", "replace"))
         return 1

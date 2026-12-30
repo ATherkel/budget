@@ -2,6 +2,7 @@
 """The PR line split script splits a diff's lines into code, docstrings and tests."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,12 +68,50 @@ class Repo:
         """Run the script on base...head from a folder and read its table rows."""
         done = self.run("base", "head", folder=folder)
         assert done.returncode == 0, done.stderr
-        rows = {}
-        for line in done.stdout.splitlines():
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if len(cells) == 3 and cells[1].isdigit() and cells[2].isdigit():
-                rows[cells[0]] = (int(cells[1]), int(cells[2]))
-        return rows
+        return {name: _lines(cells[1]) for name, cells in _rows(done.stdout).items()}
+
+
+# A Lines cell reads "+N / <minus sign>N"; colour markup may wrap each number.
+LINES = re.compile(r"\+(\d+)\D*?\N{MINUS SIGN}(\d+)")
+
+
+# GitHub shows a number in colour when it is written as coloured maths.
+COLOURED = re.compile(r"\$\\color\{\w+\}\{\\textsf\{([^}]*)\}\}\$")
+
+
+def _rows(table: str) -> dict[str, list[str]]:
+    """Return the cells after the Type cell of every row, keyed by its Type."""
+    rows = {}
+    for line in table.splitlines():
+        plain = COLOURED.sub(r"\1", line)
+        cells = [cell.strip() for cell in plain.strip().strip("|").split("|")]
+        if len(cells) == len(HEADER) and LINES.search(cells[2]):
+            rows[cells[0].strip("*")] = cells[1:]
+    return rows
+
+
+def _lines(cell: str) -> tuple[int, int]:
+    """Return the added and deleted line counts in a Lines cell."""
+    match = LINES.search(cell)
+    assert match is not None, cell
+    return int(match[1]), int(match[2])
+
+
+HEADER = ("Type", "Share", "Lines", "File types")
+
+
+def test_the_table_has_type_share_lines_and_file_type_columns(repo: Repo) -> None:
+    repo.commit("notes", {"notes.md": "one\n"})
+
+    done = repo.run("base", "head")
+
+    lines = done.stdout.splitlines()
+    assert lines[0] == "| Type | Share | Lines | File types |"
+    assert lines[1] == "| --- | --- | --- | --- |"
+    rows = _rows(done.stdout)
+    assert list(rows) == ["Code", "Docstrings", "Tests", "Other", "Total"]
+    assert rows["Other"][1] == "+1 / \N{MINUS SIGN}0"
+    assert rows["Total"][1] == "**+1 / \N{MINUS SIGN}0**"
 
 
 @pytest.fixture
@@ -265,20 +304,44 @@ def test_one_edited_docstring_line_counts_once_each_way(repo: Repo) -> None:
     assert rows.get("Code") == (0, 0)
 
 
-def test_templates_styles_and_settings_count_as_other(repo: Repo) -> None:
+def test_workflows_templates_styles_and_scripts_count_as_code(repo: Repo) -> None:
     repo.commit(
-        "assets",
+        "files",
         {
-            "src/page.html": "<p>\n</p>\n",
+            ".github/workflows/ci.yml": "on: push\njobs: {}\n",
+            "src/config.yaml": "a: 1\n",
+            "src/page.html": "<p></p>\n",
             "src/page.css": "p {}\n",
+            "src/app.js": "let a;\n",
+            "src/query.sql": "select 1;\n",
+            "src/run.sh": "true\n",
+            "src/run.ps1": "exit 0\n",
+            "src/module.psm1": "exit 0\n",
+            "data.csv": "a,b\n1,2\n",
+            "uv.lock": "lock\n",
             "pyproject.toml": "[tool]\n",
+            "tests/data.yml": "a: 1\n",
         },
     )
 
-    rows = repo.split()
+    done = repo.run("base", "head")
 
-    assert rows.get("Other") == (4, 0)
-    assert rows.get("Total") == (4, 0)
+    rows = _rows(done.stdout)
+    assert _lines(rows["Code"][1]) == (10, 0)
+    code_types = [
+        "YAML +3 / \N{MINUS SIGN}0",
+        "PowerShell +2 / \N{MINUS SIGN}0",
+        "CSS +1 / \N{MINUS SIGN}0",
+        "HTML +1 / \N{MINUS SIGN}0",
+        "JavaScript +1 / \N{MINUS SIGN}0",
+        "Shell +1 / \N{MINUS SIGN}0",
+        "SQL +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Code"][2] == "<br>".join(code_types)
+    other_types = ["csv +2 / \N{MINUS SIGN}0", "lock +1 / \N{MINUS SIGN}0"]
+    other_types.append("TOML +1 / \N{MINUS SIGN}0")
+    assert rows["Other"][2] == "<br>".join(other_types)
+    assert rows["Tests"][2] == "YAML +1 / \N{MINUS SIGN}0"
 
 
 def test_the_total_matches_the_pull_request_diff(repo: Repo) -> None:
@@ -440,3 +503,87 @@ def test_a_file_renamed_into_tests_counts_as_tests(repo: Repo) -> None:
 
     assert rows.get("Tests") == (1, 0)
     assert rows.get("Code") == (0, 0)
+
+
+def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> None:
+    repo.commit("start", {"notes.md": "a\n"})
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            "notes.md": "b\n",
+            "src/three.py": "one = 1\ntwo = 2\nthree = 3\n",
+            "tests/six.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n",
+        },
+    )
+
+    done = repo.run("base", "head")
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "27%",
+        "Docstrings": "0%",
+        "Tests": "55%",
+        "Other": "18%",
+        "Total": "**100%**",
+    }
+
+
+def test_each_row_lists_its_file_types_with_the_most_changed_first(
+    repo: Repo,
+) -> None:
+    repo.commit("start", {"notes.md": "a\n", "pyproject.toml": "x\ny\nz\n"})
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            "notes.md": "a\nb\nc\n",
+            "pyproject.toml": "q\n",
+            "src/three.py": '"""Three."""\none = 1\ntwo = 2\nthree = 3\n',
+            "tests/two.py": "a = 1\nb = 2\n",
+        },
+    )
+
+    done = repo.run("base", "head")
+
+    types = {name: cells[2] for name, cells in _rows(done.stdout).items()}
+    assert types == {
+        "Code": "Python +3 / \N{MINUS SIGN}0",
+        "Docstrings": "Python +1 / \N{MINUS SIGN}0",
+        "Tests": "Python +2 / \N{MINUS SIGN}0",
+        "Other": "TOML +1 / \N{MINUS SIGN}3<br>Markdown +2 / \N{MINUS SIGN}0",
+        "Total": "",
+    }
+
+
+def test_a_small_footer_names_the_commit_the_table_is_built_from(
+    repo: Repo,
+) -> None:
+    repo.commit("notes", {"notes.md": "one\n"})
+    short = repo.git("rev-parse", "--short=7", "head").strip()
+    repo.git("checkout", "--quiet", "base")
+
+    done = repo.run("base", "head")
+
+    lines = done.stdout.splitlines()
+    assert lines[-2:] == ["", f"<sub>Built from {short}</sub>"]
+    assert lines[-3].startswith("| **Total** |")
+
+
+def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
+    repo.commit("start", {"notes.md": "a\n"})
+    repo.advance_base()
+    repo.commit("edit", {"notes.md": "b\nc\n"})
+
+    done = repo.run("base", "head")
+
+    green = r"$\color{green}{\textsf{+2}}$"
+    red = "$\\color{red}{\\textsf{\N{MINUS SIGN}1}}$"
+    coloured = f"{green} / {red}"
+    zero = (
+        r"$\color{green}{\textsf{+0}}$ / " + "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$"
+    )
+    lines = done.stdout.splitlines()
+    assert f"| Code | 0% | {zero} |  |" in lines
+    assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
+    assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
