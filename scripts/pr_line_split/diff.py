@@ -132,8 +132,11 @@ def _path(header: str) -> str | None:
     name = header[4:].removesuffix("\t")
     if name == "/dev/null":
         return None
-    # Git quotes a path that holds unusual characters.
-    if not name.removeprefix('"').startswith(("a/", "b/")):
+    # Git quotes a path that holds unusual characters, such as
+    # "b/caf\303\251.py". Its escapes stay; only the extension and folder matter.
+    if name.startswith('"') and name.endswith('"'):
+        name = name[1:-1]
+    if not name.startswith(("a/", "b/")):
         raise NoPrefixError(header)
     return name[2:]
 
