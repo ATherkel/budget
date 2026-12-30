@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from scripts.pr_line_split.settings import FileType, Row
+from scripts.pr_line_split.table import fill
 
 GIT = shutil.which("git") or "git"
 # The repository ignores the caller's git config, such as signing or hooks.
@@ -632,3 +633,12 @@ def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     assert shown is not None, "the README has no <!-- example start --> block"
     # Windows writes the script's newlines as CRLF; the README uses LF.
     assert shown[1] == done.stdout.replace("\r\n", "\n")
+
+
+def test_a_misspelled_placeholder_stops_with_an_error() -> None:
+    with pytest.raises(KeyError, match=r"\bline\b"):
+        fill("<row> | <line>", row="Code", lines="+1 / -0")
+
+
+def test_html_tags_in_a_template_stay_as_they_are() -> None:
+    assert fill("<sub><sha></sub><br>", sha="abc") == "<sub>abc</sub><br>"
