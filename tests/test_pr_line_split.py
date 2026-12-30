@@ -2,6 +2,7 @@
 """The PR line split script splits a diff's lines into code, docstrings and tests."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,12 +68,45 @@ class Repo:
         """Run the script on base...head from a folder and read its table rows."""
         done = self.run("base", "head", folder=folder)
         assert done.returncode == 0, done.stderr
-        rows = {}
-        for line in done.stdout.splitlines():
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if len(cells) == 3 and cells[1].isdigit() and cells[2].isdigit():
-                rows[cells[0]] = (int(cells[1]), int(cells[2]))
-        return rows
+        return {name: _lines(cells[1]) for name, cells in _rows(done.stdout).items()}
+
+
+# A Lines cell reads "+N / <minus sign>N"; colour markup may wrap each number.
+LINES = re.compile(r"\+(\d+)\D*?\N{MINUS SIGN}(\d+)")
+
+
+def _rows(table: str) -> dict[str, list[str]]:
+    """Return the cells after the Type cell of every row, keyed by its Type."""
+    rows = {}
+    for line in table.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == len(HEADER) and LINES.search(cells[2]):
+            rows[cells[0].strip("*")] = cells[1:]
+    return rows
+
+
+def _lines(cell: str) -> tuple[int, int]:
+    """Return the added and deleted line counts in a Lines cell."""
+    match = LINES.search(cell)
+    assert match is not None, cell
+    return int(match[1]), int(match[2])
+
+
+HEADER = ("Type", "Share", "Lines", "File types")
+
+
+def test_the_table_has_type_share_lines_and_file_type_columns(repo: Repo) -> None:
+    repo.commit("notes", {"notes.md": "one\n"})
+
+    done = repo.run("base", "head")
+
+    lines = done.stdout.splitlines()
+    assert lines[0] == "| Type | Share | Lines | File types |"
+    assert lines[1] == "| --- | --- | --- | --- |"
+    rows = _rows(done.stdout)
+    assert list(rows) == ["Code", "Docstrings", "Tests", "Other", "Total"]
+    assert rows["Other"][1] == "+1 / \N{MINUS SIGN}0"
+    assert rows["Total"][1] == "**+1 / \N{MINUS SIGN}0**"
 
 
 @pytest.fixture
