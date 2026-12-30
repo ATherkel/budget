@@ -240,6 +240,12 @@ def _file_types_cell(row: str, counts: dict[str, Counter[Key]]) -> str:
     )
 
 
+def footer(head: str) -> str:
+    """Return a small line naming the commit the table is built from."""
+    short = git("rev-parse", "--short=7", "--end-of-options", head).decode().strip()
+    return f"\n<sub>Built from {short}</sub>\n"
+
+
 def format_table(counts: dict[str, Counter[Key]]) -> str:
     """Return the Markdown table of added and deleted lines per row."""
     added = Counter[str]()
@@ -267,7 +273,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"usage: pr_line_split.py {' '.join(ARGUMENTS)}\n")
         return 2
     try:
-        table = format_table(split(argv[0], argv[1]))
+        table = format_table(split(argv[0], argv[1])) + footer(argv[1])
     except subprocess.CalledProcessError as error:
         sys.stderr.write(error.stderr.decode("utf-8", "replace"))
         return 1
