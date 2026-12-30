@@ -868,15 +868,19 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     assert done.stdout.count("Built from") == 1
 
 
-@pytest.mark.parametrize("stack_diff", [None, b""], ids=["missing", "empty"])
-def test_a_missing_or_empty_stack_diff_stops_with_an_error(
-    repo: Repo, stack_diff: bytes | None
+@pytest.mark.parametrize(
+    "stack_diff", [None, b"", "folder"], ids=["missing", "empty", "a folder"]
+)
+def test_a_missing_empty_or_unreadable_stack_diff_stops_with_an_error(
+    repo: Repo, stack_diff: bytes | str | None
 ) -> None:
     repo.commit("this PR", {"notes.md": "one\n"})
     # Untracked in the repository, so no test sees another test's file.
     stack = repo.root / "stack.diff"
-    if stack_diff is not None:
+    if isinstance(stack_diff, bytes):
         stack.write_bytes(stack_diff)
+    elif stack_diff == "folder":
+        stack.mkdir()
     head = repo.git("rev-parse", "refs/heads/head").strip()
 
     done = repo.run(
