@@ -54,7 +54,10 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"pr_line_split: {error} isn't shown in full context.\n")
         sys.stderr.write(USAGE)
         return 1
-    sys.stdout.write(format_table(count_lines(changes)) + footer(head_sha))
+    table = format_table(count_lines(changes)) + footer(head_sha)
+    # Written as bytes: Windows would write text in its code page, which has
+    # no minus sign, and with CRLF line endings.
+    sys.stdout.buffer.write(table.encode("utf-8"))
     return 0
 
 
