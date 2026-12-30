@@ -558,3 +558,21 @@ def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
     assert f"| Code | 0% | {zero} |  |" in lines
     assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
     assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
+
+
+@pytest.mark.parametrize("edited", [[1, 18], [10]], ids=["two hunks", "one hunk"])
+def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -> None:
+    lines = [f"line_{number} = {number}\n" for number in range(20)]
+    repo.commit("start", {"src/long.py": "".join(lines)})
+    repo.advance_base()
+    for number in edited:
+        lines[number] = f"line_{number} = 'changed'\n"
+    repo.commit("edit", {"src/long.py": "".join(lines)})
+    plain = repo.git("diff", "base...head").encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+
+    assert done.returncode == 1, done.stderr
+    assert "full context" in done.stderr
+    assert "-U999999" in done.stderr
+    assert done.stdout == ""
