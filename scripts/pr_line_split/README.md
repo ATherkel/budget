@@ -55,7 +55,10 @@ Everything you'd normally change is in [`settings.py`](settings.py).
 Count Rust as code by adding a line to `FILE_TYPES`:
 
 ```python
-FileType(".rs", "Rust", Row.CODE),
+FILE_TYPES = (
+    ...,
+    FileType(".rs", "Rust", Row.CODE),
+)
 ```
 
 Use `Row.OTHER` instead to list it under Other. To change a colour, set
