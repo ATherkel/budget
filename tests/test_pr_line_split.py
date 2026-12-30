@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.pr_line_split.settings import FileType, Row
+
 GIT = shutil.which("git") or "git"
 # The repository ignores the caller's git config, such as signing or hooks.
 ROOT = Path(__file__).resolve().parent.parent
@@ -576,3 +578,8 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
     assert "full context" in done.stderr
     assert "-U999999" in done.stderr
     assert done.stdout == ""
+
+
+def test_a_file_type_cannot_be_given_the_tests_row() -> None:
+    with pytest.raises(ValueError, match="tests folder"):
+        FileType(".py", "Python", Row.TESTS)
