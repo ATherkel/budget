@@ -646,6 +646,20 @@ def test_a_short_partial_diff_near_the_top_is_not_caught(repo: Repo) -> None:
     assert _lines(rows["Docstrings"][1]) == (0, 0)
 
 
+def test_a_diff_without_a_and_b_prefixes_is_refused(repo: Repo) -> None:
+    repo.commit("start", {"src/a.py": "a = 1\n"})
+    repo.advance_base()
+    repo.commit("edit", {"src/a.py": "a = 2\n", "src/new.py": "b = 1\n"})
+    bare = repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND).encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=bare)
+
+    assert done.returncode == 1, done.stderr
+    assert "diff.noprefix" in done.stderr
+    assert "--src-prefix=a/ --dst-prefix=b/" in done.stderr
+    assert done.stdout == ""
+
+
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
