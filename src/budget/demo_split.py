@@ -12,6 +12,7 @@ class Envelope:
     Args:
         name: The envelope's name, such as "Food".
         limit: The most the household plans to spend.
+
     """
 
     def __init__(self, name: str, limit: int) -> None:
@@ -28,6 +29,7 @@ class Envelope:
 
         Returns:
             The money left in the envelope, which may be negative.
+
         """
         # Overspending is allowed; the dashboard shows it in red.
         self.spent += amount
