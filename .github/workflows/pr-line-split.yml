@@ -1,6 +1,6 @@
 name: PR line split
 
-# Keeps one comment on each pull request with scripts/pr_line_split.py's
+# Keeps one comment on each pull request with scripts/pr_line_split's
 # table, which splits the diff's lines into Code, Docstrings, Tests and Other.
 # Every push edits that comment in place, so it adds no new comments. The
 # comment is found by the hidden marker below and the github-actions[bot]
@@ -38,9 +38,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -o pipefail
           {
             echo '<!-- pr-line-split -->'
-            python3 scripts/pr_line_split.py "$BASE_SHA" "$HEAD_SHA"
+            git diff -U999999 --find-renames "$BASE_SHA...$HEAD_SHA" \
+              | python3 -m scripts.pr_line_split "$HEAD_SHA"
           } > "$RUNNER_TEMP/body.md"
       - name: Create or update the comment
         env:
