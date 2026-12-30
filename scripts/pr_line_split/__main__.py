@@ -63,7 +63,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("pr_line_split: no diff on stdin. Did git fail?\n")
         return 1
     try:
-        table = _tables(diff, stack) + footer(head_sha)
+        table = _count_and_format(diff, stack) + footer(head_sha)
     except NotFullContextError as error:
         sys.stderr.write(f"pr_line_split: {error} isn't shown in full context.\n")
         sys.stderr.write(USAGE)
@@ -82,7 +82,7 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-def _tables(diff: str, stack: list[str]) -> str:
+def _count_and_format(diff: str, stack: list[str]) -> str:
     """Return the PR's table, with the stack's folded under it when asked.
 
     Args:
