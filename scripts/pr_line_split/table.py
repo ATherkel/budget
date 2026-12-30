@@ -21,10 +21,19 @@ LINES = "<added> / <deleted>"
 FILE_TYPE = "<file_type> <lines>"
 FILE_TYPE_SEPARATOR = "<br>"
 FOOTER = "\n<sub>Built from <sha></sub>\n"
+THIS_PR = "**This PR**\n\n<split>"
+# The summary is plain text: it is the line a folded block shows.
+STACK = (
+    "\n<details>\n"
+    "<summary>Whole stack up to here, against <branch>:"
+    " <lines>, <code_share> code</summary>\n\n"
+    "<split>\n</details>\n"
+)
+PLAIN_LINES = "+<added> / <minus><deleted>"
 
 
 PLACEHOLDER = re.compile(r"<([a-z_]+)>")
-HTML_TAGS = frozenset({"br", "sub"})
+HTML_TAGS = frozenset({"br", "details", "sub", "summary"})
 
 
 def fill(template: str, **values: str) -> str:
@@ -97,6 +106,32 @@ def format_table(tally: Tally) -> str:
         )
     lines.append(fill(TOTAL, lines=_lines_cell(total_added, total_deleted)))
     return "\n".join(lines) + "\n"
+
+
+def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
+    """Return the PR's table and, folded under it, the whole stack's table.
+
+    Args:
+        pr: The counts of the PR's own diff, against its base.
+        stack: The counts of the stack's diff, against the default branch.
+        default_branch: The branch the stack is counted from, such as main.
+
+    Returns:
+        A "This PR" heading and the PR's table, then a folded block whose
+        summary line reads, for example, ``Whole stack up to here, against
+        main: +600 / -20, 40% code``, holding the stack's table.
+
+    """
+    added = sum(stack.added.values())
+    deleted = sum(stack.deleted.values())
+    code_share = _share(sum(stack.row(Row.CODE)), added + deleted)
+    return fill(THIS_PR, split=format_table(pr)) + fill(
+        STACK,
+        branch=default_branch,
+        lines=fill(PLAIN_LINES, added=str(added), minus=MINUS, deleted=str(deleted)),
+        code_share=code_share,
+        split=format_table(stack),
+    )
 
 
 def footer(head_sha: str) -> str:

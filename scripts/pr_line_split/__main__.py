@@ -20,45 +20,70 @@ The folder holds one file per job:
 """
 
 import sys
+from pathlib import Path
 
 from scripts.pr_line_split.counting import count_lines
 from scripts.pr_line_split.diff import NotFullContextError, parse_diff
-from scripts.pr_line_split.table import footer, format_table
+from scripts.pr_line_split.table import footer, format_stacked, format_table
 
 USAGE = (
     "usage: git diff -U999999 --find-renames BASE...HEAD"
-    " | python -m scripts.pr_line_split HEAD_SHA\n"
+    " | python -m scripts.pr_line_split HEAD_SHA"
+    " [--stack DEFAULT_BRANCH STACK_DIFF_FILE]\n"
 )
 
 
 def main(argv: list[str]) -> int:
     """Print the line split table for the diff on stdin.
 
+    With ``--stack``, the PR's table is followed by a folded table of the
+    whole stack, counted from STACK_DIFF_FILE: the same kind of diff, taken
+    over DEFAULT_BRANCH...HEAD.
+
     Args:
-        argv: The command-line arguments: only HEAD_SHA.
+        argv: The command-line arguments: HEAD_SHA, then optionally
+            ``--stack DEFAULT_BRANCH STACK_DIFF_FILE``.
 
     Returns:
-        0 when the table is printed, 1 when the diff isn't full context and
-        2 for a wrong number of arguments.
+        0 when the table is printed, 1 when a diff isn't full context and
+        2 for wrong arguments.
 
     """
-    if len(argv) != 1:
+    if len(argv) not in {1, 4} or argv[1:2] not in ([], ["--stack"]):
         sys.stderr.write(USAGE)
         return 2
-    (head_sha,) = argv
+    head_sha, *stack = argv
     # surrogateescape keeps bytes that aren't UTF-8, so files rebuild exactly.
     diff = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
     try:
-        changes = parse_diff(diff)
+        table = _tables(diff, stack) + footer(head_sha)
     except NotFullContextError as error:
         sys.stderr.write(f"pr_line_split: {error} isn't shown in full context.\n")
         sys.stderr.write(USAGE)
         return 1
-    table = format_table(count_lines(changes)) + footer(head_sha)
     # Written as bytes: Windows would write text in its code page, which has
     # no minus sign, and with CRLF line endings.
     sys.stdout.buffer.write(table.encode("utf-8"))
     return 0
+
+
+def _tables(diff: str, stack: list[str]) -> str:
+    """Return the PR's table, with the stack's folded under it when asked.
+
+    Args:
+        diff: The PR's full-context diff.
+        stack: ``["--stack", DEFAULT_BRANCH, STACK_DIFF_FILE]``, or empty.
+
+    Returns:
+        The tables, without the footer.
+
+    """
+    tally = count_lines(parse_diff(diff))
+    if not stack:
+        return format_table(tally)
+    _, default_branch, stack_file = stack
+    stack_diff = Path(stack_file).read_bytes().decode("utf-8", "surrogateescape")
+    return format_stacked(tally, count_lines(parse_diff(stack_diff)), default_branch)
 
 
 if __name__ == "__main__":
