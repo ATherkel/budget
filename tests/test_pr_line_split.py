@@ -474,3 +474,27 @@ def test_a_file_renamed_into_tests_counts_as_tests(repo: Repo) -> None:
 
     assert rows.get("Tests") == (1, 0)
     assert rows.get("Code") == (0, 0)
+
+
+def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> None:
+    repo.commit("start", {"notes.md": "a\n"})
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            "notes.md": "b\n",
+            "src/three.py": "one = 1\ntwo = 2\nthree = 3\n",
+            "tests/six.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n",
+        },
+    )
+
+    done = repo.run("base", "head")
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "27%",
+        "Docstrings": "0%",
+        "Tests": "55%",
+        "Other": "18%",
+        "Total": "**100%**",
+    }
