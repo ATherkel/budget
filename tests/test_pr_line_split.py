@@ -76,8 +76,11 @@ class Repo:
             done.stderr.decode("utf-8"),
         )
 
-    def comment(self) -> subprocess.CompletedProcess[str]:
-        """Pipe ``git diff`` of base...head into the script, as the workflow does."""
+    def comment(self, sha: str = "") -> subprocess.CompletedProcess[str]:
+        """Pipe ``git diff`` of base...head into the script, as the workflow does.
+
+        The footer names ``sha``, or head's own commit when it is empty.
+        """
         diff = subprocess.run(
             [GIT, *DIFF_COMMAND],
             cwd=self.root,
@@ -85,7 +88,7 @@ class Repo:
             capture_output=True,
             check=True,
         ).stdout
-        return self.run(self.git("rev-parse", "head").strip(), diff=diff)
+        return self.run(sha or self.git("rev-parse", "head").strip(), diff=diff)
 
     def split(self) -> dict[str, tuple[int, int]]:
         """Run the script on base...head and read its table rows."""
@@ -583,3 +586,49 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
+
+
+README = ROOT / "scripts" / "pr_line_split" / "README.md"
+EXAMPLE = re.compile(r"<!-- example start -->\n(.*?)<!-- example end -->", re.DOTALL)
+EXAMPLE_SHA = "0cad3869204d2ca7d4ffdd229f78d428a2af2c9a"
+
+
+def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
+    repo.commit(
+        "start",
+        {
+            "notes.md": "# Notes\n\nOld line\n",
+            "src/app.py": "def total(a: int, b: int) -> int:\n    return a + b\n",
+        },
+    )
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            ".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    runs-on: x\n",
+            "notes.md": "# Notes\n\nNew line\nAnother line\n",
+            "src/app.py": (
+                "def total(a: int, b: int) -> int:\n"
+                '    """Add two numbers.\n'
+                "\n"
+                "    Returns:\n"
+                "        The sum.\n"
+                '    """\n'
+                "    # Integers only.\n"
+                "    return a + b\n"
+            ),
+            "tests/test_app.py": (
+                "from app import total\n\n\n"
+                "def test_total() -> None:\n"
+                "    assert total(1, 2) == 3\n"
+            ),
+        },
+    )
+
+    done = repo.comment(EXAMPLE_SHA)
+
+    assert done.returncode == 0, done.stderr
+    shown = EXAMPLE.search(README.read_text(encoding="utf-8"))
+    assert shown is not None, "the README has no <!-- example start --> block"
+    # Windows writes the script's newlines as CRLF; the README uses LF.
+    assert shown[1] == done.stdout.replace("\r\n", "\n")
