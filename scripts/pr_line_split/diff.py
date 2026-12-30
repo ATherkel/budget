@@ -73,10 +73,7 @@ def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
     match = HUNK.match(lines[start])
     if match is None:
         return start + 1
-    # A full-context diff shows each file as one hunk from its first line.
-    change.hunks += 1
-    if change.hunks > 1 or int(match[1]) > 1 or int(match[3]) > 1:
-        raise NotFullContextError(change.new_path or change.old_path)
+    _check_full_context(match, change)
     old_count, new_count = int(match[2] or "1"), int(match[4] or "1")
     index = start + 1
     while (old_count or new_count) and index < len(lines):
@@ -94,3 +91,11 @@ def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
             change.added.append(len(change.new_lines))
         index += 1
     return index
+
+
+def _check_full_context(match: re.Match[str], change: FileChange) -> None:
+    """Refuse a hunk that a full-context diff could not hold."""
+    # A full-context diff shows each file as one hunk from its first line.
+    change.hunks += 1
+    if change.hunks > 1 or int(match[1]) > 1 or int(match[3]) > 1:
+        raise NotFullContextError(change.new_path or change.old_path)
