@@ -693,6 +693,14 @@ def test_an_unlisted_file_is_named_by_its_last_extension_or_its_name(
     assert rows["Other"][2] == "<br>".join(other_types)
 
 
+def test_an_empty_diff_stops_with_an_error(repo: Repo) -> None:
+    done = repo.run("0" * 40, diff=b"")
+
+    assert done.returncode == 1
+    assert done.stderr == "pr_line_split: no diff on stdin. Did git fail?\n"
+    assert done.stdout == ""
+
+
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
