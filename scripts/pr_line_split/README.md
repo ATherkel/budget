@@ -70,6 +70,9 @@ FILE_TYPES = (
 Use `Row.OTHER` instead to list it under Other. Tests isn't allowed: everything
 under `tests/` counts as Tests, whatever its type.
 
+To show one file by its own name, such as README.md as README, add it to
+`FILE_NAMES`. A listed file name comes before its extension.
+
 | File | Job |
 | --- | --- |
 | `settings.py` | rows, file types, colours |
