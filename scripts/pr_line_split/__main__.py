@@ -45,9 +45,9 @@ def main(argv: list[str]) -> int:
             ``--stack DEFAULT_BRANCH STACK_DIFF_FILE``.
 
     Returns:
-        0 when the table is printed, 1 when a diff is empty, isn't full
-        context or its paths lack git's a/ and b/, and 2 for wrong
-        arguments.
+        0 when the table is printed; 1 when stdin is empty, a diff isn't
+        full context or lacks git's a/ and b/, or the stack diff file can't
+        be read; and 2 for wrong arguments.
 
     """
     if len(argv) not in {1, 4} or argv[1:2] not in ([], ["--stack"]):
@@ -91,21 +91,21 @@ def _tables(diff: str, stack: list[str]) -> str:
         The tables, without the footer.
 
     Raises:
-        StackDiffError: The stack diff file is missing, unreadable, empty or
-            not full context.
+        StackDiffError: The stack diff file is missing, unreadable or not
+            full context.
 
     """
     tally = count_lines(parse_diff(diff))
     if not stack:
         return format_table(tally)
     _, default_branch, stack_file = stack
+    # An empty file is a stack with no changes, such as a PR that undoes the
+    # one below it. The workflow stops on a git failure before this runs.
     try:
         stack_diff = Path(stack_file).read_bytes()
-    except OSError:  # Missing, a folder, or not readable.
-        stack_diff = b""
-    if not stack_diff:
+    except OSError as error:  # Missing, a folder, or not readable.
         message = f"no stack diff in {stack_file}. Did git fail?"
-        raise StackDiffError(message)
+        raise StackDiffError(message) from error
     try:
         stack_changes = parse_diff(stack_diff.decode("utf-8", "surrogateescape"))
     except NotFullContextError as error:
