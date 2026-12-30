@@ -23,8 +23,10 @@ git diff -U999999 --find-renames main...HEAD |
 ```
 
 `-U999999` puts every line of each changed file in the diff, so the script can
-find Python docstrings without calling git itself. A diff with less context is
-refused.
+find Python docstrings without calling git itself. Always pass it. The script
+refuses a diff that it can tell is partial, but a short diff whose changes are
+all in a file's first few lines looks complete and can count docstrings as
+Code.
 
 ## What you get
 
@@ -42,7 +44,8 @@ refused.
 
 Added counts are green and deleted counts red. The GitHub iOS app doesn't
 render the colours, but github.com does. A test checks that this example is
-the script's real output, so it can't go stale.
+the script's real output, so it can't go stale. Shares are rounded to whole percent,
+so they can add up to 99% or 101%.
 
 - **Code:** the code file types below, outside `tests/`. Comments and blank
   lines count.
