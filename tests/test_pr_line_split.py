@@ -642,3 +642,25 @@ def test_a_misspelled_placeholder_stops_with_an_error() -> None:
 
 def test_html_tags_in_a_template_stay_as_they_are() -> None:
     assert fill("<sub><sha></sub><br>", sha="abc") == "<sub>abc</sub><br>"
+
+
+def test_the_table_is_written_as_utf8_whatever_the_console_uses(repo: Repo) -> None:
+    repo.commit("start", {"a.py": "a = 1\n"})
+    repo.advance_base()
+    repo.commit("change", {"a.py": "a = 2\n"})
+    diff = repo.git(*DIFF_COMMAND).encode("utf-8")
+
+    # Windows writes redirected output in its code page, such as cp1252.
+    done = subprocess.run(
+        [sys.executable, "-m", "scripts.pr_line_split", "0" * 40],
+        cwd=repo.root,
+        env={**ENV, "PYTHONIOENCODING": "cp1252"},
+        input=diff,
+        capture_output=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    assert "\N{MINUS SIGN}1" in done.stdout.decode("utf-8")
+    # Only Windows writes CRLF, so this line can fail only there.
+    assert b"\r\n" not in done.stdout
