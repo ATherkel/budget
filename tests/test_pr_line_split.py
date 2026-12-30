@@ -859,7 +859,8 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     assert _lines(_rows(this_pr)["Code"][1]) == (0, 0)
     summary = (
         "<summary>Whole stack up to here, against main: "
-        "+3 / \N{MINUS SIGN}0, 67% code</summary>\n\n| Type |"
+        r"$\color{green}{\textsf{+3}}$ / "
+        "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$, 67% code</summary>\n\n| Type |"
     )
     assert folded.startswith(summary)
     assert _lines(_rows(folded)["Total"][1]) == (3, 0)
