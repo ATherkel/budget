@@ -948,6 +948,8 @@ STACK_EXAMPLE = re.compile(
 
 
 def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
+    repo.commit("main", {"notes.md": "# Notes\n\nOld line\n"})
+    repo.git("branch", "--force", "base", "refs/heads/head")
     repo.commit(
         "lower PR",
         {
@@ -964,7 +966,7 @@ def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
         },
     )
     repo.git("branch", "lower", "refs/heads/head")
-    repo.commit("this PR", {"notes.md": "# Notes\n\nHow to add numbers.\n"})
+    repo.commit("this PR", {"notes.md": "# Notes\n\nNew line\nHow to add numbers.\n"})
     stack = repo.root / "stack.diff"
     stack.write_bytes(_full_diff(repo, "base...head"))
 
