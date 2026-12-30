@@ -711,6 +711,16 @@ EXAMPLE = re.compile(r"<!-- example start -->\n(.*?)<!-- example end -->", re.DO
 EXAMPLE_SHA = "0cad3869204d2ca7d4ffdd229f78d428a2af2c9a"
 
 
+def _unquoted(block: str) -> str:
+    """Return a README example without its quote marks, as the script prints it.
+
+    Each line must be quoted, so the example reads as a quote in the README.
+    """
+    lines = block.splitlines(keepends=True)
+    assert all(line.startswith(">") for line in lines), "the example isn't quoted"
+    return "".join(line.removeprefix(">").removeprefix(" ") for line in lines)
+
+
 def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     repo.commit(
         "start",
@@ -748,7 +758,7 @@ def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     assert done.returncode == 0, done.stderr
     shown = EXAMPLE.search(README.read_text(encoding="utf-8"))
     assert shown is not None, "the README has no <!-- example start --> block"
-    assert shown[1] == done.stdout
+    assert _unquoted(shown[1]) == done.stdout
 
 
 def test_a_misspelled_placeholder_stops_with_an_error() -> None:
@@ -826,3 +836,191 @@ def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
     ]
     assert rows["Other"][2] == "<br>".join(other_types)
     assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
+
+
+def _full_diff(repo: Repo, commits: str) -> bytes:
+    """Return the full-context diff of a three-dot range, as the workflow runs it."""
+    return subprocess.run(
+        [GIT, *DIFF_COMMAND[:-1], commits],
+        cwd=repo.root,
+        env=ENV,
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
+    repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": "one\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+    head = repo.git("rev-parse", "head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+    )
+
+    assert done.returncode == 0, done.stderr
+    this_pr, folded = done.stdout.split("<details>\n")
+    assert this_pr.startswith("**This PR**\n\n| Type |")
+    assert this_pr.endswith("|  |\n\n")
+    assert _lines(_rows(this_pr)["Total"][1]) == (1, 0)
+    assert _lines(_rows(this_pr)["Code"][1]) == (0, 0)
+    summary = (
+        "<summary>Whole stack up to here, against main: "
+        r"$\color{green}{\textsf{+3}}$ / "
+        "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$, 67% code</summary>\n\n| Type |"
+    )
+    assert folded.startswith(summary)
+    assert _lines(_rows(folded)["Total"][1]) == (3, 0)
+    assert _lines(_rows(folded)["Code"][1]) == (2, 0)
+    assert folded.endswith(f"|  |\n\n</details>\n\n<sub>Built from {head[:7]}</sub>\n")
+    assert done.stdout.count("Built from") == 1
+
+
+def test_a_pr_that_undoes_the_one_below_shows_a_stack_of_zeros(repo: Repo) -> None:
+    repo.commit("lower PR", {"notes.md": "one\ntwo\n"})
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": None})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+    )
+
+    assert done.returncode == 0, done.stderr
+    this_pr, folded = done.stdout.split("<details>\n")
+    assert _lines(_rows(this_pr)["Total"][1]) == (0, 2)
+    summary = (
+        "<summary>Whole stack up to here, against main: "
+        r"$\color{green}{\textsf{+0}}$ / "
+        "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$, 0% code</summary>\n\n| Type |"
+    )
+    assert folded.startswith(summary)
+    assert _lines(_rows(folded)["Total"][1]) == (0, 0)
+
+
+@pytest.mark.parametrize("stack_file", ["missing", "a folder"])
+def test_a_missing_or_unreadable_stack_diff_stops_with_an_error(
+    repo: Repo, stack_file: str
+) -> None:
+    repo.commit("this PR", {"notes.md": "one\n"})
+    # Untracked in the repository, so no test sees another test's file.
+    stack = repo.root / "stack.diff"
+    if stack_file == "a folder":
+        stack.mkdir()
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(f"pr_line_split: no stack diff in {stack}.")
+    assert "Traceback" not in done.stderr
+    assert done.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [["--stack", "main"], ["--stak", "main", "stack.diff"], ["main", "stack.diff"]],
+    ids=["no file", "misspelled", "no option"],
+)
+def test_wrong_stack_arguments_print_the_usage(repo: Repo, extra: list[str]) -> None:
+    done = repo.run("0" * 40, *extra)
+
+    assert done.returncode == 2
+    assert "--stack DEFAULT_BRANCH STACK_DIFF_FILE" in done.stderr
+    assert done.stdout == ""
+
+
+def test_a_stack_diff_without_full_context_is_refused_by_its_file(
+    repo: Repo,
+) -> None:
+    lines = [f"line_{number} = {number}\n" for number in range(20)]
+    repo.commit("lower PR", {"src/long.py": "".join(lines)})
+    repo.git("branch", "lower", "refs/heads/head")
+    lines[1] = "line_1 = 'changed'\n"
+    lines[18] = "line_18 = 'changed'\n"
+    repo.commit("this PR", {"src/long.py": "".join(lines)})
+    stack = repo.root / "stack.diff"
+    # Two hunks of a default diff: visibly not full context.
+    stack.write_bytes(repo.git("diff", "lower...head").encode())
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(
+        f"pr_line_split: src/long.py isn't shown in full context in {stack}."
+    )
+    assert done.stdout == ""
+
+
+def test_a_stack_diff_without_a_and_b_prefixes_is_refused_by_its_file(
+    repo: Repo,
+) -> None:
+    repo.commit("this PR", {"src/a.py": "a = 1\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(
+        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], "base...head").encode()
+    )
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(
+        f"pr_line_split: +++ src/a.py has no a/ or b/ prefix in {stack}."
+    )
+    assert "--src-prefix=a/ --dst-prefix=b/" in done.stderr
+    assert done.stdout == ""
+
+
+STACK_EXAMPLE = re.compile(
+    r"<!-- stack example start -->\n(.*?)<!-- stack example end -->", re.DOTALL
+)
+
+
+def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
+    repo.commit("main", {"notes.md": "# Notes\n\nOld line\n"})
+    repo.git("branch", "--force", "base", "refs/heads/head")
+    repo.commit(
+        "lower PR",
+        {
+            "src/app.py": (
+                "def total(a: int, b: int) -> int:\n"
+                '    """Add two numbers."""\n'
+                "    return a + b\n"
+            ),
+            "tests/test_app.py": (
+                "from app import total\n\n\n"
+                "def test_total() -> None:\n"
+                "    assert total(1, 2) == 3\n"
+            ),
+        },
+    )
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": "# Notes\n\nNew line\nHow to add numbers.\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+
+    done = repo.run(
+        EXAMPLE_SHA,
+        "--stack",
+        "main",
+        str(stack),
+        diff=_full_diff(repo, "lower...head"),
+    )
+
+    assert done.returncode == 0, done.stderr
+    shown = STACK_EXAMPLE.search(README.read_text(encoding="utf-8"))
+    assert shown is not None, "the README has no <!-- stack example start --> block"
+    assert _unquoted(shown[1]) == done.stdout
