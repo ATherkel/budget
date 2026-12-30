@@ -7,6 +7,7 @@ name: PR line split
 # author, so a comment by anyone else that quotes the marker is left alone.
 # It runs again when a stacked PR is retargeted to another base. PRs from a
 # fork are skipped: their token cannot write comments. It is not a gate.
+# The script needs Python 3.11 or newer, from the runner image's python3.
 
 on:
   pull_request:
@@ -26,6 +27,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
