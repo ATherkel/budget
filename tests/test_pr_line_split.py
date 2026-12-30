@@ -75,11 +75,16 @@ class Repo:
 LINES = re.compile(r"\+(\d+)\D*?\N{MINUS SIGN}(\d+)")
 
 
+# GitHub shows a number in colour when it is written as coloured maths.
+COLOURED = re.compile(r"\$\\color\{\w+\}\{\\textsf\{([^}]*)\}\}\$")
+
+
 def _rows(table: str) -> dict[str, list[str]]:
     """Return the cells after the Type cell of every row, keyed by its Type."""
     rows = {}
     for line in table.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        plain = COLOURED.sub(r"\1", line)
+        cells = [cell.strip() for cell in plain.strip().strip("|").split("|")]
         if len(cells) == len(HEADER) and LINES.search(cells[2]):
             rows[cells[0].strip("*")] = cells[1:]
     return rows
@@ -563,3 +568,22 @@ def test_a_small_footer_names_the_commit_the_table_is_built_from(
     lines = done.stdout.splitlines()
     assert lines[-2:] == ["", f"<sub>Built from {short}</sub>"]
     assert lines[-3].startswith("| **Total** |")
+
+
+def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
+    repo.commit("start", {"notes.md": "a\n"})
+    repo.advance_base()
+    repo.commit("edit", {"notes.md": "b\nc\n"})
+
+    done = repo.run("base", "head")
+
+    green = r"$\color{green}{\textsf{+2}}$"
+    red = "$\\color{red}{\\textsf{\N{MINUS SIGN}1}}$"
+    coloured = f"{green} / {red}"
+    zero = (
+        r"$\color{green}{\textsf{+0}}$ / " + "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$"
+    )
+    lines = done.stdout.splitlines()
+    assert f"| Code | 0% | {zero} |  |" in lines
+    assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
+    assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
