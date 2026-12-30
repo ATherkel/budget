@@ -893,6 +893,19 @@ def test_a_missing_empty_or_unreadable_stack_diff_stops_with_an_error(
     assert done.stdout == ""
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [["--stack", "main"], ["--stak", "main", "stack.diff"], ["main", "stack.diff"]],
+    ids=["no file", "misspelled", "no option"],
+)
+def test_wrong_stack_arguments_print_the_usage(repo: Repo, extra: list[str]) -> None:
+    done = repo.run("0" * 40, *extra)
+
+    assert done.returncode == 2
+    assert "--stack DEFAULT_BRANCH STACK_DIFF_FILE" in done.stderr
+    assert done.stdout == ""
+
+
 def test_a_stack_diff_without_full_context_is_refused_by_its_file(
     repo: Repo,
 ) -> None:
