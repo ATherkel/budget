@@ -71,6 +71,9 @@ def main(argv: list[str]) -> int:
             " set? Add --src-prefix=a/ --dst-prefix=b/ to the git diff.\n"
         )
         return 1
+    except NoStackDiffError as error:
+        sys.stderr.write(f"pr_line_split: no stack diff in {error}. Did git fail?\n")
+        return 1
     # Written as bytes: Windows would write text in its code page, which has
     # no minus sign, and with CRLF line endings.
     sys.stdout.buffer.write(table.encode("utf-8"))
@@ -87,13 +90,26 @@ def _tables(diff: str, stack: list[str]) -> str:
     Returns:
         The tables, without the footer.
 
+    Raises:
+        NoStackDiffError: The stack diff file is missing or empty.
+
     """
     tally = count_lines(parse_diff(diff))
     if not stack:
         return format_table(tally)
     _, default_branch, stack_file = stack
-    stack_diff = Path(stack_file).read_bytes().decode("utf-8", "surrogateescape")
-    return format_stacked(tally, count_lines(parse_diff(stack_diff)), default_branch)
+    try:
+        stack_diff = Path(stack_file).read_bytes()
+    except FileNotFoundError:
+        stack_diff = b""
+    if not stack_diff:
+        raise NoStackDiffError(stack_file)
+    stack_tally = count_lines(parse_diff(stack_diff.decode("utf-8", "surrogateescape")))
+    return format_stacked(tally, stack_tally, default_branch)
+
+
+class NoStackDiffError(Exception):
+    """The ``--stack`` diff file is missing or empty; its path is the message."""
 
 
 if __name__ == "__main__":
