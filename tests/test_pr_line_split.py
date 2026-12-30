@@ -12,8 +12,14 @@ import pytest
 
 GIT = shutil.which("git") or "git"
 # The repository ignores the caller's git config, such as signing or hooks.
-ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "pr_line_split.py"
+ROOT = Path(__file__).resolve().parent.parent
+# The script runs as `python -m scripts.pr_line_split` from the repository root.
+ENV = {
+    **os.environ,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "PYTHONPATH": str(ROOT),
+}
 
 
 class Repo:
@@ -56,7 +62,7 @@ class Repo:
     ) -> subprocess.CompletedProcess[str]:
         """Run the script with arguments from a folder of the repository."""
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *args],
+            [sys.executable, "-m", "scripts.pr_line_split", *args],
             cwd=self.root / folder,
             env=ENV if env is None else env,
             capture_output=True,
