@@ -64,8 +64,8 @@ FILE_TYPES = (
 )
 ```
 
-Use `Row.OTHER` instead to list it under Other. To change a colour, set
-`ADDED_COLOUR` or `DELETED_COLOUR` to another colour name, such as `"blue"`.
+Use `Row.OTHER` instead to list it under Other. Tests isn't allowed: everything
+under `tests/` counts as Tests, whatever its type.
 
 | File | Job |
 | --- | --- |
