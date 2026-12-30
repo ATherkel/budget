@@ -498,3 +498,30 @@ def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> Non
         "Other": "18%",
         "Total": "**100%**",
     }
+
+
+def test_each_row_lists_its_file_types_with_the_most_changed_first(
+    repo: Repo,
+) -> None:
+    repo.commit("start", {"notes.md": "a\n", "pyproject.toml": "x\ny\nz\n"})
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            "notes.md": "a\nb\nc\n",
+            "pyproject.toml": "q\n",
+            "src/three.py": '"""Three."""\none = 1\ntwo = 2\nthree = 3\n',
+            "tests/two.py": "a = 1\nb = 2\n",
+        },
+    )
+
+    done = repo.run("base", "head")
+
+    types = {name: cells[2] for name, cells in _rows(done.stdout).items()}
+    assert types == {
+        "Code": "Python +3 / \N{MINUS SIGN}0",
+        "Docstrings": "Python +1 / \N{MINUS SIGN}0",
+        "Tests": "Python +2 / \N{MINUS SIGN}0",
+        "Other": "TOML +1 / \N{MINUS SIGN}3<br>Markdown +2 / \N{MINUS SIGN}0",
+        "Total": "",
+    }
