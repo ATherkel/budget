@@ -91,8 +91,8 @@ def _tables(diff: str, stack: list[str]) -> str:
         The tables, without the footer.
 
     Raises:
-        StackDiffError: The stack diff file is missing, empty or not full
-            context.
+        StackDiffError: The stack diff file is missing, unreadable, empty or
+            not full context.
 
     """
     tally = count_lines(parse_diff(diff))
@@ -101,7 +101,7 @@ def _tables(diff: str, stack: list[str]) -> str:
     _, default_branch, stack_file = stack
     try:
         stack_diff = Path(stack_file).read_bytes()
-    except FileNotFoundError:
+    except OSError:  # Missing, a folder, or not readable.
         stack_diff = b""
     if not stack_diff:
         message = f"no stack diff in {stack_file}. Did git fail?"
