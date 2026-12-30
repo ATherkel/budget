@@ -669,6 +669,30 @@ def test_a_quoted_path_keeps_its_file_type(repo: Repo) -> None:
     assert rows["Code"][2] == "Python +1 / \N{MINUS SIGN}0"
 
 
+def test_an_unlisted_file_is_named_by_its_last_extension_or_its_name(
+    repo: Repo,
+) -> None:
+    repo.commit(
+        "files",
+        {
+            ".gitignore": "a\nb\nc\nd\n",
+            "archive.tar.gz": "a\nb\nc\n",
+            "uv.lock": "a\nb\n",
+            "Makefile": "a\n",
+        },
+    )
+
+    rows = _rows(repo.comment().stdout)
+
+    other_types = [
+        ".gitignore +4 / \N{MINUS SIGN}0",
+        "gz +3 / \N{MINUS SIGN}0",
+        "lock +2 / \N{MINUS SIGN}0",
+        "Makefile +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
+
+
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
