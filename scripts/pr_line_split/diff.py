@@ -4,6 +4,11 @@
 import re
 from dataclasses import dataclass, field
 
+
+class NotFullContextError(ValueError):
+    """The diff shows only part of a file, so docstrings can't be found."""
+
+
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -17,6 +22,7 @@ class FileChange:
     new_lines: list[str] = field(default_factory=list)
     added: list[int] = field(default_factory=list)
     deleted: list[int] = field(default_factory=list)
+    hunks: int = 0
 
     def old_source(self) -> bytes:
         """Return the file as it was before the change."""
@@ -67,6 +73,10 @@ def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
     match = HUNK.match(lines[start])
     if match is None:
         return start + 1
+    # A full-context diff shows each file as one hunk from its first line.
+    change.hunks += 1
+    if change.hunks > 1 or int(match[1]) > 1 or int(match[3]) > 1:
+        raise NotFullContextError(change.new_path or change.old_path)
     old_count, new_count = int(match[2] or "1"), int(match[4] or "1")
     index = start + 1
     while (old_count or new_count) and index < len(lines):

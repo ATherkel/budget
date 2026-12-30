@@ -22,7 +22,7 @@ The folder holds one file per job:
 import sys
 
 from scripts.pr_line_split.counting import count_lines
-from scripts.pr_line_split.diff import parse_diff
+from scripts.pr_line_split.diff import NotFullContextError, parse_diff
 from scripts.pr_line_split.table import footer, format_table
 
 USAGE = (
@@ -39,7 +39,13 @@ def main(argv: list[str]) -> int:
     (head_sha,) = argv
     # surrogateescape keeps bytes that aren't UTF-8, so files rebuild exactly.
     diff = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
-    sys.stdout.write(format_table(count_lines(parse_diff(diff))) + footer(head_sha))
+    try:
+        changes = parse_diff(diff)
+    except NotFullContextError as error:
+        sys.stderr.write(f"pr_line_split: {error} isn't shown in full context.\n")
+        sys.stderr.write(USAGE)
+        return 1
+    sys.stdout.write(format_table(count_lines(changes)) + footer(head_sha))
     return 0
 
 
