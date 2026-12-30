@@ -12,6 +12,13 @@ class NotFullContextError(ValueError):
     """
 
 
+class NoPrefixError(ValueError):
+    """A path in the diff lacks git's ``a/`` or ``b/``, so it can't be read.
+
+    The message is the header line.
+    """
+
+
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -112,6 +119,10 @@ def _path(header: str) -> str | None:
     Returns:
         The path without git's ``a/`` or ``b/``, or None for ``/dev/null``.
 
+    Raises:
+        NoPrefixError: The path doesn't start with ``a/`` or ``b/``, such as
+            under ``diff.noprefix``.
+
     Example:
         >>> _path("+++ b/src/budget/cli.py")
         'src/budget/cli.py'
@@ -121,6 +132,12 @@ def _path(header: str) -> str | None:
     name = header[4:].removesuffix("\t")
     if name == "/dev/null":
         return None
+    # Git quotes a path that holds unusual characters, such as
+    # "b/caf\303\251.py". Its escapes stay; only the extension and folder matter.
+    if name.startswith('"') and name.endswith('"'):
+        name = name[1:-1]
+    if not name.startswith(("a/", "b/")):
+        raise NoPrefixError(header)
     return name[2:]
 
 

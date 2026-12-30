@@ -506,6 +506,47 @@ def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> Non
     }
 
 
+def test_rounded_shares_add_up_to_100_percent(repo: Repo) -> None:
+    # 5, 3, 5 and 5 of 18 lines round to 28 + 17 + 28 + 28 = 101. The largest
+    # remainders get the spare points, so Docstrings' 16.7 rounds down.
+    repo.commit(
+        "change",
+        {
+            "src/code.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+            "src/doc.py": '"""One.\n\nTwo."""\n',
+            "tests/test_a.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+            "notes.md": "a\nb\nc\nd\ne\n",
+        },
+    )
+
+    done = repo.comment()
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "28%",
+        "Docstrings": "16%",
+        "Tests": "28%",
+        "Other": "28%",
+        "Total": "**100%**",
+    }
+
+
+def test_a_table_with_no_changed_lines_shows_0_percent(repo: Repo) -> None:
+    (repo.root / "logo.png").write_bytes(b"\x89PNG\x00\x01\x02")
+    repo.commit("logo", {})
+
+    done = repo.comment()
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "0%",
+        "Docstrings": "0%",
+        "Tests": "0%",
+        "Other": "0%",
+        "Total": "**0%**",
+    }
+
+
 def test_each_row_lists_its_file_types_with_the_most_changed_first(
     repo: Repo,
 ) -> None:
@@ -583,6 +624,80 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
     assert done.returncode == 1, done.stderr
     assert "full context" in done.stderr
     assert "-U999999" in done.stderr
+    assert done.stdout == ""
+
+
+def test_a_short_partial_diff_near_the_top_is_not_caught(repo: Repo) -> None:
+    # Known gap: a diff with less context whose only hunk starts at line 1
+    # looks like full context. The docstring's end is cut off, so it counts
+    # as Code. The workflow always passes -U999999, so CI isn't affected.
+    lines = ['"""Module.\n', *[f"Line {number}.\n" for number in range(10)]]
+    repo.commit("start", {"src/a.py": "".join([*lines, '"""\n'])})
+    repo.advance_base()
+    lines[0] = '"""Module docs.\n'
+    repo.commit("edit", {"src/a.py": "".join([*lines, '"""\n'])})
+    plain = repo.git("diff", "base...head").encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+
+    assert done.returncode == 0, done.stderr
+    rows = _rows(done.stdout)
+    assert _lines(rows["Code"][1]) == (1, 1)
+    assert _lines(rows["Docstrings"][1]) == (0, 0)
+
+
+def test_a_diff_without_a_and_b_prefixes_is_refused(repo: Repo) -> None:
+    repo.commit("start", {"src/a.py": "a = 1\n"})
+    repo.advance_base()
+    repo.commit("edit", {"src/a.py": "a = 2\n", "src/new.py": "b = 1\n"})
+    bare = repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND).encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=bare)
+
+    assert done.returncode == 1, done.stderr
+    assert "diff.noprefix" in done.stderr
+    assert "--src-prefix=a/ --dst-prefix=b/" in done.stderr
+    assert done.stdout == ""
+
+
+def test_a_quoted_path_keeps_its_file_type(repo: Repo) -> None:
+    # Git quotes a path with non-ASCII characters: "b/src/caf\303\251.py".
+    repo.commit("add", {"src/café.py": "a = 1\n"})
+
+    rows = _rows(repo.comment().stdout)
+
+    assert rows["Code"][2] == "Python +1 / \N{MINUS SIGN}0"
+
+
+def test_an_unlisted_file_is_named_by_its_last_extension_or_its_name(
+    repo: Repo,
+) -> None:
+    repo.commit(
+        "files",
+        {
+            ".gitignore": "a\nb\nc\nd\n",
+            "archive.tar.gz": "a\nb\nc\n",
+            "uv.lock": "a\nb\n",
+            "Makefile": "a\n",
+        },
+    )
+
+    rows = _rows(repo.comment().stdout)
+
+    other_types = [
+        ".gitignore +4 / \N{MINUS SIGN}0",
+        "gz +3 / \N{MINUS SIGN}0",
+        "lock +2 / \N{MINUS SIGN}0",
+        "Makefile +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
+
+
+def test_an_empty_diff_stops_with_an_error(repo: Repo) -> None:
+    done = repo.run("0" * 40, diff=b"")
+
+    assert done.returncode == 1
+    assert done.stderr == "pr_line_split: no diff on stdin. Did git fail?\n"
     assert done.stdout == ""
 
 
