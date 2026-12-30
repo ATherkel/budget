@@ -299,20 +299,44 @@ def test_one_edited_docstring_line_counts_once_each_way(repo: Repo) -> None:
     assert rows.get("Code") == (0, 0)
 
 
-def test_templates_styles_and_settings_count_as_other(repo: Repo) -> None:
+def test_workflows_templates_styles_and_scripts_count_as_code(repo: Repo) -> None:
     repo.commit(
-        "assets",
+        "files",
         {
-            "src/page.html": "<p>\n</p>\n",
+            ".github/workflows/ci.yml": "on: push\njobs: {}\n",
+            "src/config.yaml": "a: 1\n",
+            "src/page.html": "<p></p>\n",
             "src/page.css": "p {}\n",
+            "src/app.js": "let a;\n",
+            "src/query.sql": "select 1;\n",
+            "src/run.sh": "true\n",
+            "src/run.ps1": "exit 0\n",
+            "src/module.psm1": "exit 0\n",
+            "data.csv": "a,b\n1,2\n",
+            "uv.lock": "lock\n",
             "pyproject.toml": "[tool]\n",
+            "tests/data.yml": "a: 1\n",
         },
     )
 
-    rows = repo.split()
+    done = repo.run("base", "head")
 
-    assert rows.get("Other") == (4, 0)
-    assert rows.get("Total") == (4, 0)
+    rows = _rows(done.stdout)
+    assert _lines(rows["Code"][1]) == (10, 0)
+    code_types = [
+        "YAML +3 / \N{MINUS SIGN}0",
+        "PowerShell +2 / \N{MINUS SIGN}0",
+        "CSS +1 / \N{MINUS SIGN}0",
+        "HTML +1 / \N{MINUS SIGN}0",
+        "JavaScript +1 / \N{MINUS SIGN}0",
+        "Shell +1 / \N{MINUS SIGN}0",
+        "SQL +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Code"][2] == "<br>".join(code_types)
+    other_types = ["csv +2 / \N{MINUS SIGN}0", "lock +1 / \N{MINUS SIGN}0"]
+    other_types.append("TOML +1 / \N{MINUS SIGN}0")
+    assert rows["Other"][2] == "<br>".join(other_types)
+    assert rows["Tests"][2] == "YAML +1 / \N{MINUS SIGN}0"
 
 
 def test_the_total_matches_the_pull_request_diff(repo: Repo) -> None:
