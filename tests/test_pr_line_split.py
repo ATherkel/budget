@@ -663,3 +663,27 @@ def test_the_table_is_written_as_utf8_whatever_the_console_uses(repo: Repo) -> N
     assert "\N{MINUS SIGN}1" in done.stdout.decode("utf-8")
     # Only Windows writes CRLF, so this line can fail only there.
     assert b"\r\n" not in done.stdout
+
+
+def test_extensions_ignore_case(repo: Repo) -> None:
+    repo.commit(
+        "files",
+        {
+            "README.MD": "# Title\n",
+            ".github/workflows/ci.YML": "on: push\njobs: {}\n",
+            "data.CSV": "a,b\n",
+            "more.csv": "c,d\ne,f\n",
+            "Makefile": "all:\n",
+        },
+    )
+
+    done = repo.comment()
+
+    rows = _rows(done.stdout)
+    assert rows["Code"][2] == "YAML +2 / \N{MINUS SIGN}0"
+    other_types = [
+        "csv +3 / \N{MINUS SIGN}0",
+        "Makefile +1 / \N{MINUS SIGN}0",
+        "Markdown +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
