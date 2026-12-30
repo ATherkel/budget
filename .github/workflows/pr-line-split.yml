@@ -1,0 +1,75 @@
+name: PR line split
+
+# Keeps one comment on each pull request with scripts/pr_line_split's
+# table, which splits the diff's lines into Code, Docstrings, Tests and Other.
+# Every push edits that comment in place, so it adds no new comments. The
+# comment is found by the hidden marker below and the github-actions[bot]
+# author, so a comment by anyone else that quotes the marker is left alone.
+# A PR whose base isn't the default branch also gets the whole stack's table,
+# folded. It runs again when a stacked PR is retargeted to another base.
+# PRs from a fork are skipped: their token cannot write comments. It is not
+# a gate.
+# The script needs Python 3.11 or newer, from the runner image's python3.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Count lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -o pipefail
+          # A stacked PR also gets the whole stack's table, counted from the
+          # default branch. A git failure stops here, before the comment step.
+          stack=()
+          if [ "$BASE_REF" != "$DEFAULT_BRANCH" ]; then
+            git diff -U999999 --find-renames "origin/$DEFAULT_BRANCH...$HEAD_SHA" \
+              > "$RUNNER_TEMP/stack.diff"
+            stack=(--stack "$DEFAULT_BRANCH" "$RUNNER_TEMP/stack.diff")
+          fi
+          {
+            echo '<!-- pr-line-split -->'
+            git diff -U999999 --find-renames "$BASE_SHA...$HEAD_SHA" \
+              | python3 -m scripts.pr_line_split "$HEAD_SHA" "${stack[@]}"
+          } > "$RUNNER_TEMP/body.md"
+      - name: Create or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+        run: |
+          id=$(gh api --paginate "$COMMENTS?per_page=100" --jq '.[]
+            | select(.user.login == "github-actions[bot]")
+            | select(.body | startswith("<!-- pr-line-split -->"))
+            | .id' | sed -n 1p)
+          payload=$(jq -Rs '{body: .}' "$RUNNER_TEMP/body.md")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/$id" --input - <<< "$payload" > /dev/null
+          else
+            gh api -X POST "$COMMENTS" --input - <<< "$payload" > /dev/null
+          fi

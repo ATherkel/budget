@@ -3,6 +3,8 @@
 
 from datetime import date, timedelta
 
+from budget.analytics.classifications import row_classifications
+from budget.analytics.measures import money_in_out
 from budget.analytics.overview import (
     every_row,
     report_publication,
@@ -111,6 +113,12 @@ def _activity_rows(
         if transaction.transfer_group_id is not None:
             groups.setdefault(transaction.transfer_group_id, []).append(transaction)
     names = {account.account_id: account.display_name for account in gold.accounts()}
+    classifications = row_classifications(
+        gold,
+        start_date=month_start,
+        end_date=month_end,
+        account_ids=context.account_ids,
+    )
     ordered = sorted(
         selected,
         key=lambda transaction: (
@@ -140,6 +148,7 @@ def _activity_rows(
             counterpart_transaction_date=(
                 None if counterpart is None else counterpart.transaction_date
             ),
+            classification=classifications[transaction.transaction_id],
         )
 
     return tuple(row(transaction) for transaction in ordered)
@@ -177,6 +186,16 @@ def account_activity(
     ) -> AccountActivitySnapshot:
         snapshot = snapshots.get(account.account_id)
         earlier_end = month_start - timedelta(days=1)
+        coverage = (
+            snapshot.coverage
+            if snapshot is not None
+            else incomplete.get(account.account_id, "complete")
+        )
+        transactions = gold.transactions(
+            start_date=month_start,
+            end_date=month_end,
+            account_ids={account.account_id},
+        )
         return AccountActivitySnapshot(
             account_id=account.account_id,
             display_name=account.display_name,
@@ -198,11 +217,9 @@ def account_activity(
             ),
             monthly_snapshot=_monthly_snapshot(snapshot),
             evidence_through=account.evidence_through,
-            coverage=(
-                snapshot.coverage
-                if snapshot is not None
-                else incomplete.get(account.account_id, "complete")
-            ),
+            coverage=coverage,
+            # With no evidence the totals are unknown, never zero.
+            money_in_out=None if coverage == "no_data" else money_in_out(transactions),
         )
 
     return AccountActivity(

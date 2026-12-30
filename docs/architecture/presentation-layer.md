@@ -56,8 +56,38 @@ so adding a feature with its own page edits no shared file. Helpers more than on
 `budget.dashboard.display` package, the pinned address every page links by
 lives in `budget.dashboard.addresses`, reading the overview several pages show
 lives in `budget.dashboard.reading`, and markup more than one page repeats is
-a macro in `templates/_macros.html`. A template holds no chain of conditions:
-wording that turns on several cases comes from a display helper.
+a macro in `templates/_macros.html`. Wording that turns on several cases comes
+from a display helper, because [templates hold no logic](#templates-hold-no-logic).
+
+## Templates Hold No Logic
+
+A template only places values that Python prepared. The gate,
+`tests/test_template_logic.py`, parses every template under
+`src/budget/dashboard` with Jinja's parser and fails on:
+
+- `if`, `elif`, `else` and `set` tags;
+- comparisons, `and`, `or`, `not`, `is` tests, arithmetic, `~` and inline
+  `x if y else z`;
+- `for … if`;
+- any filter but budget's own, those `jinja_environment` in `budget.dashboard`
+  registers, and `xmlattr`.
+
+A template may place plain values such as `{{ a.b }}` and `{{ urls["key"] }}`,
+loop with `for` over rows Python prepared, define macros and call them with
+plain arguments, and use `include`, `extends`, `import` and `block`. An
+optional attribute is an `xmlattr` dict, which leaves out a value of None. An
+optional section is a `for` over a list of notices Python built, each rendered
+with `{% include notice.template %}`. A notice of the shared shape, a titled
+section of paragraphs, goes through the one `notice_section` macro; any other
+names a template of its own. A failure is a template of its own that the route
+renders.
+
+The allowlist, `tests/template_logic_allowlist.toml`, lets a tag through for
+now. Each entry names the template, the tag's text, a reason and the issue that
+removes it, one entry per occurrence; its opening comments give the format. The
+gate also fails on an entry that matches nothing or names no issue, so the list
+only shrinks. A pre-commit hook runs the gate when a template or the gate
+changes.
 
 ## Initial Screens
 
@@ -75,6 +105,29 @@ presentation preference available to every authenticated household reader.
 Both summaries use the same [monthly report](report-contract.md#monthlyoverview);
 changing mode never changes financial values or their trust semantics.
 
+“Overblik” shows one card per figure: “Indtægter”, “Udgifter”, “Penge tilbage”,
+“Overførsler” and “Ukategoriseret”. A group's card starts closed and opens to
+the [rows behind its total](report-contract.md#monthlyoverview); “Penge
+tilbage” has no rows, so it doesn't open. Every card is one view model,
+[`report/card.py`](../../src/budget/dashboard/features/report/card.py), and one
+macro; a new group is one `GroupCard` in
+[`summary_cards.py`](../../src/budget/dashboard/features/report/summary_cards.py).
+Below them, each selected account gets an “Afstemning” card: its
+[reconciliation](report-contract.md#diagnostics) line by line and its Coverage,
+headed by the unexplained difference, or “Ikke mulig at afstemme” when an input
+is missing
+([`reconciliation_cards.py`](../../src/budget/dashboard/features/report/reconciliation_cards.py)).
+“Detaljer” gives each account an “Ind” and an “Ud” card from its
+[`money_in_out`](report-contract.md#account-activity), specified in
+[`account_cards.py`](../../src/budget/dashboard/features/report/account_cards.py).
+
+Every table that lists transactions shows its
+[row classification](report-contract.md#row-classification) after “Tekst”:
+“Klassificeret af” (the rule ids, “Beslutning” and the decision id,
+“Overførselsmatch” or “Ikke klassificeret”), then “Kategori” and “Gruppe”,
+blank without a Category. The texts come from
+[`display/classification.py`](../../src/budget/dashboard/display/classification.py).
+
 A fresh visit starts in “Enkel” and “Beløb”. Mode persists during the active visit,
 not as a lasting preference. An explicit switch closes detail overlays and
 returns to the destination mode's overview, preserving the shared report context
@@ -84,8 +137,20 @@ restores the recorded mode, tab and applicable detail/comparison state under the
 [navigation contract](report-contract.md#navigation-and-selection-transitions).
 
 The switch and advanced “Overblik”, “Detaljer” and “Kontrol” are available.
-“Kontrol” shows Coverage, provisional reasons, incomplete account-months and
-Evidence through. Both modes retain access to the basic trust explanation.
+“Kontrol” gives each selected account a verdict on its
+[reconciliation](report-contract.md#diagnostics), with a waterfall as evidence
+([`checks/display.py`](../../src/budget/dashboard/features/checks/display.py)).
+It never says a month adds up.
+
+| Verdict | When |
+|---------|------|
+| “Data mangler” | partial or no Coverage |
+| “Uden for historikken” | the month is outside the account's history |
+| “Ukendt” | a balance or residual is missing |
+| “Går ikke op (±N kr.)” | a residual is nonzero |
+| “Ingen fundne forskelle” | otherwise |
+
+Both modes retain access to the basic trust explanation.
 
 ## Data Trust Display
 
