@@ -22,14 +22,13 @@ FILE_TYPE = "<file_type> <lines>"
 FILE_TYPE_SEPARATOR = "<br>"
 FOOTER = "\n<sub>Built from <sha></sub>\n"
 THIS_PR = "**This PR**\n\n<split>"
-# The summary is plain text: it is the line a folded block shows.
+# The summary is the line a folded block shows; GitHub colours maths there too.
 STACK = (
     "\n<details>\n"
     "<summary>Whole stack up to here, against <branch>:"
     " <lines>, <code_share> code</summary>\n\n"
     "<split>\n</details>\n"
 )
-PLAIN_LINES = "+<added> / <minus><deleted>"
 
 
 PLACEHOLDER = re.compile(r"<([a-z_]+)>")
@@ -123,7 +122,8 @@ def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
     Returns:
         A "This PR" heading and the PR's table, then a folded block whose
         summary line reads, for example, ``Whole stack up to here, against
-        main: +600 / -20, 40% code``, holding the stack's table.
+        main: +600 / -20, 40% code``, holding the stack's table. The total
+        is coloured as ``_lines_cell`` shows.
 
     """
     added = sum(stack.added.values())
@@ -134,7 +134,7 @@ def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
     return fill(THIS_PR, split=format_table(pr)) + fill(
         STACK,
         branch=default_branch,
-        lines=fill(PLAIN_LINES, added=str(added), minus=MINUS, deleted=str(deleted)),
+        lines=_lines_cell(added, deleted),
         code_share=code_share,
         split=format_table(stack),
     )
