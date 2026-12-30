@@ -660,6 +660,15 @@ def test_a_diff_without_a_and_b_prefixes_is_refused(repo: Repo) -> None:
     assert done.stdout == ""
 
 
+def test_a_quoted_path_keeps_its_file_type(repo: Repo) -> None:
+    # Git quotes a path with non-ASCII characters: "b/src/caf\303\251.py".
+    repo.commit("add", {"src/café.py": "a = 1\n"})
+
+    rows = _rows(repo.comment().stdout)
+
+    assert rows["Code"][2] == "Python +1 / \N{MINUS SIGN}0"
+
+
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
