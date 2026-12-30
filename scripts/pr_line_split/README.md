@@ -29,6 +29,23 @@ all in a file's first few lines looks complete and can count docstrings as
 Code. If your git config sets `diff.noprefix`, add
 `--src-prefix=a/ --dst-prefix=b/`; the script stops without them.
 
+### Stacked PRs
+
+When a PR's base isn't the default branch, the workflow also counts the whole
+stack up to this PR, from the default branch, and passes that diff in a file:
+
+```sh
+git diff -U999999 --find-renames main...HEAD > stack.diff
+git diff -U999999 --find-renames lower-branch...HEAD \
+  | python -m scripts.pr_line_split "$(git rev-parse HEAD)" --stack main stack.diff
+```
+
+The comment then shows the PR's own table under a "This PR" heading and the
+stack's table folded below it. The fold's line gives the stack's total and its
+Code share. A PR higher in the stack keeps the old total until it is pushed
+again, and after a squash merge of a lower PR its lines can count twice until
+the PRs above are rebased.
+
 ## What you get
 
 <!-- example start -->
