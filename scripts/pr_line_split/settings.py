@@ -42,22 +42,65 @@ class FileType:
             ValueError: The file type was given ``Row.TESTS``.
 
         """
-        if self.row is Row.TESTS:
-            message = f"{self.extension}: only the tests folder decides Tests"
-            raise ValueError(message)
+        _refuse_tests(self.extension, self.row)
+
+
+@dataclass(frozen=True)
+class FileName:
+    """An exact file name, its name in the table and the row it counts in.
+
+    A listed file name comes before its extension, in any folder.
+
+    Attributes:
+        file_name: The file name, such as ``"README.md"``. Case is ignored.
+        name: The name the File types column shows, such as ``"README"``.
+        row: The row its lines count in outside ``TESTS_FOLDER``: Code or
+            Other, never Tests.
+
+    """
+
+    file_name: str
+    name: str
+    row: Row
+
+    def __post_init__(self) -> None:
+        """Refuse the Tests row, which only the tests folder decides.
+
+        Raises:
+            ValueError: The file name was given ``Row.TESTS``.
+
+        """
+        _refuse_tests(self.file_name, self.row)
+
+
+def _refuse_tests(listed: str, row: Row) -> None:
+    """Raise if a listed extension or file name is given the Tests row.
+
+    Args:
+        listed: The extension or file name, for the error message.
+        row: The row it was given.
+
+    Raises:
+        ValueError: The row is ``Row.TESTS``.
+
+    """
+    if row is Row.TESTS:
+        message = f"{listed}: only the tests folder decides Tests"
+        raise ValueError(message)
 
 
 # Every line of every file under this folder counts as Tests.
 TESTS_FOLDER = "tests/"
 
-# The row each extension counts in outside the tests folder. Python's docstrings
+# The row each extension counts in outside the tests folder, unless FILE_NAMES
+# lists the file. Python's docstrings
 # move to the Docstrings row. An extension that isn't listed counts as Other,
 # named by the extension itself, such as "csv".
 FILE_TYPES = (
     FileType(".css", "CSS", Row.CODE),
     FileType(".html", "HTML", Row.CODE),
     FileType(".js", "JavaScript", Row.CODE),
-    FileType(".md", "Markdown", Row.OTHER),
+    FileType(".md", "Markdown, not README", Row.OTHER),
     FileType(".ps1", "PowerShell", Row.CODE),
     FileType(".psm1", "PowerShell", Row.CODE),
     FileType(".py", "Python", Row.CODE),
@@ -67,6 +110,9 @@ FILE_TYPES = (
     FileType(".yaml", "YAML", Row.CODE),
     FileType(".yml", "YAML", Row.CODE),
 )
+
+# Files shown by their own name, whatever their extension.
+FILE_NAMES = (FileName("README.md", "README", Row.OTHER),)
 
 # GitHub colours numbers written as maths; it strips other styling. The
 # table fills <colour> and <text>, for example "+59" in green.

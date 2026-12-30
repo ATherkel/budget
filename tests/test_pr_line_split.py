@@ -528,7 +528,9 @@ def test_each_row_lists_its_file_types_with_the_most_changed_first(
         "Code": "Python +3 / \N{MINUS SIGN}0",
         "Docstrings": "Python +1 / \N{MINUS SIGN}0",
         "Tests": "Python +2 / \N{MINUS SIGN}0",
-        "Other": "TOML +1 / \N{MINUS SIGN}3<br>Markdown +2 / \N{MINUS SIGN}0",
+        "Other": (
+            "TOML +1 / \N{MINUS SIGN}3<br>Markdown, not README +2 / \N{MINUS SIGN}0"
+        ),
         "Total": "",
     }
 
@@ -562,7 +564,7 @@ def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
     )
     lines = done.stdout.splitlines()
     assert f"| Code | 0% | {zero} |  |" in lines
-    assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
+    assert f"| Other | 100% | {coloured} | Markdown, not README {coloured} |" in lines
     assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
 
 
@@ -663,3 +665,49 @@ def test_the_table_is_written_as_utf8_whatever_the_console_uses(repo: Repo) -> N
     assert "\N{MINUS SIGN}1" in done.stdout.decode("utf-8")
     # Only Windows writes CRLF, so this line can fail only there.
     assert b"\r\n" not in done.stdout
+
+
+def test_extensions_ignore_case(repo: Repo) -> None:
+    repo.commit(
+        "files",
+        {
+            "README.MD": "# Title\n",
+            ".github/workflows/ci.YML": "on: push\njobs: {}\n",
+            "data.CSV": "a,b\n",
+            "more.csv": "c,d\ne,f\n",
+            "Makefile": "all:\n",
+        },
+    )
+
+    done = repo.comment()
+
+    rows = _rows(done.stdout)
+    assert rows["Code"][2] == "YAML +2 / \N{MINUS SIGN}0"
+    other_types = [
+        "csv +3 / \N{MINUS SIGN}0",
+        "Makefile +1 / \N{MINUS SIGN}0",
+        "README +1 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
+
+
+def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
+    repo.commit(
+        "files",
+        {
+            "README.md": "# Title\n\nText\n",
+            "scripts/tool/readme.MD": "# Tool\n",
+            "docs/guide.md": "# Guide\n\nStep 1\n",
+            "tests/README.md": "# Tests\n",
+        },
+    )
+
+    done = repo.comment()
+
+    rows = _rows(done.stdout)
+    other_types = [
+        "README +4 / \N{MINUS SIGN}0",
+        "Markdown, not README +3 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
+    assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"

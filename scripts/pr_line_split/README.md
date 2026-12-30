@@ -36,7 +36,7 @@ Code.
 | Code | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | YAML $\color{green}{\textsf{+4}}$ / $\color{red}{\textsf{−0}}$<br>Python $\color{green}{\textsf{+1}}$ / $\color{red}{\textsf{−0}}$ |
 | Docstrings | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
 | Tests | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
-| Other | 17% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ | Markdown $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ |
+| Other | 17% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ | Markdown, not README $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ |
 | **Total** | **100%** | **$\color{green}{\textsf{+17}}$ / $\color{red}{\textsf{−1}}$** |  |
 
 <sub>Built from 0cad386</sub>
@@ -69,6 +69,9 @@ FILE_TYPES = (
 
 Use `Row.OTHER` instead to list it under Other. Tests isn't allowed: everything
 under `tests/` counts as Tests, whatever its type.
+
+To show one file by its own name, such as README.md as README, add it to
+`FILE_NAMES`. A listed file name comes before its extension.
 
 | File | Job |
 | --- | --- |
