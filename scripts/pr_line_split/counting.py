@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from scripts.pr_line_split.diff import FileChange
-from scripts.pr_line_split.settings import FILE_TYPES, TESTS_FOLDER, Row
+from scripts.pr_line_split.settings import FILE_NAMES, FILE_TYPES, TESTS_FOLDER, Row
 
 # The nodes that can hold a docstring.
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
@@ -122,7 +122,8 @@ def _count_side(
 def _file_type(path: str) -> tuple[str, Row]:
     """Return a file's type name and its row, judged by its path.
 
-    The name and row come from ``settings.FILE_TYPES``. Extensions ignore case.
+    The name and row come from ``settings.FILE_NAMES``, then
+    ``settings.FILE_TYPES``. File names and extensions ignore case.
     An extension that isn't listed is named by itself in lower case and counts
     as Other; a file without one is named by its file name. Anything under
     ``settings.TESTS_FOLDER`` counts as Tests.
@@ -144,7 +145,11 @@ def _file_type(path: str) -> tuple[str, Row]:
     """
     file = PurePosixPath(path)
     extension = file.suffix.casefold()
-    listed = next((each for each in FILE_TYPES if each.extension == extension), None)
+    file_name = file.name.casefold()
+    listed = next(
+        (each for each in FILE_NAMES if each.file_name.casefold() == file_name),
+        None,
+    ) or next((each for each in FILE_TYPES if each.extension == extension), None)
     if listed is None:
         file_type, row = extension.removeprefix(".") or file.name, Row.OTHER
     else:

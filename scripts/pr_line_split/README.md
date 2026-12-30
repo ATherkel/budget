@@ -36,7 +36,7 @@ Code.
 | Code | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | YAML $\color{green}{\textsf{+4}}$ / $\color{red}{\textsf{−0}}$<br>Python $\color{green}{\textsf{+1}}$ / $\color{red}{\textsf{−0}}$ |
 | Docstrings | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
 | Tests | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
-| Other | 17% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ | Markdown $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ |
+| Other | 17% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ | Markdown, not README $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ |
 | **Total** | **100%** | **$\color{green}{\textsf{+17}}$ / $\color{red}{\textsf{−1}}$** |  |
 
 <sub>Built from 0cad386</sub>

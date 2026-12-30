@@ -528,7 +528,9 @@ def test_each_row_lists_its_file_types_with_the_most_changed_first(
         "Code": "Python +3 / \N{MINUS SIGN}0",
         "Docstrings": "Python +1 / \N{MINUS SIGN}0",
         "Tests": "Python +2 / \N{MINUS SIGN}0",
-        "Other": "TOML +1 / \N{MINUS SIGN}3<br>Markdown +2 / \N{MINUS SIGN}0",
+        "Other": (
+            "TOML +1 / \N{MINUS SIGN}3<br>Markdown, not README +2 / \N{MINUS SIGN}0"
+        ),
         "Total": "",
     }
 
@@ -562,7 +564,7 @@ def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
     )
     lines = done.stdout.splitlines()
     assert f"| Code | 0% | {zero} |  |" in lines
-    assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
+    assert f"| Other | 100% | {coloured} | Markdown, not README {coloured} |" in lines
     assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
 
 
@@ -684,7 +686,7 @@ def test_extensions_ignore_case(repo: Repo) -> None:
     other_types = [
         "csv +3 / \N{MINUS SIGN}0",
         "Makefile +1 / \N{MINUS SIGN}0",
-        "Markdown +1 / \N{MINUS SIGN}0",
+        "README +1 / \N{MINUS SIGN}0",
     ]
     assert rows["Other"][2] == "<br>".join(other_types)
 
