@@ -879,18 +879,38 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     assert done.stdout.count("Built from") == 1
 
 
-@pytest.mark.parametrize(
-    "stack_diff", [None, b"", "folder"], ids=["missing", "empty", "a folder"]
-)
-def test_a_missing_empty_or_unreadable_stack_diff_stops_with_an_error(
-    repo: Repo, stack_diff: bytes | str | None
+def test_a_pr_that_undoes_the_one_below_shows_a_stack_of_zeros(repo: Repo) -> None:
+    repo.commit("lower PR", {"notes.md": "one\ntwo\n"})
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": None})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+    )
+
+    assert done.returncode == 0, done.stderr
+    this_pr, folded = done.stdout.split("<details>\n")
+    assert _lines(_rows(this_pr)["Total"][1]) == (0, 2)
+    summary = (
+        "<summary>Whole stack up to here, against main: "
+        r"$\color{green}{\textsf{+0}}$ / "
+        "$\\color{red}{\\textsf{\N{MINUS SIGN}0}}$, 0% code</summary>\n\n| Type |"
+    )
+    assert folded.startswith(summary)
+    assert _lines(_rows(folded)["Total"][1]) == (0, 0)
+
+
+@pytest.mark.parametrize("stack_file", ["missing", "a folder"])
+def test_a_missing_or_unreadable_stack_diff_stops_with_an_error(
+    repo: Repo, stack_file: str
 ) -> None:
     repo.commit("this PR", {"notes.md": "one\n"})
     # Untracked in the repository, so no test sees another test's file.
     stack = repo.root / "stack.diff"
-    if isinstance(stack_diff, bytes):
-        stack.write_bytes(stack_diff)
-    elif stack_diff == "folder":
+    if stack_file == "a folder":
         stack.mkdir()
     head = repo.git("rev-parse", "refs/heads/head").strip()
 
