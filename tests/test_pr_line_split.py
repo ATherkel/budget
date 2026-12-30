@@ -962,6 +962,28 @@ def test_a_stack_diff_without_full_context_is_refused_by_its_file(
     assert done.stdout == ""
 
 
+def test_a_stack_diff_without_a_and_b_prefixes_is_refused_by_its_file(
+    repo: Repo,
+) -> None:
+    repo.commit("this PR", {"src/a.py": "a = 1\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(
+        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], "base...head").encode()
+    )
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(
+        f"pr_line_split: +++ src/a.py has no a/ or b/ prefix in {stack}."
+    )
+    assert "--src-prefix=a/ --dst-prefix=b/" in done.stderr
+    assert done.stdout == ""
+
+
 STACK_EXAMPLE = re.compile(
     r"<!-- stack example start -->\n(.*?)<!-- stack example end -->", re.DOTALL
 )
