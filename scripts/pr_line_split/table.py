@@ -16,7 +16,7 @@ from scripts.pr_line_split.settings import (
 # for its value.
 HEADER = "| Type | Share | Lines | File types |\n| --- | --- | --- | --- |"
 ROW = "| <row> | <share> | <lines> | <file_types> |"
-TOTAL = "| **Total** | **100%** | **<lines>** |  |"
+TOTAL = "| **Total** | **<share>** | **<lines>** |  |"
 LINES = "<added> / <deleted>"
 FILE_TYPE = "<file_type> <lines>"
 FILE_TYPE_SEPARATOR = "<br>"
@@ -88,9 +88,10 @@ def format_table(tally: Tally) -> str:
     total_added = sum(tally.added.values())
     total_deleted = sum(tally.deleted.values())
     changed = total_added + total_deleted
+    counts = {row: tally.row(row) for row in Row}
+    shares = _shares([added + deleted for added, deleted in counts.values()])
     lines = [HEADER]
-    for row in Row:
-        added, deleted = tally.row(row)
+    for (row, (added, deleted)), share in zip(counts.items(), shares, strict=True):
         file_types = FILE_TYPE_SEPARATOR.join(
             fill(FILE_TYPE, file_type=file_type, lines=_lines_cell(plus, minus))
             for file_type, plus, minus in tally.file_types(row)
@@ -99,12 +100,15 @@ def format_table(tally: Tally) -> str:
             fill(
                 ROW,
                 row=row,
-                share=_share(added + deleted, changed),
+                share=share,
                 lines=_lines_cell(added, deleted),
                 file_types=file_types,
             )
         )
-    lines.append(fill(TOTAL, lines=_lines_cell(total_added, total_deleted)))
+    total_share = "100%" if changed else "0%"
+    lines.append(
+        fill(TOTAL, share=total_share, lines=_lines_cell(total_added, total_deleted))
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -124,7 +128,9 @@ def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
     """
     added = sum(stack.added.values())
     deleted = sum(stack.deleted.values())
-    code_share = _share(sum(stack.row(Row.CODE)), added + deleted)
+    # The same share as the stack table's Code row, which rounds all rows.
+    shares = _shares([sum(stack.row(row)) for row in Row])
+    code_share = shares[list(Row).index(Row.CODE)]
     return fill(THIS_PR, split=format_table(pr)) + fill(
         STACK,
         branch=default_branch,
@@ -176,19 +182,33 @@ def _lines_cell(added: int, deleted: int) -> str:
     )
 
 
-def _share(changed: int, total: int) -> str:
-    """Return a row's share of all changed lines as a whole percent.
+def _shares(changed: list[int]) -> list[str]:
+    """Return each row's share of all changed lines, adding up to 100%.
+
+    Each share is rounded down to a whole percent, then the rows with the
+    largest remainders get one more point each until the shares add up to 100.
+    Ties go to the row higher up in the table.
 
     Args:
-        changed: The row's added plus deleted lines.
-        total: All added plus deleted lines in the diff.
+        changed: Each row's added plus deleted lines, in table order.
 
     Returns:
-        The percent with a % sign, or "0%" when nothing changed.
+        One percent with a % sign per row, or all "0%" when nothing changed.
 
     Example:
-        >>> _share(3, 11)
-        '27%'
+        >>> _shares([5, 3, 5, 5])
+        ['28%', '16%', '28%', '28%']
 
     """
-    return f"{round(100 * changed / total) if total else 0}%"
+    total = sum(changed)
+    if not total:
+        return ["0%"] * len(changed)
+    exact = [100 * lines / total for lines in changed]
+    percents = [int(share) for share in exact]
+    spare = 100 - sum(percents)
+    by_remainder = sorted(
+        range(len(exact)), key=lambda index: percents[index] - exact[index]
+    )
+    for index in by_remainder[:spare]:
+        percents[index] += 1
+    return [f"{percent}%" for percent in percents]

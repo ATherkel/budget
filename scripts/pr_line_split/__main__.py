@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 from scripts.pr_line_split.counting import count_lines
-from scripts.pr_line_split.diff import NotFullContextError, parse_diff
+from scripts.pr_line_split.diff import NoPrefixError, NotFullContextError, parse_diff
 from scripts.pr_line_split.table import footer, format_stacked, format_table
 
 USAGE = (
@@ -45,8 +45,9 @@ def main(argv: list[str]) -> int:
             ``--stack DEFAULT_BRANCH STACK_DIFF_FILE``.
 
     Returns:
-        0 when the table is printed, 1 when a diff isn't full context and
-        2 for wrong arguments.
+        0 when the table is printed, 1 when a diff is empty, isn't full
+        context or its paths lack git's a/ and b/, and 2 for wrong
+        arguments.
 
     """
     if len(argv) not in {1, 4} or argv[1:2] not in ([], ["--stack"]):
@@ -55,11 +56,20 @@ def main(argv: list[str]) -> int:
     head_sha, *stack = argv
     # surrogateescape keeps bytes that aren't UTF-8, so files rebuild exactly.
     diff = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+    if not diff:
+        sys.stderr.write("pr_line_split: no diff on stdin. Did git fail?\n")
+        return 1
     try:
         table = _tables(diff, stack) + footer(head_sha)
     except NotFullContextError as error:
         sys.stderr.write(f"pr_line_split: {error} isn't shown in full context.\n")
         sys.stderr.write(USAGE)
+        return 1
+    except NoPrefixError as error:
+        sys.stderr.write(
+            f"pr_line_split: {error} has no a/ or b/ prefix. Is diff.noprefix"
+            " set? Add --src-prefix=a/ --dst-prefix=b/ to the git diff.\n"
+        )
         return 1
     # Written as bytes: Windows would write text in its code page, which has
     # no minus sign, and with CRLF line endings.
