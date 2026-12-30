@@ -711,6 +711,16 @@ EXAMPLE = re.compile(r"<!-- example start -->\n(.*?)<!-- example end -->", re.DO
 EXAMPLE_SHA = "0cad3869204d2ca7d4ffdd229f78d428a2af2c9a"
 
 
+def _unquoted(block: str) -> str:
+    """Return a README example without its quote marks, as the script prints it.
+
+    Each line must be quoted, so the example reads as a quote in the README.
+    """
+    lines = block.splitlines(keepends=True)
+    assert all(line.startswith(">") for line in lines), "the example isn't quoted"
+    return "".join(line.removeprefix(">").removeprefix(" ") for line in lines)
+
+
 def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     repo.commit(
         "start",
@@ -748,7 +758,7 @@ def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     assert done.returncode == 0, done.stderr
     shown = EXAMPLE.search(README.read_text(encoding="utf-8"))
     assert shown is not None, "the README has no <!-- example start --> block"
-    assert shown[1] == done.stdout
+    assert _unquoted(shown[1]) == done.stdout
 
 
 def test_a_misspelled_placeholder_stops_with_an_error() -> None:
@@ -969,4 +979,4 @@ def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
     assert done.returncode == 0, done.stderr
     shown = STACK_EXAMPLE.search(README.read_text(encoding="utf-8"))
     assert shown is not None, "the README has no <!-- stack example start --> block"
-    assert shown[1] == done.stdout
+    assert _unquoted(shown[1]) == done.stdout
