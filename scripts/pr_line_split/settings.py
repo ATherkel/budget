@@ -116,7 +116,7 @@ FILE_NAMES = (FileName("README.md", "README", Row.OTHER),)
 
 # GitHub colours numbers written as maths; it strips other styling. The
 # table fills <colour> and <text>, for example "+59" in green.
-COLOURED = r"$\color{<colour>}{\textsf{<text>}}$"
+COLOURED = r"$\color{<colour>}{\texttt{<text>}}$"
 ADDED_COLOUR = "green"
 DELETED_COLOUR = "red"
 MINUS = "\N{MINUS SIGN}"
