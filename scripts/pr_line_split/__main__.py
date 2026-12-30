@@ -38,8 +38,9 @@ def main(argv: list[str]) -> int:
         argv: The command-line arguments: only HEAD_SHA.
 
     Returns:
-        0 when the table is printed, 1 when the diff isn't full context or
-        its paths lack git's a/ and b/, and 2 for a wrong number of arguments.
+        0 when the table is printed, 1 when the diff is empty, isn't full
+        context or its paths lack git's a/ and b/, and 2 for a wrong number
+        of arguments.
 
     """
     if len(argv) != 1:
@@ -48,6 +49,9 @@ def main(argv: list[str]) -> int:
     (head_sha,) = argv
     # surrogateescape keeps bytes that aren't UTF-8, so files rebuild exactly.
     diff = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+    if not diff:
+        sys.stderr.write("pr_line_split: no diff on stdin. Did git fail?\n")
+        return 1
     try:
         changes = parse_diff(diff)
     except NotFullContextError as error:
