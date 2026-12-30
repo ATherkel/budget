@@ -549,3 +549,17 @@ def test_each_row_lists_its_file_types_with_the_most_changed_first(
         "Other": "TOML +1 / \N{MINUS SIGN}3<br>Markdown +2 / \N{MINUS SIGN}0",
         "Total": "",
     }
+
+
+def test_a_small_footer_names_the_commit_the_table_is_built_from(
+    repo: Repo,
+) -> None:
+    repo.commit("notes", {"notes.md": "one\n"})
+    short = repo.git("rev-parse", "--short=7", "head").strip()
+    repo.git("checkout", "--quiet", "base")
+
+    done = repo.run("base", "head")
+
+    lines = done.stdout.splitlines()
+    assert lines[-2:] == ["", f"<sub>Built from {short}</sub>"]
+    assert lines[-3].startswith("| **Total** |")
