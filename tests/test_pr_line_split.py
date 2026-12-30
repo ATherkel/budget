@@ -866,3 +866,24 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     assert _lines(_rows(folded)["Code"][1]) == (2, 0)
     assert folded.endswith(f"|  |\n\n</details>\n\n<sub>Built from {head[:7]}</sub>\n")
     assert done.stdout.count("Built from") == 1
+
+
+@pytest.mark.parametrize("stack_diff", [None, b""], ids=["missing", "empty"])
+def test_a_missing_or_empty_stack_diff_stops_with_an_error(
+    repo: Repo, stack_diff: bytes | None
+) -> None:
+    repo.commit("this PR", {"notes.md": "one\n"})
+    # Untracked in the repository, so no test sees another test's file.
+    stack = repo.root / "stack.diff"
+    if stack_diff is not None:
+        stack.write_bytes(stack_diff)
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(f"pr_line_split: no stack diff in {stack}.")
+    assert "Traceback" not in done.stderr
+    assert done.stdout == ""
