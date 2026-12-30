@@ -586,6 +586,25 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
     assert done.stdout == ""
 
 
+def test_a_short_partial_diff_near_the_top_is_not_caught(repo: Repo) -> None:
+    # Known gap: a diff with less context whose only hunk starts at line 1
+    # looks like full context. The docstring's end is cut off, so it counts
+    # as Code. The workflow always passes -U999999, so CI isn't affected.
+    lines = ['"""Module.\n', *[f"Line {number}.\n" for number in range(10)]]
+    repo.commit("start", {"src/a.py": "".join([*lines, '"""\n'])})
+    repo.advance_base()
+    lines[0] = '"""Module docs.\n'
+    repo.commit("edit", {"src/a.py": "".join([*lines, '"""\n'])})
+    plain = repo.git("diff", "base...head").encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+
+    assert done.returncode == 0, done.stderr
+    rows = _rows(done.stdout)
+    assert _lines(rows["Code"][1]) == (1, 1)
+    assert _lines(rows["Docstrings"][1]) == (0, 0)
+
+
 def test_a_file_type_cannot_be_given_the_tests_row() -> None:
     with pytest.raises(ValueError, match="tests folder"):
         FileType(".py", "Python", Row.TESTS)
