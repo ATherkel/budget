@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ARGUMENTS = ("BASE", "HEAD")
+MINUS = "\N{MINUS SIGN}"
 ROWS = ("Code", "Docstrings", "Tests", "Other")
 DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # Fix every diff setting the parser relies on, whatever the caller's config.
@@ -174,13 +175,22 @@ def split(base: str, head: str) -> dict[str, Counter[str]]:
     return counts
 
 
+def _lines_cell(added: int, deleted: int) -> str:
+    """Return a Lines cell: ``+12 / `` then a minus sign and ``3``."""
+    return f"+{added} / {MINUS}{deleted}"
+
+
 def format_table(counts: dict[str, Counter[str]]) -> str:
     """Return the Markdown table of added and deleted lines per row."""
-    lines = ["| Lines | + | - |", "| --- | ---: | ---: |"]
-    lines.extend(f"| {row} | {counts['+'][row]} | {counts['-'][row]} |" for row in ROWS)
-    total_added = sum(counts["+"][row] for row in ROWS)
-    total_deleted = sum(counts["-"][row] for row in ROWS)
-    lines.append(f"| Total | {total_added} | {total_deleted} |")
+    lines = ["| Type | Share | Lines | File types |", "| --- | --- | --- | --- |"]
+    lines.extend(
+        f"| {row} |  | {_lines_cell(counts['+'][row], counts['-'][row])} |  |"
+        for row in ROWS
+    )
+    total = _lines_cell(
+        sum(counts["+"][row] for row in ROWS), sum(counts["-"][row] for row in ROWS)
+    )
+    lines.append(f"| **Total** |  | **{total}** |  |")
     return "\n".join(lines) + "\n"
 
 
