@@ -26,7 +26,8 @@ git diff -U999999 --find-renames main...HEAD |
 find Python docstrings without calling git itself. Always pass it. The script
 refuses a diff that it can tell is partial, but a short diff whose changes are
 all in a file's first few lines looks complete and can count docstrings as
-Code.
+Code. If your git config sets `diff.noprefix`, add
+`--src-prefix=a/ --dst-prefix=b/`; the script stops without them.
 
 ## What you get
 
