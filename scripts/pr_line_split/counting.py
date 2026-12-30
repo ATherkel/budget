@@ -3,10 +3,11 @@
 
 import ast
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from scripts.pr_line_split.diff import diff, merge_base, parse_diff, show
+from scripts.pr_line_split.diff import FileChange
 from scripts.pr_line_split.settings import FILE_TYPES, TESTS_FOLDER, Row
 
 
@@ -32,22 +33,21 @@ class Tally:
         return sorted(found, key=lambda item: (-item[1] - item[2], item[0].casefold()))
 
 
-def count_lines(base: str, head: str) -> Tally:
-    """Count the added and deleted lines of ``base...head`` per row and file type.
+def count_lines(changes: list[FileChange]) -> Tally:
+    """Count the diff's added and deleted lines per row and file type.
 
-    Added lines are judged against HEAD's version of a file, deleted lines
-    against the version where HEAD branched off BASE.
+    Added lines are judged against the new version of a file, deleted lines
+    against the old one.
     """
     tally = Tally()
-    fork = merge_base(base, head)
-    for change in parse_diff(diff(base, head)):
-        tally.added += _count_side(change.new_path, head, change.added)
-        tally.deleted += _count_side(change.old_path, fork, change.deleted)
+    for change in changes:
+        tally.added += _count_side(change.new_path, change.new_source, change.added)
+        tally.deleted += _count_side(change.old_path, change.old_source, change.deleted)
     return tally
 
 
 def _count_side(
-    path: str | None, revision: str, numbers: list[int]
+    path: str | None, source: Callable[[], bytes], numbers: list[int]
 ) -> Counter[tuple[str, str]]:
     """Count one side of a file's changed lines per row and file type."""
     if path is None or not numbers:
@@ -55,7 +55,7 @@ def _count_side(
     kind, row = _file_type(path)
     if row != Row.CODE or kind != "Python":
         return Counter({(row, kind): len(numbers)})
-    docstrings = _docstring_lines(show(revision, path))
+    docstrings = _docstring_lines(source())
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter(
         {

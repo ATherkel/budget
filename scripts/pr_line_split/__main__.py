@@ -1,45 +1,45 @@
 # Copyright 2026 Therkel
-"""Split a pull request's line counts into code, docstrings, tests and other.
+r"""Split a pull request's line counts into code, docstrings, tests and other.
 
-Run as ``uv run python -m scripts.pr_line_split BASE HEAD``. The script reads
-``git diff BASE...HEAD``, the range GitHub shows for a pull request, and prints
-a Markdown table of added and deleted lines per row and file type, with a
-footer naming the HEAD commit.
+Run as::
+
+    git diff -U999999 --find-renames BASE...HEAD \
+        | python -m scripts.pr_line_split HEAD_SHA
+
+``BASE...HEAD`` is the range GitHub shows for a pull request. ``-U999999``
+puts every line of each changed file in the diff, so the script can find
+Python docstrings without calling git. It prints a Markdown table of added and
+deleted lines per row and file type, with a footer naming HEAD_SHA.
 
 The folder holds one file per job:
 
 - ``settings.py``: the rows, the file types and the colours.
-- ``diff.py``: reads the diff and parses it into changed lines per file.
+- ``diff.py``: parses the diff into each file's versions and changed lines.
 - ``counting.py``: which row and file type each changed line belongs to.
 - ``table.py``: the Markdown the PR comment shows.
 """
 
-import subprocess
 import sys
 
 from scripts.pr_line_split.counting import count_lines
+from scripts.pr_line_split.diff import parse_diff
 from scripts.pr_line_split.table import footer, format_table
 
-ARGUMENTS = ("BASE", "HEAD")
+USAGE = (
+    "usage: git diff -U999999 --find-renames BASE...HEAD"
+    " | python -m scripts.pr_line_split HEAD_SHA\n"
+)
 
 
 def main(argv: list[str]) -> int:
-    """Print the line split table for ``git diff BASE...HEAD``."""
-    if len(argv) != len(ARGUMENTS):
-        sys.stderr.write(
-            f"usage: python -m scripts.pr_line_split {' '.join(ARGUMENTS)}\n"
-        )
+    """Print the line split table for the diff on stdin."""
+    if len(argv) != 1:
+        sys.stderr.write(USAGE)
         return 2
-    base, head = argv
-    try:
-        comment = format_table(count_lines(base, head)) + footer(head)
-    except subprocess.CalledProcessError as error:
-        sys.stderr.write(error.stderr.decode("utf-8", "replace"))
-        return 1
-    except FileNotFoundError as error:
-        sys.stderr.write(f"pr_line_split.py: {error}\n")
-        return 1
-    sys.stdout.write(comment)
+    (head_sha,) = argv
+    # surrogateescape keeps bytes that aren't UTF-8, so files rebuild exactly.
+    diff = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+    sys.stdout.write(format_table(count_lines(parse_diff(diff))) + footer(head_sha))
     return 0
 
 

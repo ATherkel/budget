@@ -1,86 +1,34 @@
 # Copyright 2026 Therkel
-"""Read the pull request's diff from git and parse it into changed lines."""
+"""Parse a full-context diff into each file's two versions and changed lines."""
 
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass, field
-from pathlib import Path
-
-# Fix every diff setting the parser relies on, whatever the caller's config.
-DIFF_OPTIONS = (
-    "-U0",
-    "--inter-hunk-context=0",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    "--no-relative",
-    "--no-color",
-    "--no-ext-diff",
-    "--find-renames",
-)
-
-
-def merge_base(base: str, head: str) -> str:
-    """Return the commit where HEAD branched off BASE."""
-    return git("merge-base", "--end-of-options", base, head).decode().strip()
-
-
-def diff(base: str, head: str) -> str:
-    """Return ``git diff BASE...HEAD`` with no context lines."""
-    output = git("diff", *DIFF_OPTIONS, "--end-of-options", f"{base}...{head}")
-    return output.decode("utf-8", "replace")
-
-
-def show(revision: str, path: str) -> bytes:
-    """Return a file's contents at a revision."""
-    return git("show", "--end-of-options", f"{revision}:{path}")
-
-
-def short_sha(revision: str) -> str:
-    """Return a revision's commit as a short SHA."""
-    return git("rev-parse", "--short=7", "--end-of-options", revision).decode().strip()
-
-
-def git(*args: str) -> bytes:
-    """Return the raw output of a git command run in the current directory.
-
-    Every caller puts ``--end-of-options`` before BASE and HEAD, so git reads
-    them as revisions, never as options, whatever they start with.
-    """
-    # Pending owner approval: arguments come from this script and the BASE and
-    # HEAD revisions, run without a shell, which the S603 rule checks.
-    done = subprocess.run(  # noqa: S603
-        [_git_executable(), "-c", "core.quotePath=false", *args],
-        capture_output=True,
-        check=True,
-    )
-    return done.stdout
-
-
-def _git_executable() -> str:
-    """Return the absolute path of the git on PATH, never one in this folder."""
-    found = shutil.which("git")
-    if found is None:
-        message = "git is not on PATH"
-        raise FileNotFoundError(message)
-    return str(Path(found).resolve())
-
-
-@dataclass
-class FileChange:
-    """The changed line numbers of one file in the diff."""
-
-    old_path: str | None = None
-    new_path: str | None = None
-    added: list[int] = field(default_factory=list)
-    deleted: list[int] = field(default_factory=list)
-
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
+@dataclass
+class FileChange:
+    """One file in the diff: its paths, both versions and its changed lines."""
+
+    old_path: str | None = None
+    new_path: str | None = None
+    old_lines: list[str] = field(default_factory=list)
+    new_lines: list[str] = field(default_factory=list)
+    added: list[int] = field(default_factory=list)
+    deleted: list[int] = field(default_factory=list)
+
+    def old_source(self) -> bytes:
+        """Return the file as it was before the change."""
+        return _source(self.old_lines)
+
+    def new_source(self) -> bytes:
+        """Return the file as it is after the change."""
+        return _source(self.new_lines)
+
+
 def parse_diff(text: str) -> list[FileChange]:
-    """Return the changed line numbers of every file in a ``-U0`` diff."""
+    """Return every file in a full-context diff with its changed line numbers."""
     changes: list[FileChange] = []
     # Split on newlines only: a line may hold other line-break characters.
     lines = text.split("\n")
@@ -100,6 +48,11 @@ def parse_diff(text: str) -> list[FileChange]:
     return changes
 
 
+def _source(lines: list[str]) -> bytes:
+    """Join a version's lines back into the file's bytes."""
+    return "".join(f"{line}\n" for line in lines).encode("utf-8", "surrogateescape")
+
+
 def _path(header: str) -> str | None:
     """Return the path in a ``---`` or ``+++`` header, or None for /dev/null."""
     # Git ends the header with a tab when the path holds a space.
@@ -110,20 +63,24 @@ def _path(header: str) -> str | None:
 
 
 def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
-    """Record one hunk's added and deleted line numbers; return the next index."""
+    """Record one hunk's lines and changed line numbers; return the next index."""
     match = HUNK.match(lines[start])
     if match is None:
         return start + 1
-    old_line, old_count = int(match[1]), int(match[2] or "1")
-    new_line, new_count = int(match[3]), int(match[4] or "1")
+    old_count, new_count = int(match[2] or "1"), int(match[4] or "1")
     index = start + 1
     while (old_count or new_count) and index < len(lines):
         line = lines[index]
-        if line.startswith("-"):
-            change.deleted.append(old_line)
-            old_line, old_count = old_line + 1, old_count - 1
-        elif line.startswith("+"):
-            change.added.append(new_line)
-            new_line, new_count = new_line + 1, new_count - 1
+        marker, text = line[:1], line[1:]
+        if marker in {" ", "-"}:
+            change.old_lines.append(text)
+            old_count -= 1
+        if marker in {" ", "+"}:
+            change.new_lines.append(text)
+            new_count -= 1
+        if marker == "-":
+            change.deleted.append(len(change.old_lines))
+        elif marker == "+":
+            change.added.append(len(change.new_lines))
         index += 1
     return index

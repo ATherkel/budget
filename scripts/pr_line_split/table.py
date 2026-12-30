@@ -4,7 +4,6 @@
 import re
 
 from scripts.pr_line_split.counting import Tally
-from scripts.pr_line_split.diff import short_sha
 from scripts.pr_line_split.settings import (
     ADDED_COLOUR,
     COLOURED,
@@ -58,9 +57,9 @@ def format_table(tally: Tally) -> str:
     return "\n".join(lines) + "\n"
 
 
-def footer(head: str) -> str:
+def footer(head_sha: str) -> str:
     """Return a small line naming the commit the table is built from."""
-    return fill(FOOTER, sha=short_sha(head))
+    return fill(FOOTER, sha=head_sha[:7])
 
 
 def _lines_cell(added: int, deleted: int) -> str:
