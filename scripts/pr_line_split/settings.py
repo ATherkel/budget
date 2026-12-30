@@ -44,7 +44,9 @@ FILE_TYPES = (
     FileType(".yml", "YAML", Row.CODE),
 )
 
-# GitHub colours numbers written as maths; it strips other styling.
+# GitHub colours numbers written as maths; it strips other styling. The
+# table fills <colour> and <text>, for example "+59" in green.
+COLOURED = r"$\color{<colour>}{\textsf{<text>}}$"
 ADDED_COLOUR = "green"
 DELETED_COLOUR = "red"
 MINUS = "\N{MINUS SIGN}"

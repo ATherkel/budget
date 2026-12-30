@@ -1,9 +1,36 @@
 # Copyright 2026 Therkel
 """Write the Markdown table and footer the pull request comment shows."""
 
+import re
+
 from scripts.pr_line_split.counting import Tally
 from scripts.pr_line_split.diff import short_sha
-from scripts.pr_line_split.settings import ADDED_COLOUR, DELETED_COLOUR, MINUS, Row
+from scripts.pr_line_split.settings import (
+    ADDED_COLOUR,
+    COLOURED,
+    DELETED_COLOUR,
+    MINUS,
+    Row,
+)
+
+# Each piece of the table, written as it appears. fill() swaps each <name>
+# for its value.
+HEADER = "| Type | Share | Lines | File types |\n| --- | --- | --- | --- |"
+ROW = "| <row> | <share> | <lines> | <file types> |"
+TOTAL = "| **Total** | **100%** | **<lines>** |  |"
+LINES = "<added> / <deleted>"
+FILE_TYPE = "<name> <lines>"
+FILE_TYPE_SEPARATOR = "<br>"
+FOOTER = "\n<sub>Built from <sha></sub>\n"
+
+
+PLACEHOLDER = re.compile(r"<([a-z ]+)>")
+
+
+def fill(template: str, **values: str) -> str:
+    """Return the template with each <name> replaced by its value, in one pass."""
+    named = {name.replace("_", " "): value for name, value in values.items()}
+    return PLACEHOLDER.sub(lambda match: named.get(match[1], match[0]), template)
 
 
 def format_table(tally: Tally) -> str:
@@ -11,35 +38,38 @@ def format_table(tally: Tally) -> str:
     total_added = sum(tally.added.values())
     total_deleted = sum(tally.deleted.values())
     changed = total_added + total_deleted
-    lines = ["| Type | Share | Lines | File types |", "| --- | --- | --- | --- |"]
+    lines = [HEADER]
     for row in Row:
         added, deleted = tally.row(row)
-        kinds = "<br>".join(
-            f"{kind} {_lines_cell(kind_added, kind_deleted)}"
-            for kind, kind_added, kind_deleted in tally.kinds(row)
+        file_types = FILE_TYPE_SEPARATOR.join(
+            fill(FILE_TYPE, name=name, lines=_lines_cell(name_added, name_deleted))
+            for name, name_added, name_deleted in tally.kinds(row)
         )
-        share = _share(added + deleted, changed)
-        lines.append(f"| {row} | {share} | {_lines_cell(added, deleted)} | {kinds} |")
-    total = _lines_cell(total_added, total_deleted)
-    lines.append(f"| **Total** | **100%** | **{total}** |  |")
+        lines.append(
+            fill(
+                ROW,
+                row=row,
+                share=_share(added + deleted, changed),
+                lines=_lines_cell(added, deleted),
+                file_types=file_types,
+            )
+        )
+    lines.append(fill(TOTAL, lines=_lines_cell(total_added, total_deleted)))
     return "\n".join(lines) + "\n"
 
 
 def footer(head: str) -> str:
     """Return a small line naming the commit the table is built from."""
-    return f"\n<sub>Built from {short_sha(head)}</sub>\n"
+    return fill(FOOTER, sha=short_sha(head))
 
 
 def _lines_cell(added: int, deleted: int) -> str:
     """Return a Lines cell: a green ``+12``, `` / `` and a red minus ``3``."""
-    plus = _coloured(ADDED_COLOUR, f"+{added}")
-    minus = _coloured(DELETED_COLOUR, f"{MINUS}{deleted}")
-    return f"{plus} / {minus}"
-
-
-def _coloured(colour: str, text: str) -> str:
-    """Return text that GitHub shows in a colour, written as maths."""
-    return f"$\\color{{{colour}}}{{\\textsf{{{text}}}}}$"
+    return fill(
+        LINES,
+        added=fill(COLOURED, colour=ADDED_COLOUR, text=f"+{added}"),
+        deleted=fill(COLOURED, colour=DELETED_COLOUR, text=f"{MINUS}{deleted}"),
+    )
 
 
 def _share(changed: int, total: int) -> str:
