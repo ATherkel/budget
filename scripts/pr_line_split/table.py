@@ -15,39 +15,47 @@ from scripts.pr_line_split.settings import (
 # Each piece of the table, written as it appears. fill() swaps each <name>
 # for its value.
 HEADER = "| Type | Share | Lines | File types |\n| --- | --- | --- | --- |"
-ROW = "| <row> | <share> | <lines> | <file types> |"
+ROW = "| <row> | <share> | <lines> | <file_types> |"
 TOTAL = "| **Total** | **100%** | **<lines>** |  |"
 LINES = "<added> / <deleted>"
-FILE_TYPE = "<name> <lines>"
+FILE_TYPE = "<file_type> <lines>"
 FILE_TYPE_SEPARATOR = "<br>"
 FOOTER = "\n<sub>Built from <sha></sub>\n"
 
 
-PLACEHOLDER = re.compile(r"<([a-z ]+)>")
+PLACEHOLDER = re.compile(r"<([a-z_]+)>")
+HTML_TAGS = frozenset({"br", "sub"})
 
 
 def fill(template: str, **values: str) -> str:
     """Return the template with each <name> replaced by its value.
 
     Every placeholder is replaced in one pass, so a value that holds ``<br>``
-    or another ``<...>`` is never replaced again. A placeholder with no value
-    stays as it is.
+    or another ``<...>`` is never replaced again. The HTML tags in
+    ``HTML_TAGS`` stay as they are.
 
     Args:
-        template: Text with placeholders, such as ``"<name> <lines>"``.
-        **values: The value for each placeholder. An underscore in a name
-            stands for a space, so ``file_types`` fills ``<file types>``.
+        template: Text with placeholders, such as ``"<file_type> <lines>"``.
+        **values: The value for each placeholder.
 
     Returns:
         The filled-in text.
 
+    Raises:
+        KeyError: A placeholder has no value, so it's probably misspelled.
+
     Example:
-        >>> fill("<name> <lines>", name="YAML", lines="+59 / -0")
+        >>> fill("<file_type> <lines>", file_type="YAML", lines="+59 / -0")
         'YAML +59 / -0'
 
     """
-    named = {name.replace("_", " "): value for name, value in values.items()}
-    return PLACEHOLDER.sub(lambda match: named.get(match[1], match[0]), template)
+
+    def value(match: re.Match[str]) -> str:
+        if match[1] in HTML_TAGS:
+            return match[0]
+        return values[match[1]]
+
+    return PLACEHOLDER.sub(value, template)
 
 
 def format_table(tally: Tally) -> str:
@@ -75,8 +83,8 @@ def format_table(tally: Tally) -> str:
     for row in Row:
         added, deleted = tally.row(row)
         file_types = FILE_TYPE_SEPARATOR.join(
-            fill(FILE_TYPE, name=name, lines=_lines_cell(name_added, name_deleted))
-            for name, name_added, name_deleted in tally.kinds(row)
+            fill(FILE_TYPE, file_type=file_type, lines=_lines_cell(plus, minus))
+            for file_type, plus, minus in tally.file_types(row)
         )
         lines.append(
             fill(

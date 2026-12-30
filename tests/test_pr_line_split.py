@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.pr_line_split.settings import FileType, Row
+from scripts.pr_line_split.table import fill
+
 GIT = shutil.which("git") or "git"
 # The repository ignores the caller's git config, such as signing or hooks.
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,8 +77,11 @@ class Repo:
             done.stderr.decode("utf-8"),
         )
 
-    def comment(self) -> subprocess.CompletedProcess[str]:
-        """Pipe ``git diff`` of base...head into the script, as the workflow does."""
+    def comment(self, sha: str = "") -> subprocess.CompletedProcess[str]:
+        """Pipe ``git diff`` of base...head into the script, as the workflow does.
+
+        The footer names ``sha``, or head's own commit when it is empty.
+        """
         diff = subprocess.run(
             [GIT, *DIFF_COMMAND],
             cwd=self.root,
@@ -83,7 +89,7 @@ class Repo:
             capture_output=True,
             check=True,
         ).stdout
-        return self.run(self.git("rev-parse", "head").strip(), diff=diff)
+        return self.run(sha or self.git("rev-parse", "head").strip(), diff=diff)
 
     def split(self) -> dict[str, tuple[int, int]]:
         """Run the script on base...head and read its table rows."""
@@ -576,3 +582,84 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
     assert "full context" in done.stderr
     assert "-U999999" in done.stderr
     assert done.stdout == ""
+
+
+def test_a_file_type_cannot_be_given_the_tests_row() -> None:
+    with pytest.raises(ValueError, match="tests folder"):
+        FileType(".py", "Python", Row.TESTS)
+
+
+README = ROOT / "scripts" / "pr_line_split" / "README.md"
+EXAMPLE = re.compile(r"<!-- example start -->\n(.*?)<!-- example end -->", re.DOTALL)
+EXAMPLE_SHA = "0cad3869204d2ca7d4ffdd229f78d428a2af2c9a"
+
+
+def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
+    repo.commit(
+        "start",
+        {
+            "notes.md": "# Notes\n\nOld line\n",
+            "src/app.py": "def total(a: int, b: int) -> int:\n    return a + b\n",
+        },
+    )
+    repo.advance_base()
+    repo.commit(
+        "change",
+        {
+            ".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    runs-on: x\n",
+            "notes.md": "# Notes\n\nNew line\nAnother line\n",
+            "src/app.py": (
+                "def total(a: int, b: int) -> int:\n"
+                '    """Add two numbers.\n'
+                "\n"
+                "    Returns:\n"
+                "        The sum.\n"
+                '    """\n'
+                "    # Integers only.\n"
+                "    return a + b\n"
+            ),
+            "tests/test_app.py": (
+                "from app import total\n\n\n"
+                "def test_total() -> None:\n"
+                "    assert total(1, 2) == 3\n"
+            ),
+        },
+    )
+
+    done = repo.comment(EXAMPLE_SHA)
+
+    assert done.returncode == 0, done.stderr
+    shown = EXAMPLE.search(README.read_text(encoding="utf-8"))
+    assert shown is not None, "the README has no <!-- example start --> block"
+    assert shown[1] == done.stdout
+
+
+def test_a_misspelled_placeholder_stops_with_an_error() -> None:
+    with pytest.raises(KeyError, match=r"\bline\b"):
+        fill("<row> | <line>", row="Code", lines="+1 / -0")
+
+
+def test_html_tags_in_a_template_stay_as_they_are() -> None:
+    assert fill("<sub><sha></sub><br>", sha="abc") == "<sub>abc</sub><br>"
+
+
+def test_the_table_is_written_as_utf8_whatever_the_console_uses(repo: Repo) -> None:
+    repo.commit("start", {"a.py": "a = 1\n"})
+    repo.advance_base()
+    repo.commit("change", {"a.py": "a = 2\n"})
+    diff = repo.git(*DIFF_COMMAND).encode("utf-8")
+
+    # Windows writes redirected output in its code page, such as cp1252.
+    done = subprocess.run(
+        [sys.executable, "-m", "scripts.pr_line_split", "0" * 40],
+        cwd=repo.root,
+        env={**ENV, "PYTHONIOENCODING": "cp1252"},
+        input=diff,
+        capture_output=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    assert "\N{MINUS SIGN}1" in done.stdout.decode("utf-8")
+    # Only Windows writes CRLF, so this line can fail only there.
+    assert b"\r\n" not in done.stdout

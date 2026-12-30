@@ -1,2 +1,2 @@
 # Copyright 2026 Therkel
-"""Repository maintenance scripts, run with ``uv run python scripts/<name>.py``."""
+"""Repository maintenance scripts, each run as ``python -m scripts.<name>``."""

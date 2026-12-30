@@ -23,23 +23,29 @@ git diff -U999999 --find-renames main...HEAD |
 ```
 
 `-U999999` puts every line of each changed file in the diff, so the script can
-find Python docstrings without calling git itself. A diff with less context is
-refused.
+find Python docstrings without calling git itself. Always pass it. The script
+refuses a diff that it can tell is partial, but a short diff whose changes are
+all in a file's first few lines looks complete and can count docstrings as
+Code.
 
 ## What you get
 
+<!-- example start -->
 | Type | Share | Lines | File types |
 | --- | --- | --- | --- |
-| Code | 46% | +99 / −5 | YAML +59 / −0<br>Python +40 / −5 |
-| Docstrings | 11% | +25 / −0 | Python +25 / −0 |
-| Tests | 36% | +80 / −2 | Python +80 / −2 |
-| Other | 7% | +12 / −3 | Markdown +12 / −3 |
-| **Total** | **100%** | **+216 / −10** |  |
+| Code | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | YAML $\color{green}{\textsf{+4}}$ / $\color{red}{\textsf{−0}}$<br>Python $\color{green}{\textsf{+1}}$ / $\color{red}{\textsf{−0}}$ |
+| Docstrings | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
+| Tests | 28% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
+| Other | 17% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ | Markdown $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−1}}$ |
+| **Total** | **100%** | **$\color{green}{\textsf{+17}}$ / $\color{red}{\textsf{−1}}$** |  |
 
 <sub>Built from 0cad386</sub>
+<!-- example end -->
 
-In the PR comment, + counts are green and − counts red. The GitHub iOS app
-doesn't render the colours, but github.com does.
+Added counts are green and deleted counts red. The GitHub iOS app doesn't
+render the colours, but github.com does. A test checks that this example is
+the script's real output, so it can't go stale. Shares are rounded to whole percent,
+so they can add up to 99% or 101%.
 
 - **Code:** the code file types below, outside `tests/`. Comments and blank
   lines count.
@@ -61,8 +67,8 @@ FILE_TYPES = (
 )
 ```
 
-Use `Row.OTHER` instead to list it under Other. To change a colour, set
-`ADDED_COLOUR` or `DELETED_COLOUR` to another colour name, such as `"blue"`.
+Use `Row.OTHER` instead to list it under Other. Tests isn't allowed: everything
+under `tests/` counts as Tests, whatever its type.
 
 | File | Job |
 | --- | --- |

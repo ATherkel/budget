@@ -35,6 +35,17 @@ class FileType:
     name: str
     row: Row
 
+    def __post_init__(self) -> None:
+        """Refuse the Tests row, which only the tests folder decides.
+
+        Raises:
+            ValueError: The file type was given ``Row.TESTS``.
+
+        """
+        if self.row is Row.TESTS:
+            message = f"{self.extension}: only the tests folder decides Tests"
+            raise ValueError(message)
+
 
 # Every line of every file under this folder counts as Tests.
 TESTS_FOLDER = "tests/"

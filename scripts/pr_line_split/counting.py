@@ -10,6 +10,9 @@ from pathlib import PurePosixPath
 from scripts.pr_line_split.diff import FileChange
 from scripts.pr_line_split.settings import FILE_TYPES, TESTS_FOLDER, Row
 
+# The nodes that can hold a docstring.
+DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+
 
 @dataclass
 class Tally:
@@ -17,44 +20,47 @@ class Tally:
 
     Attributes:
         added: Added lines per ``(row, file type)``, such as
-            ``("Code", "Python"): 40``.
+            ``(Row.CODE, "Python"): 40``.
         deleted: Deleted lines, keyed the same way.
 
     """
 
-    added: Counter[tuple[str, str]] = field(default_factory=Counter)
-    deleted: Counter[tuple[str, str]] = field(default_factory=Counter)
+    added: Counter[tuple[Row, str]] = field(default_factory=Counter)
+    deleted: Counter[tuple[Row, str]] = field(default_factory=Counter)
 
-    def row(self, row: str) -> tuple[int, int]:
+    def row(self, row: Row) -> tuple[int, int]:
         """Return a row's lines summed over all its file types.
 
         Args:
-            row: The row, such as ``"Code"``.
+            row: The row, such as ``Row.CODE``.
 
         Returns:
             The row's added and deleted lines, such as ``(99, 5)``.
 
         """
-        added = sum(n for (name, _), n in self.added.items() if name == row)
-        deleted = sum(n for (name, _), n in self.deleted.items() if name == row)
+        added = sum(n for (key, _), n in self.added.items() if key == row)
+        deleted = sum(n for (key, _), n in self.deleted.items() if key == row)
         return added, deleted
 
-    def kinds(self, row: str) -> list[tuple[str, int, int]]:
+    def file_types(self, row: Row) -> list[tuple[str, int, int]]:
         """Return a row's file types, the most changed lines first.
 
         Ties are sorted by name, ignoring case.
 
         Args:
-            row: The row, such as ``"Code"``.
+            row: The row, such as ``Row.CODE``.
 
         Returns:
             One ``(file type, added, deleted)`` per type, such as
             ``[("YAML", 59, 0), ("Python", 40, 5)]``.
 
         """
-        names = {kind for (name, kind) in [*self.added, *self.deleted] if name == row}
+        file_types = {
+            file_type for (key, file_type) in [*self.added, *self.deleted] if key == row
+        }
         found = [
-            (kind, self.added[row, kind], self.deleted[row, kind]) for kind in names
+            (file_type, self.added[row, file_type], self.deleted[row, file_type])
+            for file_type in file_types
         ]
         return sorted(found, key=lambda item: (-item[1] - item[2], item[0].casefold()))
 
@@ -81,7 +87,7 @@ def count_lines(changes: list[FileChange]) -> Tally:
 
 def _count_side(
     path: str | None, source: Callable[[], bytes], numbers: list[int]
-) -> Counter[tuple[str, str]]:
+) -> Counter[tuple[Row, str]]:
     """Count one side of a file's changed lines per row and file type.
 
     Only Python code is split further: its docstring lines move to the
@@ -100,15 +106,15 @@ def _count_side(
     """
     if path is None or not numbers:
         return Counter()
-    kind, row = _file_type(path)
-    if row != Row.CODE or kind != "Python":
-        return Counter({(row, kind): len(numbers)})
+    file_type, row = _file_type(path)
+    if row != Row.CODE or file_type != "Python":
+        return Counter({(row, file_type): len(numbers)})
     docstrings = _docstring_lines(source())
     in_docstrings = sum(1 for number in numbers if number in docstrings)
     return Counter(
         {
-            (Row.DOCSTRINGS, kind): in_docstrings,
-            (Row.CODE, kind): len(numbers) - in_docstrings,
+            (Row.DOCSTRINGS, file_type): in_docstrings,
+            (Row.CODE, file_type): len(numbers) - in_docstrings,
         }
     )
 
@@ -136,17 +142,14 @@ def _file_type(path: str) -> tuple[str, Row]:
 
     """
     file = PurePosixPath(path)
-    found = next((kind for kind in FILE_TYPES if kind.extension == file.suffix), None)
-    if found is None:
-        name, row = file.suffix.removeprefix(".") or file.name, Row.OTHER
+    listed = next((each for each in FILE_TYPES if each.extension == file.suffix), None)
+    if listed is None:
+        file_type, row = file.suffix.removeprefix(".") or file.name, Row.OTHER
     else:
-        name, row = found.name, found.row
+        file_type, row = listed.name, listed.row
     if path.startswith(TESTS_FOLDER):
         row = Row.TESTS
-    return name, row
-
-
-DOCUMENTED = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+    return file_type, row
 
 
 def _docstring_lines(source: bytes) -> set[int]:
