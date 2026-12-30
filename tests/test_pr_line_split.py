@@ -506,6 +506,47 @@ def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> Non
     }
 
 
+def test_rounded_shares_add_up_to_100_percent(repo: Repo) -> None:
+    # 5, 3, 5 and 5 of 18 lines round to 28 + 17 + 28 + 28 = 101. The largest
+    # remainders get the spare points, so Docstrings' 16.7 rounds down.
+    repo.commit(
+        "change",
+        {
+            "src/code.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+            "src/doc.py": '"""One.\n\nTwo."""\n',
+            "tests/test_a.py": "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+            "notes.md": "a\nb\nc\nd\ne\n",
+        },
+    )
+
+    done = repo.comment()
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "28%",
+        "Docstrings": "16%",
+        "Tests": "28%",
+        "Other": "28%",
+        "Total": "**100%**",
+    }
+
+
+def test_a_table_with_no_changed_lines_shows_0_percent(repo: Repo) -> None:
+    (repo.root / "logo.png").write_bytes(b"\x89PNG\x00\x01\x02")
+    repo.commit("logo", {})
+
+    done = repo.comment()
+
+    shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
+    assert shares == {
+        "Code": "0%",
+        "Docstrings": "0%",
+        "Tests": "0%",
+        "Other": "0%",
+        "Total": "**0%**",
+    }
+
+
 def test_each_row_lists_its_file_types_with_the_most_changed_first(
     repo: Repo,
 ) -> None:
