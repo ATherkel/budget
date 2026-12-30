@@ -687,3 +687,25 @@ def test_extensions_ignore_case(repo: Repo) -> None:
         "Markdown +1 / \N{MINUS SIGN}0",
     ]
     assert rows["Other"][2] == "<br>".join(other_types)
+
+
+def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
+    repo.commit(
+        "files",
+        {
+            "README.md": "# Title\n\nText\n",
+            "scripts/tool/readme.MD": "# Tool\n",
+            "docs/guide.md": "# Guide\n\nStep 1\n",
+            "tests/README.md": "# Tests\n",
+        },
+    )
+
+    done = repo.comment()
+
+    rows = _rows(done.stdout)
+    other_types = [
+        "README +4 / \N{MINUS SIGN}0",
+        "Markdown, not README +3 / \N{MINUS SIGN}0",
+    ]
+    assert rows["Other"][2] == "<br>".join(other_types)
+    assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
