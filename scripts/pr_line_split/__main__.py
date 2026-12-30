@@ -31,6 +31,9 @@ USAGE = (
     " | python -m scripts.pr_line_split HEAD_SHA"
     " [--stack DEFAULT_BRANCH STACK_DIFF_FILE]\n"
 )
+PREFIX_HINT = (
+    "Is diff.noprefix set? Add --src-prefix=a/ --dst-prefix=b/ to the git diff."
+)
 
 
 def main(argv: list[str]) -> int:
@@ -67,8 +70,7 @@ def main(argv: list[str]) -> int:
         return 1
     except NoPrefixError as error:
         sys.stderr.write(
-            f"pr_line_split: {error} has no a/ or b/ prefix. Is diff.noprefix"
-            " set? Add --src-prefix=a/ --dst-prefix=b/ to the git diff.\n"
+            f"pr_line_split: {error} has no a/ or b/ prefix. {PREFIX_HINT}\n"
         )
         return 1
     except StackDiffError as error:
@@ -91,8 +93,8 @@ def _tables(diff: str, stack: list[str]) -> str:
         The tables, without the footer.
 
     Raises:
-        StackDiffError: The stack diff file is missing, unreadable or not
-            full context.
+        StackDiffError: The stack diff file is missing, unreadable, not
+            full context or without git's a/ and b/.
 
     """
     tally = count_lines(parse_diff(diff))
@@ -110,6 +112,9 @@ def _tables(diff: str, stack: list[str]) -> str:
         stack_changes = parse_diff(stack_diff.decode("utf-8", "surrogateescape"))
     except NotFullContextError as error:
         message = f"{error} isn't shown in full context in {stack_file}."
+        raise StackDiffError(message) from error
+    except NoPrefixError as error:
+        message = f"{error} has no a/ or b/ prefix in {stack_file}. {PREFIX_HINT}"
         raise StackDiffError(message) from error
     return format_stacked(tally, count_lines(stack_changes), default_branch)
 
