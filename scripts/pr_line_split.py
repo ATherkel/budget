@@ -114,17 +114,6 @@ def parse_diff(text: str) -> list[FileChange]:
     return changes
 
 
-def _row(path: str | None) -> str:
-    """Return the row a file's lines count in, judged by its path alone."""
-    if path is None:
-        return "Other"
-    if path.startswith("tests/"):
-        return "Tests"
-    if path.endswith(".py"):
-        return "Code"
-    return "Other"
-
-
 def _docstring_lines(source: bytes) -> set[int]:
     """Return the line numbers of the module, class and function docstrings.
 
@@ -152,7 +141,31 @@ def _docstring_lines(source: bytes) -> set[int]:
 
 # A changed line's place in the table: its row and the type of its file.
 Key = tuple[str, str]
-FILE_TYPES = {".md": "Markdown", ".py": "Python", ".toml": "TOML"}
+FILE_TYPES = {
+    ".css": "CSS",
+    ".html": "HTML",
+    ".js": "JavaScript",
+    ".md": "Markdown",
+    ".ps1": "PowerShell",
+    ".psm1": "PowerShell",
+    ".py": "Python",
+    ".sh": "Shell",
+    ".sql": "SQL",
+    ".toml": "TOML",
+    ".yaml": "YAML",
+    ".yml": "YAML",
+}
+# Outside tests/, these file types are code; every other type is Other.
+CODE_TYPES = {
+    "CSS",
+    "HTML",
+    "JavaScript",
+    "PowerShell",
+    "Python",
+    "Shell",
+    "SQL",
+    "YAML",
+}
 
 
 def _file_type(path: str) -> str:
@@ -161,12 +174,22 @@ def _file_type(path: str) -> str:
     return FILE_TYPES.get(suffix, suffix.removeprefix(".") or PurePosixPath(path).name)
 
 
+def _row(path: str, kind: str) -> str:
+    """Return the row a file's lines count in, before docstrings are split off."""
+    if path.startswith("tests/"):
+        return "Tests"
+    if kind in CODE_TYPES:
+        return "Code"
+    return "Other"
+
+
 def _count(path: str | None, revision: str, numbers: list[int]) -> Counter[Key]:
     """Count one side of a file's changed lines per row and file type."""
     if path is None or not numbers:
         return Counter()
-    row, kind = _row(path), _file_type(path)
-    if row != "Code":
+    kind = _file_type(path)
+    row = _row(path, kind)
+    if row != "Code" or kind != "Python":
         return Counter({(row, kind): len(numbers)})
     docstrings = _docstring_lines(git("show", "--end-of-options", f"{revision}:{path}"))
     in_docstrings = sum(1 for number in numbers if number in docstrings)
@@ -208,7 +231,8 @@ def _file_types_cell(row: str, counts: dict[str, Counter[Key]]) -> str:
     added, deleted = counts["+"], counts["-"]
     kinds = {kind for (name, kind) in [*added, *deleted] if name == row}
     ordered = sorted(
-        kinds, key=lambda kind: (-added[row, kind] - deleted[row, kind], kind)
+        kinds,
+        key=lambda kind: (-added[row, kind] - deleted[row, kind], kind.casefold()),
     )
     return "<br>".join(
         f"{kind} {_lines_cell(added[row, kind], deleted[row, kind])}"
