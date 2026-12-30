@@ -51,6 +51,36 @@ Code share. A PR higher in the stack keeps the old total until it is pushed
 again, and after a squash merge of a lower PR its lines can count twice until
 the PRs above are rebased.
 
+For a stack where the lower PR adds a small Python function and its test, and
+this PR adds three lines of notes, the comment reads:
+
+<!-- stack example start -->
+**This PR**
+
+| Type | Share | Lines | File types |
+| --- | --- | --- | --- |
+| Code | 0% | $\color{green}{\textsf{+0}}$ / $\color{red}{\textsf{−0}}$ |  |
+| Docstrings | 0% | $\color{green}{\textsf{+0}}$ / $\color{red}{\textsf{−0}}$ |  |
+| Tests | 0% | $\color{green}{\textsf{+0}}$ / $\color{red}{\textsf{−0}}$ |  |
+| Other | 100% | $\color{green}{\textsf{+3}}$ / $\color{red}{\textsf{−0}}$ | Markdown, not README $\color{green}{\textsf{+3}}$ / $\color{red}{\textsf{−0}}$ |
+| **Total** | **100%** | **$\color{green}{\textsf{+3}}$ / $\color{red}{\textsf{−0}}$** |  |
+
+<details>
+<summary>Whole stack up to here, against main: $\color{green}{\textsf{+11}}$ / $\color{red}{\textsf{−0}}$, 18% code</summary>
+
+| Type | Share | Lines | File types |
+| --- | --- | --- | --- |
+| Code | 18% | $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+2}}$ / $\color{red}{\textsf{−0}}$ |
+| Docstrings | 9% | $\color{green}{\textsf{+1}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+1}}$ / $\color{red}{\textsf{−0}}$ |
+| Tests | 46% | $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ | Python $\color{green}{\textsf{+5}}$ / $\color{red}{\textsf{−0}}$ |
+| Other | 27% | $\color{green}{\textsf{+3}}$ / $\color{red}{\textsf{−0}}$ | Markdown, not README $\color{green}{\textsf{+3}}$ / $\color{red}{\textsf{−0}}$ |
+| **Total** | **100%** | **$\color{green}{\textsf{+11}}$ / $\color{red}{\textsf{−0}}$** |  |
+
+</details>
+
+<sub>Built from 0cad386</sub>
+<!-- stack example end -->
+
 ## What we get
 
 <!-- example start -->
