@@ -631,8 +631,7 @@ def test_the_readme_example_is_the_scripts_output(repo: Repo) -> None:
     assert done.returncode == 0, done.stderr
     shown = EXAMPLE.search(README.read_text(encoding="utf-8"))
     assert shown is not None, "the README has no <!-- example start --> block"
-    # Windows writes the script's newlines as CRLF; the README uses LF.
-    assert shown[1] == done.stdout.replace("\r\n", "\n")
+    assert shown[1] == done.stdout
 
 
 def test_a_misspelled_placeholder_stops_with_an_error() -> None:
