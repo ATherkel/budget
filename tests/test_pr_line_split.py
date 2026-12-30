@@ -843,7 +843,7 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
     repo.git("branch", "lower", "refs/heads/head")
     repo.commit("this PR", {"notes.md": "one\n"})
-    stack = repo.root.parent / "stack.diff"
+    stack = repo.root / "stack.diff"
     stack.write_bytes(_full_diff(repo, "base...head"))
     head = repo.git("rev-parse", "head").strip()
 
