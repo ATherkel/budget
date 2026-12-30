@@ -71,8 +71,8 @@ def main(argv: list[str]) -> int:
             " set? Add --src-prefix=a/ --dst-prefix=b/ to the git diff.\n"
         )
         return 1
-    except NoStackDiffError as error:
-        sys.stderr.write(f"pr_line_split: no stack diff in {error}. Did git fail?\n")
+    except StackDiffError as error:
+        sys.stderr.write(f"pr_line_split: {error}\n")
         return 1
     # Written as bytes: Windows would write text in its code page, which has
     # no minus sign, and with CRLF line endings.
@@ -91,7 +91,8 @@ def _tables(diff: str, stack: list[str]) -> str:
         The tables, without the footer.
 
     Raises:
-        NoStackDiffError: The stack diff file is missing or empty.
+        StackDiffError: The stack diff file is missing, empty or not full
+            context.
 
     """
     tally = count_lines(parse_diff(diff))
@@ -103,13 +104,18 @@ def _tables(diff: str, stack: list[str]) -> str:
     except FileNotFoundError:
         stack_diff = b""
     if not stack_diff:
-        raise NoStackDiffError(stack_file)
-    stack_tally = count_lines(parse_diff(stack_diff.decode("utf-8", "surrogateescape")))
-    return format_stacked(tally, stack_tally, default_branch)
+        message = f"no stack diff in {stack_file}. Did git fail?"
+        raise StackDiffError(message)
+    try:
+        stack_changes = parse_diff(stack_diff.decode("utf-8", "surrogateescape"))
+    except NotFullContextError as error:
+        message = f"{error} isn't shown in full context in {stack_file}."
+        raise StackDiffError(message) from error
+    return format_stacked(tally, count_lines(stack_changes), default_branch)
 
 
-class NoStackDiffError(Exception):
-    """The ``--stack`` diff file is missing or empty; its path is the message."""
+class StackDiffError(Exception):
+    """The ``--stack`` diff file can't be counted; the message says why."""
 
 
 if __name__ == "__main__":
