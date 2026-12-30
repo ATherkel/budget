@@ -711,3 +711,43 @@ def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
     ]
     assert rows["Other"][2] == "<br>".join(other_types)
     assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
+
+
+def _full_diff(repo: Repo, commits: str) -> bytes:
+    """Return the full-context diff of a three-dot range, as the workflow runs it."""
+    return subprocess.run(
+        [GIT, *DIFF_COMMAND[:-1], commits],
+        cwd=repo.root,
+        env=ENV,
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
+    repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": "one\n"})
+    stack = repo.root.parent / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+    head = repo.git("rev-parse", "head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+    )
+
+    assert done.returncode == 0, done.stderr
+    this_pr, folded = done.stdout.split("<details>\n")
+    assert this_pr.startswith("**This PR**\n\n| Type |")
+    assert this_pr.endswith("|  |\n\n")
+    assert _lines(_rows(this_pr)["Total"][1]) == (1, 0)
+    assert _lines(_rows(this_pr)["Code"][1]) == (0, 0)
+    summary = (
+        "<summary>Whole stack up to here, against main: "
+        "+3 / \N{MINUS SIGN}0, 67% code</summary>\n\n| Type |"
+    )
+    assert folded.startswith(summary)
+    assert _lines(_rows(folded)["Total"][1]) == (3, 0)
+    assert _lines(_rows(folded)["Code"][1]) == (2, 0)
+    assert folded.endswith(f"|  |\n\n</details>\n\n<sub>Built from {head[:7]}</sub>\n")
+    assert done.stdout.count("Built from") == 1
