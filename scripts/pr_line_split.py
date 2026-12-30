@@ -180,17 +180,25 @@ def _lines_cell(added: int, deleted: int) -> str:
     return f"+{added} / {MINUS}{deleted}"
 
 
+def _share(changed: int, total: int) -> str:
+    """Return ``changed`` as a whole percent of ``total`` changed lines."""
+    return f"{round(100 * changed / total) if total else 0}%"
+
+
 def format_table(counts: dict[str, Counter[str]]) -> str:
     """Return the Markdown table of added and deleted lines per row."""
+    added, deleted = counts["+"], counts["-"]
+    total = sum(added[row] + deleted[row] for row in ROWS)
     lines = ["| Type | Share | Lines | File types |", "| --- | --- | --- | --- |"]
     lines.extend(
-        f"| {row} |  | {_lines_cell(counts['+'][row], counts['-'][row])} |  |"
+        f"| {row} | {_share(added[row] + deleted[row], total)} "
+        f"| {_lines_cell(added[row], deleted[row])} |  |"
         for row in ROWS
     )
-    total = _lines_cell(
-        sum(counts["+"][row] for row in ROWS), sum(counts["-"][row] for row in ROWS)
+    lines_total = _lines_cell(
+        sum(added[row] for row in ROWS), sum(deleted[row] for row in ROWS)
     )
-    lines.append(f"| **Total** |  | **{total}** |  |")
+    lines.append(f"| **Total** | **100%** | **{lines_total}** |  |")
     return "\n".join(lines) + "\n"
 
 
