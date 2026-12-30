@@ -1,6 +1,6 @@
 # Budget
 
-A Python-first, self-hostable household budget platform. An immutable
+A Python-first, self-hostable household budget platform (demo edit). An immutable
 Bronze → Silver → Gold pipeline keeps reports independent of bank and import
 format.
 

@@ -82,7 +82,7 @@ def committed_code_version(profile: Profile) -> str | None:
 def _git(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str] | None:
     """Run one fixed Git command in `cwd`, or return None when it cannot run.
 
-    Every command is chosen by this module's own callers and fixed, never built
+    Every command is chosen by this module's callers (demo edit), never built
     from input, and runs without a shell through the absolute executable
     `shutil.which` found.
     """
@@ -91,8 +91,6 @@ def _git(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str] | None:
         return None
     executable = str(Path(found).resolve())
     try:
-        # Owner-approved: fixed internal arguments, an absolute executable and
-        # no shell, which is what the S603 untrusted-input rule checks.
         return subprocess.run(  # noqa: S603
             [executable, *arguments],
             cwd=cwd,

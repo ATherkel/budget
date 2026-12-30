@@ -1,0 +1,6 @@
+# Demo only.
+envelopes:
+  - name: Food
+    limit: 4000
+  - name: Transport
+    limit: 900
