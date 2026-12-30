@@ -24,14 +24,15 @@ FOOTER = "\n<sub>Built from <sha></sub>\n"
 
 
 PLACEHOLDER = re.compile(r"<([a-z ]+)>")
+HTML_TAGS = frozenset({"br", "sub"})
 
 
 def fill(template: str, **values: str) -> str:
     """Return the template with each <name> replaced by its value.
 
     Every placeholder is replaced in one pass, so a value that holds ``<br>``
-    or another ``<...>`` is never replaced again. A placeholder with no value
-    stays as it is.
+    or another ``<...>`` is never replaced again. The HTML tags in
+    ``HTML_TAGS`` stay as they are.
 
     Args:
         template: Text with placeholders, such as ``"<name> <lines>"``.
@@ -41,13 +42,22 @@ def fill(template: str, **values: str) -> str:
     Returns:
         The filled-in text.
 
+    Raises:
+        KeyError: A placeholder has no value, so it's probably misspelled.
+
     Example:
         >>> fill("<name> <lines>", name="YAML", lines="+59 / -0")
         'YAML +59 / -0'
 
     """
     named = {name.replace("_", " "): value for name, value in values.items()}
-    return PLACEHOLDER.sub(lambda match: named.get(match[1], match[0]), template)
+
+    def value(match: re.Match[str]) -> str:
+        if match[1] in HTML_TAGS:
+            return match[0]
+        return named[match[1]]
+
+    return PLACEHOLDER.sub(value, template)
 
 
 def format_table(tally: Tally) -> str:
