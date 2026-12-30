@@ -6,7 +6,13 @@ from enum import StrEnum
 
 
 class Row(StrEnum):
-    """The table's rows, top to bottom."""
+    """The table's rows, top to bottom.
+
+    Example:
+        >>> [str(row) for row in Row]
+        ['Code', 'Docstrings', 'Tests', 'Other']
+
+    """
 
     CODE = "Code"
     DOCSTRINGS = "Docstrings"
@@ -16,7 +22,14 @@ class Row(StrEnum):
 
 @dataclass(frozen=True)
 class FileType:
-    """A file extension, its name in the table and the row its lines count in."""
+    """A file extension, its name in the table and the row its lines count in.
+
+    Attributes:
+        extension: The extension with its dot, such as ``".yml"``.
+        name: The name the File types column shows, such as ``"YAML"``.
+        row: The row its lines count in outside ``TESTS_FOLDER``.
+
+    """
 
     extension: str
     name: str

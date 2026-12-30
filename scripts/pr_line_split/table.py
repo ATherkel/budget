@@ -27,13 +27,47 @@ PLACEHOLDER = re.compile(r"<([a-z ]+)>")
 
 
 def fill(template: str, **values: str) -> str:
-    """Return the template with each <name> replaced by its value, in one pass."""
+    """Return the template with each <name> replaced by its value.
+
+    Every placeholder is replaced in one pass, so a value that holds ``<br>``
+    or another ``<...>`` is never replaced again. A placeholder with no value
+    stays as it is.
+
+    Args:
+        template: Text with placeholders, such as ``"<name> <lines>"``.
+        **values: The value for each placeholder. An underscore in a name
+            stands for a space, so ``file_types`` fills ``<file types>``.
+
+    Returns:
+        The filled-in text.
+
+    Example:
+        >>> fill("<name> <lines>", name="YAML", lines="+59 / -0")
+        'YAML +59 / -0'
+
+    """
     named = {name.replace("_", " "): value for name, value in values.items()}
     return PLACEHOLDER.sub(lambda match: named.get(match[1], match[0]), template)
 
 
 def format_table(tally: Tally) -> str:
-    """Return the Markdown table of added and deleted lines per row."""
+    """Return the Markdown table of added and deleted lines per row.
+
+    Args:
+        tally: The counts from ``counting.count_lines``.
+
+    Returns:
+        The table, one row per ``settings.Row`` and a bold Total row, such as::
+
+            | Type | Share | Lines | File types |
+            | --- | --- | --- | --- |
+            | Code | 46% | +99 / -5 | YAML +59 / -0<br>Python +40 / -5 |
+            ...
+            | **Total** | **100%** | **+216 / -10** |  |
+
+        Each number is coloured as ``_lines_cell`` shows.
+
+    """
     total_added = sum(tally.added.values())
     total_deleted = sum(tally.deleted.values())
     changed = total_added + total_deleted
@@ -58,12 +92,40 @@ def format_table(tally: Tally) -> str:
 
 
 def footer(head_sha: str) -> str:
-    """Return a small line naming the commit the table is built from."""
+    """Return a small line naming the commit the table is built from.
+
+    GitHub links the short SHA to the commit.
+
+    Args:
+        head_sha: The pull request's head commit.
+
+    Returns:
+        A blank line, so the footer isn't read as a table row, then the footer.
+
+    Example:
+        ``footer("0cad3869204d2ca7d4ffdd229f78d428a2af2c9a")`` returns a blank
+        line and ``<sub>Built from 0cad386</sub>``.
+
+    """
     return fill(FOOTER, sha=head_sha[:7])
 
 
 def _lines_cell(added: int, deleted: int) -> str:
-    """Return a Lines cell: a green ``+12``, `` / `` and a red minus ``3``."""
+    r"""Return a Lines cell: added lines in green, deleted lines in red.
+
+    Args:
+        added: Added lines.
+        deleted: Deleted lines.
+
+    Returns:
+        The cell, written with ``settings.COLOURED``.
+
+    Example:
+        ``_lines_cell(59, 0)`` returns, with ``settings.MINUS`` before the 0::
+
+            $\color{green}{\textsf{+59}}$ / $\color{red}{\textsf{-0}}$
+
+    """
     return fill(
         LINES,
         added=fill(COLOURED, colour=ADDED_COLOUR, text=f"+{added}"),
@@ -72,5 +134,18 @@ def _lines_cell(added: int, deleted: int) -> str:
 
 
 def _share(changed: int, total: int) -> str:
-    """Return ``changed`` as a whole percent of ``total`` changed lines."""
+    """Return a row's share of all changed lines as a whole percent.
+
+    Args:
+        changed: The row's added plus deleted lines.
+        total: All added plus deleted lines in the diff.
+
+    Returns:
+        The percent with a % sign, or "0%" when nothing changed.
+
+    Example:
+        >>> _share(3, 11)
+        '27%'
+
+    """
     return f"{round(100 * changed / total) if total else 0}%"

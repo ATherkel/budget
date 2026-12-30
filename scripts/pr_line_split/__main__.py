@@ -32,7 +32,16 @@ USAGE = (
 
 
 def main(argv: list[str]) -> int:
-    """Print the line split table for the diff on stdin."""
+    """Print the line split table for the diff on stdin.
+
+    Args:
+        argv: The command-line arguments: only HEAD_SHA.
+
+    Returns:
+        0 when the table is printed, 1 when the diff isn't full context and
+        2 for a wrong number of arguments.
+
+    """
     if len(argv) != 1:
         sys.stderr.write(USAGE)
         return 2

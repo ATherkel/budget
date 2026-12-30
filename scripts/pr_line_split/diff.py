@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 
 
 class NotFullContextError(ValueError):
-    """The diff shows only part of a file, so docstrings can't be found."""
+    """The diff shows only part of a file, so its docstrings can't be found.
+
+    The message is the file's path.
+    """
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -14,7 +17,18 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 @dataclass
 class FileChange:
-    """One file in the diff: its paths, both versions and its changed lines."""
+    """One file in the diff: its paths, both versions and its changed lines.
+
+    Attributes:
+        old_path: The path before the change, or None for a new file.
+        new_path: The path after the change, or None for a deleted file.
+        old_lines: Every line of the file before the change.
+        new_lines: Every line of the file after the change.
+        added: The 1-based numbers in ``new_lines`` of the added lines.
+        deleted: The 1-based numbers in ``old_lines`` of the deleted lines.
+        hunks: How many hunks the file has. A full-context diff has one.
+
+    """
 
     old_path: str | None = None
     new_path: str | None = None
@@ -25,16 +39,38 @@ class FileChange:
     hunks: int = 0
 
     def old_source(self) -> bytes:
-        """Return the file as it was before the change."""
+        """Return the file as it was before the change.
+
+        Returns:
+            The old version's bytes, as git stored them.
+
+        """
         return _source(self.old_lines)
 
     def new_source(self) -> bytes:
-        """Return the file as it is after the change."""
+        """Return the file as it is after the change.
+
+        Returns:
+            The new version's bytes, as git stored them.
+
+        """
         return _source(self.new_lines)
 
 
 def parse_diff(text: str) -> list[FileChange]:
-    """Return every file in a full-context diff with its changed line numbers."""
+    """Return every file in a full-context diff with its changed line numbers.
+
+    Args:
+        text: The output of ``git diff -U999999 --find-renames BASE...HEAD``.
+
+    Returns:
+        One FileChange per file. A binary file or a pure rename has no lines.
+
+    Raises:
+        NotFullContextError: A file has more than one hunk, or a hunk that
+            doesn't start at its first line.
+
+    """
     changes: list[FileChange] = []
     # Split on newlines only: a line may hold other line-break characters.
     lines = text.split("\n")
@@ -55,12 +91,32 @@ def parse_diff(text: str) -> list[FileChange]:
 
 
 def _source(lines: list[str]) -> bytes:
-    """Join a version's lines back into the file's bytes."""
+    """Join a version's lines back into the file's bytes.
+
+    Args:
+        lines: The lines without their newlines.
+
+    Returns:
+        The bytes, with any byte that wasn't UTF-8 restored.
+
+    """
     return "".join(f"{line}\n" for line in lines).encode("utf-8", "surrogateescape")
 
 
 def _path(header: str) -> str | None:
-    """Return the path in a ``---`` or ``+++`` header, or None for /dev/null."""
+    """Return the path in a ``---`` or ``+++`` header.
+
+    Args:
+        header: The header line, such as ``"+++ b/src/budget/cli.py"``.
+
+    Returns:
+        The path without git's ``a/`` or ``b/``, or None for ``/dev/null``.
+
+    Example:
+        >>> _path("+++ b/src/budget/cli.py")
+        'src/budget/cli.py'
+
+    """
     # Git ends the header with a tab when the path holds a space.
     name = header[4:].removesuffix("\t")
     if name == "/dev/null":
@@ -69,7 +125,21 @@ def _path(header: str) -> str | None:
 
 
 def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
-    """Record one hunk's lines and changed line numbers; return the next index."""
+    """Record one hunk's lines and changed line numbers.
+
+    Args:
+        lines: Every line of the diff.
+        start: The index of the hunk's ``@@`` line.
+        change: The file the hunk belongs to; it gets the lines.
+
+    Returns:
+        The index of the first line after the hunk.
+
+    Raises:
+        NotFullContextError: This is the file's second hunk, or it doesn't
+            start at the file's first line.
+
+    """
     match = HUNK.match(lines[start])
     if match is None:
         return start + 1
@@ -94,7 +164,17 @@ def _read_hunk(lines: list[str], start: int, change: FileChange) -> int:
 
 
 def _check_full_context(match: re.Match[str], change: FileChange) -> None:
-    """Refuse a hunk that a full-context diff could not hold."""
+    """Refuse a hunk that a full-context diff could not hold.
+
+    Args:
+        match: The hunk's ``@@`` line, matched by ``HUNK``.
+        change: The file the hunk belongs to; its hunk count goes up by one.
+
+    Raises:
+        NotFullContextError: This is the file's second hunk, or it doesn't
+            start at the file's first line.
+
+    """
     # A full-context diff shows each file as one hunk from its first line.
     change.hunks += 1
     if change.hunks > 1 or int(match[1]) > 1 or int(match[3]) > 1:
