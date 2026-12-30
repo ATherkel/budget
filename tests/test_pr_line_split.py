@@ -930,3 +930,43 @@ def test_a_stack_diff_without_full_context_is_refused_by_its_file(
         f"pr_line_split: src/long.py isn't shown in full context in {stack}."
     )
     assert done.stdout == ""
+
+
+STACK_EXAMPLE = re.compile(
+    r"<!-- stack example start -->\n(.*?)<!-- stack example end -->", re.DOTALL
+)
+
+
+def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
+    repo.commit(
+        "lower PR",
+        {
+            "src/app.py": (
+                "def total(a: int, b: int) -> int:\n"
+                '    """Add two numbers."""\n'
+                "    return a + b\n"
+            ),
+            "tests/test_app.py": (
+                "from app import total\n\n\n"
+                "def test_total() -> None:\n"
+                "    assert total(1, 2) == 3\n"
+            ),
+        },
+    )
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": "# Notes\n\nHow to add numbers.\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+
+    done = repo.run(
+        EXAMPLE_SHA,
+        "--stack",
+        "main",
+        str(stack),
+        diff=_full_diff(repo, "lower...head"),
+    )
+
+    assert done.returncode == 0, done.stderr
+    shown = STACK_EXAMPLE.search(README.read_text(encoding="utf-8"))
+    assert shown is not None, "the README has no <!-- stack example start --> block"
+    assert shown[1] == done.stdout
