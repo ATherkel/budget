@@ -12,8 +12,14 @@ import pytest
 
 GIT = shutil.which("git") or "git"
 # The repository ignores the caller's git config, such as signing or hooks.
-ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "pr_line_split.py"
+ROOT = Path(__file__).resolve().parent.parent
+# The script runs as `python -m scripts.pr_line_split` from the repository root.
+ENV = {
+    **os.environ,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "PYTHONPATH": str(ROOT),
+}
 
 
 class Repo:
@@ -51,24 +57,43 @@ class Repo:
         """Move the base branch to the current commit, as if it were merged."""
         self.git("branch", "--force", "base", "HEAD")
 
-    def run(
-        self, *args: str, folder: str = "", env: dict[str, str] | None = None
-    ) -> subprocess.CompletedProcess[str]:
-        """Run the script with arguments from a folder of the repository."""
-        return subprocess.run(
-            [sys.executable, str(SCRIPT), *args],
-            cwd=self.root / folder,
-            env=ENV if env is None else env,
+    def run(self, *args: str, diff: bytes = b"") -> subprocess.CompletedProcess[str]:
+        """Run the script with arguments, feeding it a diff on stdin."""
+        done = subprocess.run(
+            [sys.executable, "-m", "scripts.pr_line_split", *args],
+            cwd=self.root,
+            env=ENV,
+            input=diff,
             capture_output=True,
-            text=True,
             check=False,
         )
+        return subprocess.CompletedProcess(
+            done.args,
+            done.returncode,
+            done.stdout.decode("utf-8"),
+            done.stderr.decode("utf-8"),
+        )
 
-    def split(self, folder: str = "") -> dict[str, tuple[int, int]]:
-        """Run the script on base...head from a folder and read its table rows."""
-        done = self.run("base", "head", folder=folder)
+    def comment(self) -> subprocess.CompletedProcess[str]:
+        """Pipe ``git diff`` of base...head into the script, as the workflow does."""
+        diff = subprocess.run(
+            [GIT, *DIFF_COMMAND],
+            cwd=self.root,
+            env=ENV,
+            capture_output=True,
+            check=True,
+        ).stdout
+        return self.run(self.git("rev-parse", "head").strip(), diff=diff)
+
+    def split(self) -> dict[str, tuple[int, int]]:
+        """Run the script on base...head and read its table rows."""
+        done = self.comment()
         assert done.returncode == 0, done.stderr
         return {name: _lines(cells[1]) for name, cells in _rows(done.stdout).items()}
+
+
+# The command the workflow pipes into the script.
+DIFF_COMMAND = ("diff", "-U999999", "--find-renames", "base...head")
 
 
 # A Lines cell reads "+N / <minus sign>N"; colour markup may wrap each number.
@@ -103,7 +128,7 @@ HEADER = ("Type", "Share", "Lines", "File types")
 def test_the_table_has_type_share_lines_and_file_type_columns(repo: Repo) -> None:
     repo.commit("notes", {"notes.md": "one\n"})
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     lines = done.stdout.splitlines()
     assert lines[0] == "| Type | Share | Lines | File types |"
@@ -324,7 +349,7 @@ def test_workflows_templates_styles_and_scripts_count_as_code(repo: Repo) -> Non
         },
     )
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     rows = _rows(done.stdout)
     assert _lines(rows["Code"][1]) == (10, 0)
@@ -394,51 +419,6 @@ def test_a_byte_order_mark_does_not_hide_docstrings(repo: Repo) -> None:
     assert rows.get("Code") == (4, 0)
 
 
-def test_the_callers_diff_settings_do_not_change_the_split(repo: Repo) -> None:
-    repo.commit(
-        "function",
-        {"src/total.py": _function_with_docstring(TEN_LINE_DOCSTRING)},
-    )
-    repo.advance_base()
-    edited = _function_with_docstring(['"""Sum two numbers.', *TEN_LINE_DOCSTRING[1:]])
-    repo.commit(
-        "edit", {"src/total.py": edited.replace("return first", "return 0 + first")}
-    )
-    repo.git("config", "diff.noprefix", "true")
-    repo.git("config", "diff.relative", "true")
-    repo.git("config", "diff.interHunkContext", "20")
-
-    rows = repo.split("src")
-
-    assert rows.get("Docstrings") == (1, 1)
-    assert rows.get("Code") == (1, 1)
-
-
-def test_an_unknown_base_reports_gits_error(repo: Repo) -> None:
-    done = repo.run("no-such-branch", "head")
-
-    assert done.returncode == 1
-    assert "no-such-branch" in done.stderr
-    assert "Traceback" not in done.stderr
-
-
-def test_without_git_on_the_path_it_stops_without_running_a_local_git(
-    repo: Repo, tmp_path_factory: pytest.TempPathFactory
-) -> None:
-    marker = repo.root / "ran"
-    local_git = repo.root / "git"
-    local_git.write_text(f"#!/bin/sh\n: > '{marker}'\n", encoding="utf-8")
-    local_git.chmod(0o755)
-    no_git = tmp_path_factory.mktemp("no-git")
-
-    done = repo.run("base", "head", env={**ENV, "PATH": str(no_git)})
-
-    assert done.returncode == 1
-    assert "git" in done.stderr
-    assert "Traceback" not in done.stderr
-    assert not marker.exists()
-
-
 def test_the_callers_rename_setting_does_not_change_the_split(
     repo: Repo,
 ) -> None:
@@ -463,20 +443,11 @@ def test_the_callers_rename_setting_does_not_change_the_split(
     assert rows.get("Code") == (1, 0)
 
 
-def test_a_base_that_looks_like_an_option_is_not_run_as_one(repo: Repo) -> None:
-    written = repo.root / "written"
-
-    done = repo.run(f"--output={written}", "head")
-
-    assert done.returncode == 1
-    assert not written.exists()
-
-
-def test_a_missing_revision_argument_prints_the_usage(repo: Repo) -> None:
-    done = repo.run("base")
+def test_a_missing_head_sha_prints_the_usage(repo: Repo) -> None:
+    done = repo.run()
 
     assert done.returncode == 2
-    assert "BASE HEAD" in done.stderr
+    assert "HEAD_SHA" in done.stderr
 
 
 def test_a_binary_file_counts_no_lines(repo: Repo) -> None:
@@ -517,7 +488,7 @@ def test_each_share_is_its_added_and_deleted_lines_out_of_all(repo: Repo) -> Non
         },
     )
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     shares = {name: cells[0] for name, cells in _rows(done.stdout).items()}
     assert shares == {
@@ -544,7 +515,7 @@ def test_each_row_lists_its_file_types_with_the_most_changed_first(
         },
     )
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     types = {name: cells[2] for name, cells in _rows(done.stdout).items()}
     assert types == {
@@ -563,7 +534,7 @@ def test_a_small_footer_names_the_commit_the_table_is_built_from(
     short = repo.git("rev-parse", "--short=7", "head").strip()
     repo.git("checkout", "--quiet", "base")
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     lines = done.stdout.splitlines()
     assert lines[-2:] == ["", f"<sub>Built from {short}</sub>"]
@@ -575,7 +546,7 @@ def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
     repo.advance_base()
     repo.commit("edit", {"notes.md": "b\nc\n"})
 
-    done = repo.run("base", "head")
+    done = repo.comment()
 
     green = r"$\color{green}{\textsf{+2}}$"
     red = "$\\color{red}{\\textsf{\N{MINUS SIGN}1}}$"
@@ -587,3 +558,21 @@ def test_added_counts_are_green_and_deleted_counts_red(repo: Repo) -> None:
     assert f"| Code | 0% | {zero} |  |" in lines
     assert f"| Other | 100% | {coloured} | Markdown {coloured} |" in lines
     assert f"| **Total** | **100%** | **{coloured}** |  |" in lines
+
+
+@pytest.mark.parametrize("edited", [[1, 18], [10]], ids=["two hunks", "one hunk"])
+def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -> None:
+    lines = [f"line_{number} = {number}\n" for number in range(20)]
+    repo.commit("start", {"src/long.py": "".join(lines)})
+    repo.advance_base()
+    for number in edited:
+        lines[number] = f"line_{number} = 'changed'\n"
+    repo.commit("edit", {"src/long.py": "".join(lines)})
+    plain = repo.git("diff", "base...head").encode()
+
+    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+
+    assert done.returncode == 1, done.stderr
+    assert "full context" in done.stderr
+    assert "-U999999" in done.stderr
+    assert done.stdout == ""
