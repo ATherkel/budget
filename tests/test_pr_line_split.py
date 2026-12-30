@@ -826,3 +826,106 @@ def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
     ]
     assert rows["Other"][2] == "<br>".join(other_types)
     assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
+
+
+def _full_diff(repo: Repo, commits: str) -> bytes:
+    """Return the full-context diff of a three-dot range, as the workflow runs it."""
+    return subprocess.run(
+        [GIT, *DIFF_COMMAND[:-1], commits],
+        cwd=repo.root,
+        env=ENV,
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
+    repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
+    repo.git("branch", "lower", "refs/heads/head")
+    repo.commit("this PR", {"notes.md": "one\n"})
+    stack = repo.root / "stack.diff"
+    stack.write_bytes(_full_diff(repo, "base...head"))
+    head = repo.git("rev-parse", "head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+    )
+
+    assert done.returncode == 0, done.stderr
+    this_pr, folded = done.stdout.split("<details>\n")
+    assert this_pr.startswith("**This PR**\n\n| Type |")
+    assert this_pr.endswith("|  |\n\n")
+    assert _lines(_rows(this_pr)["Total"][1]) == (1, 0)
+    assert _lines(_rows(this_pr)["Code"][1]) == (0, 0)
+    summary = (
+        "<summary>Whole stack up to here, against main: "
+        "+3 / \N{MINUS SIGN}0, 67% code</summary>\n\n| Type |"
+    )
+    assert folded.startswith(summary)
+    assert _lines(_rows(folded)["Total"][1]) == (3, 0)
+    assert _lines(_rows(folded)["Code"][1]) == (2, 0)
+    assert folded.endswith(f"|  |\n\n</details>\n\n<sub>Built from {head[:7]}</sub>\n")
+    assert done.stdout.count("Built from") == 1
+
+
+@pytest.mark.parametrize(
+    "stack_diff", [None, b"", "folder"], ids=["missing", "empty", "a folder"]
+)
+def test_a_missing_empty_or_unreadable_stack_diff_stops_with_an_error(
+    repo: Repo, stack_diff: bytes | str | None
+) -> None:
+    repo.commit("this PR", {"notes.md": "one\n"})
+    # Untracked in the repository, so no test sees another test's file.
+    stack = repo.root / "stack.diff"
+    if isinstance(stack_diff, bytes):
+        stack.write_bytes(stack_diff)
+    elif stack_diff == "folder":
+        stack.mkdir()
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(f"pr_line_split: no stack diff in {stack}.")
+    assert "Traceback" not in done.stderr
+    assert done.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [["--stack", "main"], ["--stak", "main", "stack.diff"], ["main", "stack.diff"]],
+    ids=["no file", "misspelled", "no option"],
+)
+def test_wrong_stack_arguments_print_the_usage(repo: Repo, extra: list[str]) -> None:
+    done = repo.run("0" * 40, *extra)
+
+    assert done.returncode == 2
+    assert "--stack DEFAULT_BRANCH STACK_DIFF_FILE" in done.stderr
+    assert done.stdout == ""
+
+
+def test_a_stack_diff_without_full_context_is_refused_by_its_file(
+    repo: Repo,
+) -> None:
+    lines = [f"line_{number} = {number}\n" for number in range(20)]
+    repo.commit("lower PR", {"src/long.py": "".join(lines)})
+    repo.git("branch", "lower", "refs/heads/head")
+    lines[1] = "line_1 = 'changed'\n"
+    lines[18] = "line_18 = 'changed'\n"
+    repo.commit("this PR", {"src/long.py": "".join(lines)})
+    stack = repo.root / "stack.diff"
+    # Two hunks of a default diff: visibly not full context.
+    stack.write_bytes(repo.git("diff", "lower...head").encode())
+    head = repo.git("rev-parse", "refs/heads/head").strip()
+
+    done = repo.run(
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+    )
+
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.startswith(
+        f"pr_line_split: src/long.py isn't shown in full context in {stack}."
+    )
+    assert done.stdout == ""

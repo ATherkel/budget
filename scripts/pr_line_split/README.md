@@ -22,14 +22,36 @@ git diff -U999999 --find-renames main...HEAD |
   python -m scripts.pr_line_split (git rev-parse HEAD)
 ```
 
-`-U999999` puts every line of each changed file in the diff, so the script can
-find Python docstrings without calling git itself. Always pass it. The script
+<details>
+<summary>What <code>-U999999</code> does and <code>diff.noprefix</code> handling</summary>
+<code>-U999999</code> puts every line of each changed file in the diff, so the script can
+find Python docstrings without calling <code>git</code> itself. Always pass it. The script
 refuses a diff that it can tell is partial, but a short diff whose changes are
 all in a file's first few lines looks complete and can count docstrings as
-Code. If your git config sets `diff.noprefix`, add
-`--src-prefix=a/ --dst-prefix=b/`; the script stops without them.
+Code.
 
-## What you get
+If your <code>git config</code> sets <code>diff.noprefix</code>, add
+<code>--src-prefix=a/ --dst-prefix=b/</code>; the script stops without them.
+</details>
+
+### Stacked PRs
+
+When a PR's base isn't the default branch, the workflow also counts the whole
+stack up to this PR, from the default branch, and passes that diff in a file:
+
+```sh
+git diff -U999999 --find-renames main...HEAD > stack.diff
+git diff -U999999 --find-renames lower-branch...HEAD \
+  | python -m scripts.pr_line_split "$(git rev-parse HEAD)" --stack main stack.diff
+```
+
+The comment then shows the PR's own table under a "This PR" heading and the
+stack's table folded below it. The fold's line gives the stack's total and its
+Code share. A PR higher in the stack keeps the old total until it is pushed
+again, and after a squash merge of a lower PR its lines can count twice until
+the PRs above are rebased.
+
+## What we get
 
 <!-- example start -->
 | Type | Share | Lines | File types |
@@ -43,9 +65,12 @@ Code. If your git config sets `diff.noprefix`, add
 <sub>Built from 0cad386</sub>
 <!-- example end -->
 
-Added counts are green and deleted counts red. The GitHub iOS app doesn't
-render the colours, but github.com does. A test checks that this example is
-the script's real output, so it can't go stale.
+Added counts are green and deleted counts red.
+
+> [!NOTE]
+> The GitHub iOS app doesn't
+> render the colours, but [github.com](https://github.com) does. A test checks that this example is
+> the script's real output, so it can't go stale.
 
 - **Code:** the code file types below, outside `tests/`. Comments and blank
   lines count.
@@ -56,7 +81,7 @@ the script's real output, so it can't go stale.
 
 ## Change it
 
-Everything you'd normally change is in [`settings.py`](settings.py).
+Everything we would normally change is in [`settings.py`](settings.py).
 
 Count Rust as code by adding a line to `FILE_TYPES`:
 
@@ -67,7 +92,7 @@ FILE_TYPES = (
 )
 ```
 
-Use `Row.OTHER` instead to list it under Other. Tests isn't allowed: everything
+Use `Row.OTHER` instead to list it under Other. For all useable types, see `class Row` in [settings.py](settings.py). Everything
 under `tests/` counts as Tests, whatever its type.
 
 To show one file by its own name, such as README.md as README, add it to
