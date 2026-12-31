@@ -7,7 +7,7 @@ draft's rule to `rules.toml` under the writer lock and publishes Gold.
 """
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -51,6 +51,8 @@ class Draft:
     rule_id: str
     contains: str
     category_id: str
+    # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
+    unsure: bool = False
 
     @property
     def rule(self) -> Rule:
@@ -60,6 +62,7 @@ class Draft:
             priority=0,
             when=RuleConditions(description_contains=(self.contains,)),
             then=AssignCategory(self.category_id),
+            unsure=self.unsure,
         )
 
     @property
@@ -68,7 +71,8 @@ class Draft:
         return (
             "[[rule]]\n"
             f"id = {toml_string(self.rule_id)}\n"
-            f"when.description_contains = {toml_string(self.contains)}\n"
+            + ("unsure = true\n" if self.unsure else "")
+            + f"when.description_contains = {toml_string(self.contains)}\n"
             f"then.category = {toml_string(self.category_id)}\n"
         )
 
@@ -305,12 +309,37 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
     answer. Production then writes a backup set; one that fails leaves the
     answer published and says so.
     """
+    added = "\n".join(draft.text for draft in drafts)
+
+    def unchanged(checked: Profile) -> None:
+        if measure(checked, drafts) != shown:
+            raise ImpactChangedError
+
+    def append(text: str) -> str:
+        separator = "\n" if text.endswith("\n") else "\n\n"
+        return f"{text}{separator}{added}"
+
+    return publish_rules(profile, append, check=unchanged)
+
+
+def publish_rules(
+    profile: Profile,
+    edit: Callable[[str], str],
+    *,
+    check: Callable[[Profile], None] = lambda _: None,
+) -> Saved:
+    """Rewrite `rules.toml` with `edit` and publish Gold from it.
+
+    Under the writer lock, `check` may refuse first. If anything stops the
+    publish, Ctrl+C included, `rules.toml` gets its old text back. Production
+    then writes a backup set; one that fails leaves the answer published and
+    says so.
+    """
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
-        if measure(lock.profile, drafts) != shown:
-            raise ImpactChangedError
-        rebuilt = _publish_with(lock, drafts)
+        check(lock.profile)
+        rebuilt = _publish_with(lock, edit)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
             return Saved(rebuilt, None)
         try:
@@ -319,23 +348,20 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
             raise SavedWithoutBackupError(error) from None
 
 
-def _publish_with(lock: WriterLock, drafts: Sequence[Draft]) -> GoldRebuild:
-    """Append the drafts' rules and publish, or put `rules.toml` back."""
+def _publish_with(lock: WriterLock, edit: Callable[[str], str]) -> GoldRebuild:
+    """Write the edited rules and publish, or put `rules.toml` back."""
     path = lock.profile.input_file(RULES_FILE_NAME)
     before = path.read_bytes()
-    text = before.decode("utf-8")
-    separator = "\n" if text.endswith("\n") else "\n\n"
-    added = "\n".join(draft.text for draft in drafts)
-    _replace(path, f"{text}{separator}{added}".encode())
+    replace_file(path, edit(before.decode("utf-8")).encode())
     try:
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
     except BaseException:
-        _replace(path, before)
+        replace_file(path, before)
         raise
 
 
-def _replace(path: Path, content: bytes) -> None:
+def replace_file(path: Path, content: bytes) -> None:
     """Write `content` beside `path`, then put it in its place in one step."""
     written = path.with_name(f"{path.name}.sorting")
     written.write_bytes(content)

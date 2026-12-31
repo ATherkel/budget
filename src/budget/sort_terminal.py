@@ -2,7 +2,9 @@
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
 import sys
+from dataclasses import replace
 
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -15,7 +17,14 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sorting import Group, groups, money_out_sorted
+from budget.sort_unsure import (
+    RuleNotEditableError,
+    UnsureRule,
+    change,
+    confirm,
+    unsure_rules,
+)
+from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -63,8 +72,10 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return
-        if _ask("[1] Save  [2] Cancel: ") != "1":
+        choice = _ask("[1] Save  [2] Cancel  [3] Not sure: ")
+        if choice not in {"1", "3"}:
             return
+        draft = replace(draft, unsure=choice == "3")
         if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
             return
         try:
@@ -72,9 +83,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         except ImpactChangedError as error:
             sys.stdout.write(f"{error}\n")
             continue
-        sys.stdout.write(
-            f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n"
-        )
+        sys.stdout.write(f"Saved. {progress(profile)}\n")
         if saved.backup is not None:
             sys.stdout.write(f"Backup set {saved.backup.name} written\n")
         return
@@ -170,3 +179,70 @@ def _sort(profile: Profile) -> None:
             skipped.add(group.name.casefold())
         else:
             _answer_with_category(profile, group, answer)
+
+
+def run_unsure(profile: Profile) -> None:
+    """Show the unsure rules one at a time: confirm, skip or quit.
+
+    The list is read again after each answer, so a confirmed rule is gone.
+    """
+    if not a_terminal_is_available():
+        raise SortNeedsTerminalError
+    try:
+        _check_unsure(profile)
+    except _EndOfInputError:
+        sys.stdout.write("\n")
+
+
+def _check_unsure(profile: Profile) -> None:
+    """Ask about each unsure rule in turn until none is left or the person quits."""
+    skipped: set[str] = set()
+    while True:
+        found = [u for u in unsure_rules(profile) if u.rule.rule_id not in skipped]
+        if not found:
+            sys.stdout.write("\nNo unsure answers are left.\n")
+            return
+        item = found[0]
+        number, total = len(skipped) + 1, len(skipped) + len(found)
+        sys.stdout.write(_unsure_heading(item, number, total))
+        answer = _ask("[c] confirm  [s] skip  [q] quit, or a category ID: ")
+        if answer == "q":
+            return
+        if answer == "s":
+            skipped.add(item.rule.rule_id)
+        else:
+            _settle(profile, item.rule.rule_id, answer)
+
+
+def _settle(profile: Profile, rule_id: str, answer: str) -> None:
+    """Confirm the rule, or change its category, and say what came of it."""
+    try:
+        if answer == "c":
+            confirm(profile, rule_id)
+            return
+        change(profile, rule_id, answer)
+    except (UnknownCategoryError, RuleNotEditableError) as error:
+        sys.stdout.write(f"{error}\n")
+        return
+    sys.stdout.write(f"Saved. {progress(profile)}\n")
+
+
+def _unsure_heading(item: UnsureRule, number: int, total: int) -> str:
+    """Name the rule, what it files, and how much it sorts."""
+    rule = item.rule
+    condition = ", ".join(
+        f'text contains "{text}"' for text in rule.when.description_contains
+    )
+    noun = "transaction" if item.transactions == 1 else "transactions"
+    return (
+        f"\nUnsure {number} of {total}: {rule.rule_id}, "
+        f"{condition or 'its conditions'} -> {_outcome(rule)}\n"
+        f"  {item.transactions} {noun}, {item.money_out:.2f} DKK out\n"
+    )
+
+
+def _outcome(rule: Rule) -> str:
+    """Say what the rule files its transactions as."""
+    if isinstance(rule.then, AssignCategory):
+        return rule.then.category_id
+    return "a transfer" if isinstance(rule.then, ClaimTransfer) else "an adjustment"

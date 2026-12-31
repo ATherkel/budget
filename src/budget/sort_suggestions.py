@@ -22,6 +22,7 @@ from budget.sorting import (
     groups,
     shop_name,
     unknown_transactions,
+    unsure_rule_ids,
 )
 
 
@@ -135,7 +136,12 @@ def _fold(label: str | None) -> str | None:
 
 
 def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
-    """Return the id, text and category of each transaction sorted into one."""
+    """Return the id, text and category of each transaction sorted into one.
+
+    A transaction an unsure rule sorted is left out: a guess teaches nothing.
+    """
+    unsure = unsure_rule_ids(profile)
+
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -154,6 +160,7 @@ def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
         (t.transaction_id, t.description, next(iter(categories[t.transaction_id])))
         for t in transactions
         if len(categories[t.transaction_id]) == 1
+        and not unsure.intersection(t.classification.rule_ids)
     ]
 
 

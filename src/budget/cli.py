@@ -7,6 +7,7 @@ passes the environment in, so a test never inherits the operator's shell.
 """
 
 import argparse
+import contextlib
 import os
 import re
 import sys
@@ -146,8 +147,9 @@ from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sort_answers import SavedWithoutBackupError
 from budget.sort_suggestions import counts as suggestion_counts
-from budget.sort_terminal import SortNeedsTerminalError
+from budget.sort_terminal import SortNeedsTerminalError, run_unsure
 from budget.sort_terminal import run as run_sort
+from budget.sorting import unsure_progress
 from budget.suggesting import (
     RULES_DRAFT_NAME,
     TAXONOMY_DRAFT_NAME,
@@ -414,6 +416,11 @@ def _parser() -> argparse.ArgumentParser:
         "--suggestions",
         action="store_true",
         help="only count the unknowns that past answers suggest a category for",
+    )
+    sort.add_argument(
+        "--unsure",
+        action="store_true",
+        help="check the answers saved as not sure, the most money first",
     )
     suggest = commands.add_parser(
         "suggest-rules",
@@ -973,10 +980,12 @@ def _back_up_production(
         return None, error
 
 
-def _sort(profile: Profile, *, suggestions: bool) -> None:
-    """Count the suggestions, or ask about each group at a terminal."""
+def _sort(profile: Profile, *, suggestions: bool, unsure: bool) -> None:
+    """Count the suggestions, check unsure answers, or ask about each group."""
     if suggestions:
         sys.stdout.write(suggestion_counts(profile))
+    elif unsure:
+        run_unsure(profile)
     else:
         run_sort(profile)
 
@@ -1021,6 +1030,9 @@ def _status(profile: Profile) -> int:
     be read is a defect in a store, not a finding, so it does.
     """
     found = _show_completeness(profile)
+    with contextlib.suppress(NothingPublishedError, ConfigurationError):
+        if (line := unsure_progress(profile)) is not None:
+            sys.stdout.write(f"Sorting: {line}\n")
     if found.evidence is not None and found.evidence.unreadable is not None:
         sys.stderr.write("budget: the import evidence could not be read\n")
         return (
@@ -1142,7 +1154,7 @@ def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
     if arguments.command in _PROFILE_ONLY_COMMANDS:
         _PROFILE_ONLY_COMMANDS[arguments.command](profile)
     elif arguments.command == "sort":
-        _sort(profile, suggestions=arguments.suggestions)
+        _sort(profile, suggestions=arguments.suggestions, unsure=arguments.unsure)
     elif arguments.command == "dev":
         _dev_refresh(profile, inputs=arguments.inputs, writable=arguments.writable)
     elif arguments.command == "rebuild":

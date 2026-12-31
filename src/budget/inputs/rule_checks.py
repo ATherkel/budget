@@ -111,6 +111,9 @@ _RULE_FIELDS: Mapping[str, FieldRule] = MappingProxyType(
         "priority": FieldRule(_is_integer, "must be an integer", required=False),
         "when": _JUDGED_APART,
         "then": _JUDGED_APART,
+        "unsure": FieldRule(
+            lambda value: type(value) is bool, "must be true or false", required=False
+        ),
     }
 )
 

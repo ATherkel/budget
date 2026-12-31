@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.profiles import Profile
 
 # Words a bank adds around a shop's name to say how it was paid, folded.
@@ -102,6 +103,51 @@ def money_out_sorted(profile: Profile) -> int:
         (t.amount for t in out if t.transaction_type == "unknown"), Decimal(0)
     )
     return int((total - unsorted) * 100 // total)
+
+
+def unsure_rule_ids(profile: Profile) -> frozenset[str]:
+    """Return the IDs of the rules saved as "not sure".
+
+    The mark is read from `rules.toml`, so confirming a rule shows at once.
+    """
+    rules = load_configuration(profile).rules.values()
+    return frozenset(rule.rule_id for rule in rules if rule.unsure)
+
+
+def unsure_share(profile: Profile) -> int:
+    """Return the whole percent of sorted money out that unsure rules sort."""
+    unsure = unsure_rule_ids(profile)
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        published = store.open(publication.publication_id).transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    out = [t for t in published if t.amount < 0 and t.transaction_type != "unknown"]
+    total = -sum((t.amount for t in out), Decimal(0))
+    if not total:
+        return 0
+    marked = -sum(
+        (t.amount for t in out if unsure.intersection(t.classification.rule_ids)),
+        Decimal(0),
+    )
+    return int(marked * 100 // total)
+
+
+def progress(profile: Profile) -> str:
+    """Say how much money out is sorted, and how much of that is unsure."""
+    unsure = unsure_share(profile)
+    apart = f", {unsure}% of it unsure" if unsure else ""
+    return f"{money_out_sorted(profile)}% of money out is sorted{apart}."
+
+
+def unsure_progress(profile: Profile) -> str | None:
+    """Return the progress line when any answer is unsure, else `None`.
+
+    A household that never saves "not sure" sees no new line.
+    """
+    return progress(profile) if unsure_rule_ids(profile) else None
 
 
 def shop_name(description: str) -> str:
