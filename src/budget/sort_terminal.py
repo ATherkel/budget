@@ -73,8 +73,10 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         return
     if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
         return
-    save(profile, draft)
+    saved = save(profile, draft)
     sys.stdout.write(f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n")
+    if saved.backup is not None:
+        sys.stdout.write(f"Backup set {saved.backup.name} written\n")
 
 
 def _refusal(impact: Impact) -> str:

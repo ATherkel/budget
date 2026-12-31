@@ -144,6 +144,7 @@ from budget.reviewing import (
 )
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
+from budget.sort_answers import SavedWithoutBackupError
 from budget.sort_terminal import SortNeedsTerminalError
 from budget.sort_terminal import run as run_sort
 from budget.suggesting import (
@@ -1212,6 +1213,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportedWithoutBackupError,
         ImportedWithoutPublicationError,
         RebuiltWithoutBackupError,
+        SavedWithoutBackupError,
         UndoneWithoutBackupError,
         UndoUnavailableError,
         BackupWriteError,

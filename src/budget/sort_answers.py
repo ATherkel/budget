@@ -14,7 +14,12 @@ from pathlib import Path
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
-from budget.backups import back_up, require_backup_allowed
+from budget.backups import (
+    BACKUP_FAILURES,
+    BackupSet,
+    back_up,
+    require_backup_allowed,
+)
 from budget.codeversion import require_committed_code
 from budget.gold import (
     ClassificationReviewItem,
@@ -25,7 +30,7 @@ from budget.gold.classification import classify
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
-from budget.locking import writer_lock
+from budget.locking import WriterLock, writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
 from budget.rebuilding import (
     GoldRebuild,
@@ -245,26 +250,58 @@ def require_saving_allowed(profile: Profile) -> None:
         require_backup_allowed(profile)
 
 
-def save(profile: Profile, draft: Draft) -> GoldRebuild:
+class SavedWithoutBackupError(Exception):
+    """The answer is published, but no backup set followed it."""
+
+    def __init__(self, reason: Exception) -> None:
+        """Say what was done, what was not, and what to run."""
+        super().__init__(
+            "the answer is saved and published, but no backup set could be "
+            f"written after it: {reason}. Put that right, then run `budget backup`"
+        )
+
+
+@dataclass(frozen=True)
+class Saved:
+    """What one save published, and the backup set production wrote after it."""
+
+    rebuild: GoldRebuild
+    backup: BackupSet | None
+
+
+def save(profile: Profile, draft: Draft) -> Saved:
     """Append the draft's rule to `rules.toml` and publish Gold from it.
 
     If anything stops the publish, Ctrl+C included, `rules.toml` gets its
     old text back, so the file and Gold never disagree about the answer.
+    Production then writes a backup set; one that fails leaves the answer
+    published and says so.
     """
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
-        path = lock.profile.input_file(RULES_FILE_NAME)
-        before = path.read_bytes()
-        text = before.decode("utf-8")
-        separator = "\n" if text.endswith("\n") else "\n\n"
-        _replace(path, f"{text}{separator}{draft.text}".encode())
+        rebuilt = _publish_with(lock, draft)
+        if lock.profile.name != PRODUCTION_PROFILE_NAME:
+            return Saved(rebuilt, None)
         try:
-            inputs = read_household_inputs(lock.profile)
-            return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
-        except BaseException:
-            _replace(path, before)
-            raise
+            return Saved(rebuilt, back_up(lock, now=datetime.now(UTC)))
+        except BACKUP_FAILURES as error:
+            raise SavedWithoutBackupError(error) from None
+
+
+def _publish_with(lock: WriterLock, draft: Draft) -> GoldRebuild:
+    """Append the draft's rule and publish, or put `rules.toml` back."""
+    path = lock.profile.input_file(RULES_FILE_NAME)
+    before = path.read_bytes()
+    text = before.decode("utf-8")
+    separator = "\n" if text.endswith("\n") else "\n\n"
+    _replace(path, f"{text}{separator}{draft.text}".encode())
+    try:
+        inputs = read_household_inputs(lock.profile)
+        return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
+    except BaseException:
+        _replace(path, before)
+        raise
 
 
 def _replace(path: Path, content: bytes) -> None:
