@@ -33,6 +33,7 @@ from budget.sorting.grouping import (
 from budget.sorting.menus import BACK, browse
 from budget.sorting.pairs import accept_pairs
 from budget.sorting.reports import INDENT, month_table, say
+from budget.sorting.saving import Saved, undo
 from budget.sorting.suggestion import (
     Listed,
     Suggestion,
@@ -54,11 +55,14 @@ class Offered(NamedTuple):
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
-    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [u] undo  [i] inspect  "
+    "[m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
-_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p", BACK})
+# The key that takes back the latest answer saved.
+_UNDO: Final = "u"
+_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p", BACK, _UNDO})
 # How many transaction cards one page of `i` shows: each takes four lines.
 _CARD_PAGE: Final = 3
 # A search shows no more matches than one can read at a glance.
@@ -107,12 +111,11 @@ def _converse(profile: Profile) -> None:
     skipped = _Skipped()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
-    # The group last answered: what a narrowed rule left of it is asked next.
-    answered: UnknownGroup | None = None
-    # The group `b` asks again, before any other.
+    # The group `b` or `u` asks again, before any other.
     reopened: UnknownGroup | None = None
+    answers = _Answers()
     while True:
-        group = _next_group(profile, skipped.keys, reopened or answered)
+        group = _next_group(profile, skipped.keys, reopened or answers.last)
         reopened = None
         if group is None:
             say("No group is left to sort.")
@@ -132,20 +135,47 @@ def _converse(profile: Profile) -> None:
             skipped.skip(group)
         elif answer == BACK:
             reopened = skipped.back() or _none_skipped()
+        elif answer == _UNDO:
+            reopened = answers.undo(profile)
         else:
-            _answer(
-                profile,
-                group,
-                answer,
-                offered,
-                remainder=_rest(group, answered),
-            )
-            answered = group
+            _answer(profile, group, answer, offered, answers)
+            answers.note(group)
+
+
+class _Answers:
+    """The group last answered, and each save, which `u` takes back in turn."""
+
+    def __init__(self) -> None:
+        """Start with nothing answered."""
+        # The group last answered: what a narrowed rule left of it is asked next.
+        self.last: UnknownGroup | None = None
+        # Every save, latest last, as `draft` and `pairs` add them.
+        self.journal: list[Saved] = []
+        # For each save: its group, and the group answered before it.
+        self._groups: list[tuple[UnknownGroup, UnknownGroup | None]] = []
+
+    def note(self, group: UnknownGroup) -> None:
+        """Mark `group` as answered last, and each save since as about it."""
+        saved = len(self.journal) - len(self._groups)
+        self._groups += [(group, self.last)] * saved
+        self.last = group
+
+    def undo(self, profile: Profile) -> UnknownGroup | None:
+        """Take back the latest save; return its group, or `None` if none was.
+
+        The group answered before it is the last answered again, so a group
+        a narrowed rule left is asked again as what that rule left.
+        """
+        undo(profile, self.journal)
+        if len(self.journal) < len(self._groups):
+            group, self.last = self._groups.pop()
+            return group
+        return None
 
 
 def _none_skipped() -> None:
     """Say `b` has no skipped group to ask again; the same group is asked."""
-    say("No skipped group to go back to; saved answers stay saved.")
+    say("No skipped group to go back to; u undoes the last answer saved.")
 
 
 class _Skipped:
@@ -253,13 +283,13 @@ def _answer(
     group: UnknownGroup,
     answer: str,
     offered: Offered,
-    *,
-    remainder: bool,
+    answers: "_Answers",
 ) -> None:
     """Show the list or the month table asked for, or classify the group.
 
-    `remainder` says the group is what a saved rule left of it.
+    A save is added to the answers' journal, which `u` takes back from.
     """
+    journal = answers.journal
     if answer == "?":
         _open_category_list(offered)
     elif answer == "i":
@@ -272,9 +302,10 @@ def _answer(
         for line in month_table(profile):
             say(line)
     elif answer == "p":
-        accept_pairs(profile)
+        accept_pairs(profile, journal)
     else:
-        classify(profile, group, answer, remainder=remainder)
+        remainder = _rest(group, answers.last)
+        classify(profile, group, answer, journal=journal, remainder=remainder)
         return
     say("")
 
