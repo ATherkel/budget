@@ -521,6 +521,24 @@ class RuleProblemTests(unittest.TestCase):
                     rule_problem("r-netto", f"when.{expected}"),
                 )
 
+    def test_a_normalised_pattern_that_loses_every_letter_is_refused(self) -> None:
+        # "123456" and "250,00" normalise to "" and ",", which every reference
+        # or amount shares, so the rule would match all of them.
+        for pattern in ('"123456"', '["netto kbh", "250,00"]'):
+            rules = (
+                'format = 1\n[[rule]]\nid = "r-netto"\n'
+                f'when.description_normalised = {pattern}\nthen.adjustment = "x"\n'
+            )
+            with self.subTest(pattern=pattern):
+                assert refusal(rules=rules) == (
+                    rule_problem(
+                        "r-netto",
+                        "when.description_normalised must keep a letter once "
+                        "normalised; match a text of numbers with "
+                        "description_regex",
+                    ),
+                )
+
     def test_an_unknown_when_key_is_a_configuration_error(self) -> None:
         rules = RULES.replace("when.bank_category", "when.bank_label")
 

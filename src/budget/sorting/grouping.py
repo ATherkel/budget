@@ -1,0 +1,95 @@
+# Copyright 2026 Therkel
+"""The current publication's unknowns, grouped by their normalised description."""
+
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Final
+
+from budget.analytics import NothingPublishedError
+from budget.gold.models import GoldTransaction
+from budget.gold.store import GoldStore
+from budget.inputs.rules import normalise
+from budget.profiles import Profile
+
+
+@dataclass(frozen=True)
+class UnknownGroup:
+    """The unknown transactions that share one normalised description."""
+
+    key: str
+    # In date order.
+    transactions: tuple[GoldTransaction, ...]
+    # The signed sum in each currency, never added across currencies.
+    sums: Mapping[str, Decimal]
+
+
+def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
+    """Return the current publication's unknowns by group, the biggest first."""
+    transactions, currencies = published(profile)
+    grouped: defaultdict[str, list[GoldTransaction]] = defaultdict(list)
+    for transaction in transactions:
+        if transaction.transaction_type == "unknown":
+            grouped[normalise(transaction.description)].append(transaction)
+    groups = [_group(key, members, currencies) for key, members in grouped.items()]
+    return tuple(
+        sorted(groups, key=lambda group: (-len(group.transactions), group.key))
+    )
+
+
+# The review kinds of a transaction a claim marks as a transfer, though it
+# found no single leg to pair with.
+_UNPAIRED: Final = frozenset({"unmatched-transfer", "ambiguous-transfer"})
+
+
+def unpaired_claims(profile: Profile) -> frozenset[str]:
+    """Return the transactions marked as transfer but not paired yet.
+
+    Answering them again changes nothing: only the other leg can pair them.
+    """
+    with GoldStore(profile, read_only=True) as store:
+        reviews = store.classification_reviews()
+    if reviews is None:
+        raise NothingPublishedError
+    return frozenset(
+        transaction_id
+        for item in reviews.items
+        if item.kind in _UNPAIRED
+        for transaction_id in item.transaction_ids
+    )
+
+
+def published(
+    profile: Profile,
+) -> tuple[tuple[GoldTransaction, ...], Mapping[str, str]]:
+    """Return the current publication's transactions and each account's currency."""
+    if not profile.gold_store.exists():
+        raise NothingPublishedError
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        gold = store.open(publication.publication_id)
+        transactions = gold.transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+        currencies = {
+            account.account_id: account.currency for account in gold.accounts()
+        }
+    return tuple(transactions), currencies
+
+
+def _group(
+    key: str, members: list[GoldTransaction], currencies: Mapping[str, str]
+) -> UnknownGroup:
+    """Build one group: its members in date order and its sum per currency."""
+    sums: defaultdict[str, Decimal] = defaultdict(Decimal)
+    for member in members:
+        sums[currencies[member.account_id]] += member.amount
+    ordered = sorted(
+        members,
+        key=lambda t: (t.transaction_date, t.account_id, t.account_sequence),
+    )
+    return UnknownGroup(key=key, transactions=tuple(ordered), sums=dict(sums))
