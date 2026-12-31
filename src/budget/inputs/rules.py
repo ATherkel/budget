@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -53,12 +54,14 @@ class RuleConditions:
     bank_category: str | None = None
     bank_subcategory: str | None = None
 
-    @property
+    # The three below are read for every rule against every transaction, so
+    # each is worked out once per rule.
+    @cached_property
     def folded_contains(self) -> tuple[str, ...]:
         """The `description_contains` patterns, folded."""
         return tuple(map(fold, self.description_contains))
 
-    @property
+    @cached_property
     def folded_starts_with(self) -> tuple[str, ...]:
         """The `description_starts_with` patterns, folded."""
         return tuple(map(fold, self.description_starts_with))
@@ -73,7 +76,7 @@ class RuleConditions:
         """The `bank_subcategory` label, folded, or `None` when it is unset."""
         return None if self.bank_subcategory is None else fold(self.bank_subcategory)
 
-    @property
+    @cached_property
     def sets_a_condition(self) -> bool:
         """Say whether the rule sets any condition at all.
 
