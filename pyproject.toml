@@ -89,9 +89,10 @@ markers = [
     "release: checks the RELEASE_TAG being cut; the Release workflow runs it with `-m release`",
 ]
 
-[tool.ty.rules]
-# Promote every ty warning to an error so the gate cannot pass with warnings.
-all = "error"
+[tool.ty.terminal]
+# Fail on every ty warning so the gate cannot pass with warnings. Rules ty
+# leaves off by default stay off.
+error-on-warning = true
 
 [tool.djlint]
 # Lint only; the templates are never reformatted. The 120-character line limit
