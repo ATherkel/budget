@@ -185,16 +185,19 @@ select {
   font-size: 0.78rem;
 }
 
+/* An outline that shows 3:1 against the panel. A fill that dark could not
+   also stand 3:1 apart from the chosen months' fill. */
 .timeline-month {
   grid-row: 2;
   min-width: 0;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--ink-soft);
   border-radius: 3px;
   background: var(--surface-muted);
 }
 
 /* The months of the range, filled in while sliding as well. */
 .timeline-month[aria-pressed="true"] {
+  border-color: var(--primary);
   background: var(--primary);
 }
