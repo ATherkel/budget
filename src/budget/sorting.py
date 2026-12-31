@@ -13,6 +13,9 @@ from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
 
+# Words a bank adds around a shop's name to say how it was paid, folded.
+PAYMENT_WORDS = frozenset({"dankort-nota", "dankort", "visa", "mobilepay", "nota"})
+
 
 @dataclass(frozen=True)
 class SortTransaction:
@@ -78,12 +81,37 @@ def unknown_transactions(profile: Profile) -> tuple[SortTransaction, ...]:
     )
 
 
+def shop_name(description: str) -> str:
+    """Return the shop a description names, without payment words or numbers.
+
+    A word holding a digit is a terminal number, a card number or a date, so
+    it is dropped too. A description with nothing else left keeps its text.
+    """
+    kept = [
+        word
+        for word in description.split()
+        if not any(character.isdigit() for character in word)
+        and word.casefold().strip(".,:;") not in PAYMENT_WORDS
+    ]
+    return " ".join(kept) or description.strip()
+
+
 def groups(profile: Profile) -> tuple[Group, ...]:
-    """Group the unknown transactions by shop, the most money out first."""
-    by_name: dict[str, list[SortTransaction]] = {}
+    """Group the unknown transactions by shop, the most money out first.
+
+    A group is named by its newest transaction's shop name.
+    """
+    by_shop: dict[str, list[SortTransaction]] = {}
     for transaction in unknown_transactions(profile):
-        by_name.setdefault(transaction.description, []).append(transaction)
-    found = [Group(name, tuple(members)) for name, members in by_name.items()]
+        key = shop_name(transaction.description).casefold()
+        by_shop.setdefault(key, []).append(transaction)
+    found = [
+        Group(
+            shop_name(max(members, key=lambda t: t.transaction_date).description),
+            tuple(members),
+        )
+        for members in by_shop.values()
+    ]
     return tuple(
         sorted(found, key=lambda g: (-g.money_out, -len(g.transactions), g.name))
     )
