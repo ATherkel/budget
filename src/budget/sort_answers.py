@@ -337,19 +337,19 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
         separator = "\n" if text.endswith("\n") else "\n\n"
         return f"{text}{separator}{added}"
 
-    return publish_rules(profile, append, check=unchanged)
+    return publish_inputs(profile, {RULES_FILE_NAME: append}, check=unchanged)
 
 
-def publish_rules(
+def publish_inputs(
     profile: Profile,
-    edit: Callable[[str], str],
+    edits: Mapping[str, Callable[[str], str]],
     *,
     check: Callable[[Profile], None] = lambda _: None,
 ) -> Saved:
-    """Rewrite `rules.toml` with `edit` and publish Gold from it.
+    """Rewrite each named input file with its edit and publish Gold from them.
 
     Under the writer lock, `check` may refuse first. If anything stops the
-    publish, Ctrl+C included, `rules.toml` gets its old text back. Production
+    publish, Ctrl+C included, every file gets its old text back. Production
     then writes a backup set; one that fails leaves the answer published and
     says so.
     """
@@ -357,7 +357,7 @@ def publish_rules(
         require_committed_code(lock.profile)
         require_stores(lock.profile)
         check(lock.profile)
-        rebuilt = _publish_with(lock, edit)
+        rebuilt = _publish_with(lock, edits)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
             return Saved(rebuilt, None)
         try:
@@ -366,16 +366,20 @@ def publish_rules(
             raise SavedWithoutBackupError(error) from None
 
 
-def _publish_with(lock: WriterLock, edit: Callable[[str], str]) -> GoldRebuild:
-    """Write the edited rules and publish, or put `rules.toml` back."""
-    path = lock.profile.input_file(RULES_FILE_NAME)
-    before = path.read_bytes()
-    replace_file(path, edit(before.decode("utf-8")).encode())
+def _publish_with(
+    lock: WriterLock, edits: Mapping[str, Callable[[str], str]]
+) -> GoldRebuild:
+    """Write the edited files and publish, or put every file back."""
+    before = {name: lock.profile.input_file(name).read_bytes() for name in edits}
     try:
+        for name, edit in edits.items():
+            text = edit(before[name].decode("utf-8"))
+            replace_file(lock.profile.input_file(name), text.encode())
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
     except BaseException:
-        replace_file(path, before)
+        for name, content in before.items():
+            replace_file(lock.profile.input_file(name), content)
         raise
 
 
