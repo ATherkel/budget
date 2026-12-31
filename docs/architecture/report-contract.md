@@ -45,7 +45,7 @@ class HouseholdReports(Protocol):
     def monthly_overview(self, context: ReportContext) -> MonthlyOverview: ...
 
     def spending_detail(
-        self, context: ReportContext, subject: DetailSubject, scope: DetailScope
+        self, context: ReportContext, subject: DetailSubject
     ) -> SpendingDetail: ...
 
     def diagnostics(self, context: ReportContext) -> Diagnostics: ...
@@ -70,14 +70,17 @@ The one selection every report on a page shares.
 | --- | --- | --- |
 | `publication_id` | int | The publication every report on the page reads. |
 | `account_ids` | set of string | The selected accounts. Any non-empty combination, regardless of ownership. |
-| `month` | `ReportingMonth` | The selected month. A report covering several months will take its range as its own parameter, anchored to this month. |
+| `first_month` | `ReportingMonth` | The first month of the selected range. |
+| `last_month` | `ReportingMonth` | The last month of the selected range. A single month is a range whose ends are equal. |
 | `reference_date` | `date` | The date the provisional rule is judged on. Analytics never reads a clock. |
 
 A page resolves its context once, from the current publication and today in
 Europe/Copenhagen, and every follow-up request carries the same
 `publication_id` and `reference_date`. The pin travels in the page's address,
 so reload, back and forward keep it; opening the page without one resolves a
-fresh context, selecting every account and the reference date's month.
+fresh context, selecting every account and the reference date's month alone.
+The range is always contiguous: every month from `first_month` through
+`last_month` is selected, and it may cross New Year.
 
 A context is valid when:
 
@@ -85,14 +88,15 @@ A context is valid when:
 2. every account ID names a `GoldAccount` of the publication;
 3. every selected account has the same currency (Gold contract invariant 13:
    amounts in different currencies are never aggregated);
-4. `month` lies from `SelectionOptions.first_month` through
-   `SelectionOptions.last_month`, inclusive.
+4. both ends lie from `SelectionOptions.first_month` through
+   `SelectionOptions.last_month`, inclusive, and `first_month` is not after
+   `last_month`.
 
 Otherwise `monthly_overview()` raises `InvalidSelection`, whose `reasons` holds
 every rule broken: `no_accounts`, `unknown_account`, `mixed_currencies`, or
-`month_out_of_range`. `unknown_account` also lists the IDs. The valid months
-do not depend on which accounts are selected, so changing the account
-selection never invalidates the month.
+`month_out_of_range`, which also covers a reversed range. `unknown_account`
+also lists the IDs. The valid months do not depend on which accounts are
+selected, so changing the account selection never invalidates the range.
 
 ### `SelectionOptions`
 
@@ -133,13 +137,14 @@ rather than substituting it.
 | `expenses` | Money/null | **Expenses** in `analytics-layer.md`: expense transactions plus expense-direction Refunds, reported positive. |
 | `net_cash_flow` | Money/null | Income − Expenses: the money left after all expenses. It equals Savings in this release. |
 | `savings_rate` | Ratio/null | `net_cash_flow / income`, which equals `savings / income` while the two are equal. Null when `income` is null or not positive. |
-| `categories` | list of `CategorySpending` | One row per expense-direction Category with at least one allocation in the month, ordered by `spending`, largest first, and then by `category_id`. Empty when `coverage.status` is `no_data`. |
+| `categories` | list of `CategorySpending` | One row per expense-direction Category with at least one allocation in the range, ordered by `spending`, largest first, and then by `category_id`. Empty when `coverage.status` is `no_data`. |
 | `unclassified` | `MoneyInOut`/null | Unclassified money: `unknown` transactions. |
 | `adjustments` | `MoneyInOut`/null | `adjustment` transactions, which carry no allocation. |
 | `movements` | list of `MovementGroup`/null | The transactions behind each summary group, below. Null exactly when `coverage.status` is `no_data`. |
 | `coverage` | `ReportCoverage` | Coverage of every figure above. |
-| `provisional` | `Provisional`/null | Why the month is provisional; null when it is not. |
+| `provisional` | `Provisional`/null | Why the range is provisional; null when it is not. |
 
+Every figure covers every month of the context's range.
 `income`, `expenses`, `net_cash_flow`, `unclassified` and `adjustments` are
 null exactly when `coverage.status` is `no_data`: with no evidence, a figure is
 unknown, never zero. A `partial` report carries the known amounts, shown only
@@ -197,7 +202,8 @@ none. It says why the row sits where it does.
 (`AccountMonthStatus`). It lists every selected account-month that is not
 `complete`, ordered by `account_id` and then `month`.
 
-Each selected account-month gets one status:
+A selected account-month is a selected account in a month of the range. Each
+gets one status:
 
 - **Its `MonthlyBalanceSnapshot` row's `coverage`**, when the row exists.
 - **`outside_history`**, when the account has a managed period and the month
@@ -221,7 +227,7 @@ second reason (`account_id`, `display_name`, `month`), ordered as in
 `ReportCoverage`. It applies the rule in
 [`presentation-layer.md`](presentation-layer.md#data-trust-display):
 
-- `current_month` when `month` is the month of `reference_date`;
+- `current_month` when `last_month` is the month of `reference_date`;
 - `late_bookings_unsettled` when a contributing account-month whose account
   has a managed period is not settled: its snapshot row has
   `late_bookings_settled` false, or it has no row because the month is after
@@ -232,8 +238,9 @@ without a booked transaction, and neither does an `outside_history` month.
 
 ### Diagnostics
 
-`diagnostics()` follows the overview's [money](#monthlyoverview),
-[Coverage](#coverage) and [Provisional](#provisional) rules. `evidence` exposes
+`diagnostics()` reports the range's `last_month` alone, with the overview's
+[money](#monthlyoverview), [Coverage](#coverage) and
+[Provisional](#provisional) rules. `evidence` exposes
 selected accounts' [`evidence_through`](gold-contract.md#goldaccount) directly,
 including null. Transfer counts count selected legs, not pairs.
 
@@ -253,24 +260,22 @@ never upgrades Coverage: the synthetic March example has internal residual
 ### `SpendingDetail`
 
 The entries behind one Category's or group's figure on the overview, for the
-selected month or the year to date.
+selected range. Year to date is the range from January through the range's
+`last_month`; presentation offers it as a shortcut.
 
 `DetailSubject` is `kind` (`category` or `group`) and `id`. It must name an
 expense Category, or a group holding one; otherwise `InvalidSelection` adds
 `unknown_category` to any [`ReportContext`](#reportcontext) rule broken.
-`DetailScope` is `month` or `year_to_date`: January through the selected
-month.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `context`, `subject`, `scope` | | Echoed, as on `MonthlyOverview`. |
+| `context`, `subject` | | Echoed, as on `MonthlyOverview`. |
 | `publication`, `currency` | | As on `MonthlyOverview`. |
 | `name`, `group_id`, `group_name` | string | The subject's name and group; a group is its own. |
-| `first_month`, `last_month` | `ReportingMonth` | The scope's months. |
-| `spending` | Money/null | Net spending over the scope, as `CategorySpending.spending`. Null exactly when coverage is `no_data`. |
-| `rows` | list of `SpendingDetailRow` | One per allocation of the subject in the scope; empty when coverage is `no_data`. |
-| `coverage` | `ReportCoverage` | [Coverage](#coverage), over every selected account-month in the scope. |
-| `provisional` | `Provisional`/null | [`Provisional`](#provisional), with `late_bookings_unsettled` over every month in the scope. |
+| `spending` | Money/null | Net spending over the range, as `CategorySpending.spending`. Null exactly when coverage is `no_data`. |
+| `rows` | list of `SpendingDetailRow` | One per allocation of the subject in the range; empty when coverage is `no_data`. |
+| `coverage` | `ReportCoverage` | [Coverage](#coverage), over every selected account-month in the range. |
+| `provisional` | `Provisional`/null | [`Provisional`](#provisional), with `late_bookings_unsettled` over every month in the range. |
 
 `SpendingDetailRow`: `transaction_date`, `description`, `account_id`,
 `account_display_name`, `category_id`, `category_name`, and `spending`, the
@@ -278,9 +283,8 @@ allocation's amount with its sign flipped, so a Refund is negative. Newest
 first: by date, then `account_id`, then booking sequence, descending. A row
 carries no other identifier, and a [row classification](#row-classification).
 
-The rows add up to `spending`, and `spending` equals the overview: for
-`month`, the Category's row (0.00 when absent) or the sum of the group's rows;
-for `year_to_date`, the sum of the months. Transfers, Adjustments and
+The rows add up to `spending`, and `spending` equals the overview of the same
+range: the Category's row (0.00 when absent) or the sum of the group's rows. Transfers, Adjustments and
 Unclassified money have no allocation, so they never appear.
 
 ## Navigation and Selection Transitions
@@ -294,7 +298,7 @@ For screen ownership and mode navigation, see the
 
 **One pinned context.** A page pins `publication_id` and the Copenhagen
 `reference_date` for the whole visit ([`ReportContext`](#reportcontext)).
-Navigation inside the page (an account or month change, a fragment, a
+Navigation inside the page (an account or range change, a fragment, a
 drill-down, a mode change, a link or a form) keeps the pin and never
 re-resolves it. Only an explicit refresh or return to the current publication
 resolves a fresh context; in the dashboard both open the page without a pin,
@@ -309,8 +313,8 @@ repairs a selection silently.
 
 1. it answers the activity that is current now: the navigation change or
    request generation that asked for it is still the active one; and
-2. its echoed `context` equals the active validated selection on all four
-   fields, with `account_ids` compared canonically as a set.
+2. its echoed `context` equals the active validated selection on every
+   field, with `account_ids` compared canonically as a set.
 
 Anything else is discarded, so a selection change invalidates every
 outstanding response for the previous one, and figures can never appear under
@@ -354,7 +358,7 @@ governs what is stored and reused, not what the rendered page displays.
 
 ### Account Activity
 
-`account_activity()` returns the selected month's Booked transactions and the
+`account_activity()` returns the range's `last_month`'s Booked transactions and the
 selected accounts' balance evidence under the same pinned context,
 [Coverage](#coverage) and [Provisional](#provisional) rules as the overview.
 Rows preserve the published date, description, signed amount and transaction
@@ -397,7 +401,7 @@ both of its accounts selected unless stated. Its latest published month is
 2026-05, every snapshot row through April has `late_bookings_settled` true,
 and the May rows have it false. The reference date is 2026-05-14 unless
 stated, so `SelectionOptions` has `first_month` 2026-01 and `last_month`
-2026-05.
+2026-05. A single month below is a range of that month alone.
 
 **February: Refund grain and a partial account.**
 
@@ -442,6 +446,19 @@ are 0.00, `savings_rate` is null, and `categories` is empty, under coverage
 reasons, with `unsettled` naming both accounts' 2026-05. The zeros are what the
 evidence so far shows, not a confirmed quiet month.
 
+**February through March: a range.** Every figure sums the two months above.
+
+| Field | Value |
+| --- | --- |
+| `income` | 25,000.00 |
+| `expenses` | 10,020.00: 9,020.00 + 1,000.00 |
+| `net_cash_flow` | 14,980.00 |
+| `savings_rate` | 0.5992 |
+| `categories` | `rent` 8,500.00; `utilities` 1,000.00; `groceries` 520.00 |
+| `unclassified` | 0.00 in, −450.00 out, count 1 |
+| `coverage` | `partial`: `joint-current` 2026-02 and 2026-03 `partial` |
+| `provisional` | null |
+
 **March, `joint-savings` only: a confirmed quiet month.** Every figure is
 0.00, `savings_rate` is null, `categories` is empty, and coverage is
 `complete` with no account-months listed. Here, and only because coverage is
@@ -464,7 +481,7 @@ with `no_accounts`. Selecting `joint-current` and `old-current`, which is not
 in P1, raises it with `unknown_account` naming `old-current`. December 2025
 raises it with `month_out_of_range`, because no account has a row before
 2026-01. So does 2026-06 on reference date 2026-05-14, because it is in the
-future.
+future, and so does 2026-04 through 2026-02, because it is reversed.
 
 **A newer build.** A page pinned to P1 keeps reading P1 after P2 becomes
 current, and every report it reads then has `is_current` false. After P3 is
@@ -474,13 +491,13 @@ is deleted: the page's next read raises `PublicationUnavailableError`.
 **Spending detail.** Rows are `joint-current` sequence numbers in the Gold
 example.
 
-| Subject, scope, month | Rows | `spending` | Coverage, provisional |
+| Subject, range | Rows | `spending` | Coverage, provisional |
 | --- | --- | --- | --- |
-| `groceries`, `month`, 2026-02 | seq 6 −120.00 (Refund), seq 5 640.00 | 520.00, as on the overview | `partial` (`joint-current` 02); not provisional |
-| `groceries`, `year_to_date`, 2026-02 | seq 6, seq 5, seq 3 842.50 | 1,362.50 | `partial` (`joint-current` 01, 02; `joint-savings` 01); not provisional |
-| group `housing`, `year_to_date`, 2026-04 | seq 10 `rent` 8,500.00, seq 9 `utilities` 1,000.00, seq 4 `rent` 8,500.00 | 18,000.00 | `partial`; not provisional |
-| `groceries`, `year_to_date`, 2026-05 | as for 2026-02 | 1,362.50 | `partial`; both reasons, `unsettled` both accounts' 05 |
-| `groceries`, `month`, 2026-06, reference date 2026-06-03 | none | null | `no_data`; both reasons |
+| `groceries`, 2026-02 | seq 6 −120.00 (Refund), seq 5 640.00 | 520.00, as on the overview | `partial` (`joint-current` 02); not provisional |
+| `groceries`, 2026-01 to 2026-02 | seq 6, seq 5, seq 3 842.50 | 1,362.50 | `partial` (`joint-current` 01, 02; `joint-savings` 01); not provisional |
+| group `housing`, 2026-01 to 2026-04 | seq 10 `rent` 8,500.00, seq 9 `utilities` 1,000.00, seq 4 `rent` 8,500.00 | 18,000.00 | `partial`; not provisional |
+| `groceries`, 2026-01 to 2026-05 | as for 2026-01 to 2026-02 | 1,362.50 | `partial`; both reasons, `unsettled` both accounts' 05 |
+| `groceries`, 2026-06, reference date 2026-06-03 | none | null | `no_data`; both reasons |
 
 `salary` (income), group `income` and `homeware` (not in P1) each raise
 `unknown_category`.
@@ -497,7 +514,7 @@ February, with `A` meaning the selection `{joint-current}` and `B` meaning
 - *Back and forward.* Back from `B` to `A` restores P1, the reference date, `A`
   and the mode, and reads `A` from P1 again, even after a refresh resolved P2.
 - *A failure that stays visible.* A refresh with no current publication shows
-  `NothingPublished`, not an empty report; a month outside P1's range shows
+  `NothingPublished`, not an empty report; a range ending outside P1's months shows
   `InvalidSelection` with `month_out_of_range`. Each stays visible while its
   generation is active, never leaving the previous figures as if they answered.
 - *Empty selection during an outstanding request.* Selecting `A`, then clearing
