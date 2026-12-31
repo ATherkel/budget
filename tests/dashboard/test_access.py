@@ -184,6 +184,9 @@ def test_a_session_cookie_the_dashboard_did_not_issue_is_refused(
     edited = ("0" if issued[0] != "0" else "1") + issued[1:]
     refused = []
     for forged in (edited, "1"):
+        # Drop the issued cookie first: sent alongside it, the forged one tests
+        # only which duplicate the server reads.
+        client.cookies.clear()
         client.cookies.set("session", forged)
         response = client.get("/")
         refused.append((response.status_code, response.headers.get("location")))
