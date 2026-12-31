@@ -99,7 +99,10 @@ def _answer_with(profile: Profile, draft: Draft) -> None:
         if choice not in {"1", "3"}:
             return
         draft = replace(draft, unsure=choice == "3")
-        if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
+        changes = _changes_allowed(impact)
+        if changes == "b":
+            continue
+        if changes == "n":
             return
         try:
             saved = save(profile, (draft,), shown=impact)
@@ -110,6 +113,19 @@ def _answer_with(profile: Profile, draft: Draft) -> None:
         if saved.backup is not None:
             sys.stdout.write(f"Backup set {saved.backup.name} written\n")
         return
+
+
+def _changes_allowed(impact: Impact) -> str:
+    """Return `y` when the draft may save, `n` when not, `b` to go back.
+
+    A draft that moves no sorted transaction needs no question.
+    """
+    if not impact.changed:
+        return "y"
+    answer = _ask("Change sorted transactions too? [y/N, b back]: ")
+    if answer == "b":
+        return "b"
+    return "y" if answer in {"y", "yes"} else "n"
 
 
 def _show(draft: Draft, impact: Impact) -> None:
@@ -153,11 +169,6 @@ def _changes(impact: Impact) -> str:
         f"{c.transaction.description}  {c.now} -> {c.after}\n"
         for c in impact.changed
     )
-
-
-def _yes(prompt: str) -> bool:
-    """Ask a yes-or-no question whose answer is no unless `y` is typed."""
-    return _ask(prompt) in {"y", "yes"}
 
 
 class _EndOfInputError(Exception):
