@@ -105,16 +105,18 @@ def money_out_sorted(profile: Profile) -> int:
     return int((total - unsorted) * 100 // total)
 
 
-def unsure_share(profile: Profile) -> int:
-    """Return the whole percent of sorted money out that unsure rules sort.
+def unsure_rule_ids(profile: Profile) -> frozenset[str]:
+    """Return the IDs of the rules saved as "not sure".
 
     The mark is read from `rules.toml`, so confirming a rule shows at once.
     """
-    unsure = {
-        rule.rule_id
-        for rule in load_configuration(profile).rules.values()
-        if rule.unsure
-    }
+    rules = load_configuration(profile).rules.values()
+    return frozenset(rule.rule_id for rule in rules if rule.unsure)
+
+
+def unsure_share(profile: Profile) -> int:
+    """Return the whole percent of sorted money out that unsure rules sort."""
+    unsure = unsure_rule_ids(profile)
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -145,8 +147,7 @@ def unsure_progress(profile: Profile) -> str | None:
 
     A household that never saves "not sure" sees no new line.
     """
-    rules = load_configuration(profile).rules.values()
-    return progress(profile) if any(rule.unsure for rule in rules) else None
+    return progress(profile) if unsure_rule_ids(profile) else None
 
 
 def shop_name(description: str) -> str:

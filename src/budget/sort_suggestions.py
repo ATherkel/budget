@@ -14,7 +14,6 @@ from fractions import Fraction
 
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
-from budget.inputs import load_configuration
 from budget.profiles import Profile
 from budget.silver.store import SilverStore
 from budget.sorting import (
@@ -23,6 +22,7 @@ from budget.sorting import (
     groups,
     shop_name,
     unknown_transactions,
+    unsure_rule_ids,
 )
 
 
@@ -140,11 +140,8 @@ def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
 
     A transaction an unsure rule sorted is left out: a guess teaches nothing.
     """
-    unsure = {
-        rule.rule_id
-        for rule in load_configuration(profile).rules.values()
-        if rule.unsure
-    }
+    unsure = unsure_rule_ids(profile)
+
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
