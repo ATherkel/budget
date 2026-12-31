@@ -1,0 +1,79 @@
+# Copyright 2026 Therkel
+"""`budget sort`: answer the unknown transactions one shop at a time.
+
+Every test drives `main` on a synthetic household: a `danske-csv-v1` export
+is imported, and `budget rebuild` publishes its Gold with no rules, so every
+transaction starts unknown. The person's answers are typed at a scripted
+terminal. Every account, text and amount is invented.
+"""
+
+import unittest
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from budget.importing import Coverage, import_inbox_file
+from budget.locking import writer_lock
+from tests.cli.commands import rebuild, sort
+from tests.cli.pipelines import prepared
+from tests.importing.households import drop
+
+EXIT_OK = 0
+_HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
+OPENING_BALANCE = 1000
+
+
+def export(*rows: tuple[str, str, int]) -> bytes:
+    """A `danske-csv-v1` export of (Dato, Tekst, whole kroner) rows.
+
+    The balances chain from `OPENING_BALANCE`, so Silver admits every row.
+    """
+    lines = [_HEADER]
+    balance = OPENING_BALANCE
+    for dato, tekst, kroner in rows:
+        balance += kroner
+        lines.append(
+            f'"{dato}"," Mad "," Dagligvarer ","{tekst}","{kroner},00",'
+            f'"{balance},00","Udført","Nej"'
+        )
+    return "\r\n".join(lines).encode("cp1252")
+
+
+def published_household(folder: Path, content: bytes) -> Path:
+    """Import one export into a fresh household and publish its Gold.
+
+    Returns the profile file to run `budget sort` with.
+    """
+    built = prepared(folder)
+    source = drop(built.profile, "joint-current", "danske-20260305.csv", content)
+    with writer_lock(built.profile) as lock:
+        import_inbox_file(
+            lock,
+            source,
+            Coverage(covers_from=date(2026, 3, 1), covers_through=date(2026, 3, 4)),
+        )
+    assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
+    return built.profile_file
+
+
+class ShowGroupsTests(unittest.TestCase):
+    def test_the_first_group_is_the_shop_with_the_most_money_out(self) -> None:
+        # Café has more transactions, but Netto takes more money out.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Café", -45),
+                ("02.03.2026", "Netto", -120),
+                ("02.03.2026", "Café", -45),
+                ("03.03.2026", "Netto", -80),
+                ("04.03.2026", "Café", -45),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Group 1 of 2: Netto" in lines
+        assert "  2 transactions, 200.00 DKK out, 0.00 DKK in" in lines
+        assert "Café" not in stdout
