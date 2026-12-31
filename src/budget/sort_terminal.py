@@ -123,10 +123,10 @@ def run(profile: Profile) -> None:
         group = found[0]
         number, total = len(skipped) + 1, len(skipped) + len(found)
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = input("[s] skip  [q] quit, or a category ID: ").strip()
-        if answer.casefold() == "q":
+        answer = input("[s] skip  [q] quit, or a category ID: ").strip().casefold()
+        if answer == "q":
             return
-        if answer.casefold() == "s":
+        if answer == "s":
             skipped.add(group.name.casefold())
         else:
             _answer_with_category(profile, group, answer)
