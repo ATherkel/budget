@@ -15,6 +15,7 @@ from fractions import Fraction
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
+from budget.silver.store import SilverStore
 from budget.sorting import SortTransaction, shop_name, unknown_transactions
 
 
@@ -45,20 +46,47 @@ def suggestions(profile: Profile) -> tuple[Suggested, ...]:
 
     A word of the unknown's shop name points to the categories of the sorted
     transactions whose shop names hold it too. The word whose matches agree
-    the most wins, and the one with more matches breaks a tie.
+    the most wins, and the one with more matches breaks a tie. With no word
+    to go by, the bank's labels point the same way: to the categories of the
+    sorted transactions the bank labelled alike.
     """
+    labels = _bank_labels(profile)
     by_word: dict[str, Counter[str]] = defaultdict(Counter)
-    for description, category_id in _sorted(profile):
+    by_labels: dict[_Labels, Counter[str]] = defaultdict(Counter)
+    for transaction_id, description, category_id in _sorted(profile):
         for word in _words(description):
             by_word[word][category_id] += 1
+        by_labels[labels[transaction_id]][category_id] += 1
     return tuple(
-        Suggested(t, _best(by_word[w] for w in _words(t.description) if w in by_word))
+        Suggested(
+            t,
+            _best(by_word[w] for w in _words(t.description) if w in by_word)
+            or _best([by_labels[labels[t.transaction_id]]]),
+        )
         for t in unknown_transactions(profile)
     )
 
 
-def _sorted(profile: Profile) -> list[tuple[str, str]]:
-    """Return the description and category of each transaction sorted into one."""
+type _Labels = tuple[str | None, str | None]
+
+
+def _bank_labels(profile: Profile) -> Mapping[str, _Labels]:
+    """Return each transaction's bank category and subcategory, folded."""
+    with SilverStore(profile, read_only=True) as silver:
+        facts = silver.read().transactions
+    return {
+        t.transaction_id: (_fold(t.bank_category), _fold(t.bank_subcategory))
+        for t in facts
+    }
+
+
+def _fold(label: str | None) -> str | None:
+    """Fold a label's case and spacing, so the bank's spellings compare alike."""
+    return None if label is None else " ".join(label.split()).casefold() or None
+
+
+def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
+    """Return the id, text and category of each transaction sorted into one."""
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -74,7 +102,7 @@ def _sorted(profile: Profile) -> list[tuple[str, str]]:
     for allocation in allocations:
         categories[allocation.transaction_id].add(allocation.category_id)
     return [
-        (t.description, next(iter(categories[t.transaction_id])))
+        (t.transaction_id, t.description, next(iter(categories[t.transaction_id])))
         for t in transactions
         if len(categories[t.transaction_id]) == 1
     ]
