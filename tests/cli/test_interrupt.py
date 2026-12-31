@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from typing import override
 from unittest import mock
 
+import pytest
+
 from budget.cli import main
 from budget.gold.storage import migrate_gold
 from budget.profiles import load_profile_file
@@ -56,3 +58,18 @@ class InterruptTests(unittest.TestCase):
         )
 
         assert (status, stderr) == (EXIT_INTERRUPTED, "budget: stopped by Ctrl+C\n")
+
+    def test_with_budget_debug_set_ctrl_c_shows_its_traceback(self) -> None:
+        # Python prints the traceback of an interrupt that leaves `main`.
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        profile_file = write_dashboard_profile(folder)
+        migrate_gold(load_profile_file(profile_file))
+        argv = ["--profile", str(profile_file), "set-passphrase"]
+
+        with (
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+            mock.patch("sys.stdin", _PressedCtrlC()),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            main(argv, environ={"BUDGET_DEBUG": "1"})
