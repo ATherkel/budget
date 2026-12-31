@@ -16,6 +16,7 @@ from budget.analytics import NothingPublishedError
 from budget.dashboard.display.amounts import amount
 from budget.dashboard.features import Dashboard, Feature
 from budget.gold.store import GoldStore
+from budget.locking import WriterLockHeldError
 from budget.profiles import Profile
 from budget.sort_answers import category_drafts, measure, save
 from budget.sort_suggestions import Suggestion, group_suggestions
@@ -94,6 +95,9 @@ CHANGED = (
 )
 
 
+BUSY = "Budget gemmer noget andet lige nu, så intet er gemt. Prøv igen om lidt."
+
+
 def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
     """Save the suggested category of each ticked group, in one publish."""
     answers = [
@@ -132,7 +136,10 @@ def _register(dashboard: Dashboard) -> None:
         def saved() -> Response:
             if publication != sort_page(dashboard.profile).publication_id:
                 return refused(CHANGED)
-            save_ticked(dashboard.profile, answer or [])
+            try:
+                save_ticked(dashboard.profile, answer or [])
+            except WriterLockHeldError:
+                return refused(BUSY)
             return RedirectResponse("/sortering", status_code=303)
 
         return dashboard.for_reader(request, saved)
