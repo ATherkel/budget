@@ -12,8 +12,10 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
+from budget.profiles import Profile, load_profile_file
 from tests.cli.commands import rebuild, sort
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
@@ -59,6 +61,23 @@ def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
         )
     assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
     return built.profile_file
+
+
+def snapshot(folder: Path) -> dict[str, bytes]:
+    """Every file under `folder`, by its relative path."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def current_publication(profile: Profile) -> int:
+    """The current Gold publication's ID."""
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+    assert publication is not None
+    return publication.publication_id
 
 
 class ShowGroupsTests(unittest.TestCase):
@@ -163,3 +182,18 @@ class ShowGroupsTests(unittest.TestCase):
         lines = stdout.splitlines()
         assert "Group 1 of 2: Netto" in lines
         assert "  4 transactions, 200.00 DKK out, 0.00 DKK in" in lines
+
+    def test_quitting_writes_nothing(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        status, _, stderr = sort(profile_file, typed="s\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before
