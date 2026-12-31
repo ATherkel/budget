@@ -506,3 +506,15 @@ class InterruptTests(unittest.TestCase):
             "budget: sorting stopped; every answer saved so far is kept\n",
         )
         assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
+
+    def test_the_end_of_input_ends_sorting_as_quitting_does(self) -> None:
+        # Ctrl+Z then Enter on Windows, or Ctrl+D elsewhere, ends the input.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 1: Netto" in stdout.splitlines()
