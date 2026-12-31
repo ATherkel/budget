@@ -146,7 +146,7 @@ from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sort_answers import SavedWithoutBackupError
 from budget.sort_suggestions import counts as suggestion_counts
-from budget.sort_terminal import SortNeedsTerminalError
+from budget.sort_terminal import SortNeedsTerminalError, run_unsure
 from budget.sort_terminal import run as run_sort
 from budget.suggesting import (
     RULES_DRAFT_NAME,
@@ -978,10 +978,12 @@ def _back_up_production(
         return None, error
 
 
-def _sort(profile: Profile, *, suggestions: bool) -> None:
-    """Count the suggestions, or ask about each group at a terminal."""
+def _sort(profile: Profile, *, suggestions: bool, unsure: bool) -> None:
+    """Count the suggestions, check unsure answers, or ask about each group."""
     if suggestions:
         sys.stdout.write(suggestion_counts(profile))
+    elif unsure:
+        run_unsure(profile)
     else:
         run_sort(profile)
 
@@ -1147,7 +1149,7 @@ def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
     if arguments.command in _PROFILE_ONLY_COMMANDS:
         _PROFILE_ONLY_COMMANDS[arguments.command](profile)
     elif arguments.command == "sort":
-        _sort(profile, suggestions=arguments.suggestions)
+        _sort(profile, suggestions=arguments.suggestions, unsure=arguments.unsure)
     elif arguments.command == "dev":
         _dev_refresh(profile, inputs=arguments.inputs, writable=arguments.writable)
     elif arguments.command == "rebuild":

@@ -330,16 +330,16 @@ def _publish_with(lock: WriterLock, drafts: Sequence[Draft]) -> GoldRebuild:
     text = before.decode("utf-8")
     separator = "\n" if text.endswith("\n") else "\n\n"
     added = "\n".join(draft.text for draft in drafts)
-    _replace(path, f"{text}{separator}{added}".encode())
+    replace_file(path, f"{text}{separator}{added}".encode())
     try:
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
     except BaseException:
-        _replace(path, before)
+        replace_file(path, before)
         raise
 
 
-def _replace(path: Path, content: bytes) -> None:
+def replace_file(path: Path, content: bytes) -> None:
     """Write `content` beside `path`, then put it in its place in one step."""
     written = path.with_name(f"{path.name}.sorting")
     written.write_bytes(content)

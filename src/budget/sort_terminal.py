@@ -4,6 +4,7 @@
 import sys
 from dataclasses import replace
 
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -16,6 +17,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
+from budget.sort_unsure import UnsureRule, confirm, unsure_rules
 from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
@@ -171,3 +173,57 @@ def _sort(profile: Profile) -> None:
             skipped.add(group.name.casefold())
         else:
             _answer_with_category(profile, group, answer)
+
+
+def run_unsure(profile: Profile) -> None:
+    """Show the unsure rules one at a time: confirm, skip or quit.
+
+    The list is read again after each answer, so a confirmed rule is gone.
+    """
+    if not a_terminal_is_available():
+        raise SortNeedsTerminalError
+    try:
+        _check_unsure(profile)
+    except _EndOfInputError:
+        sys.stdout.write("\n")
+
+
+def _check_unsure(profile: Profile) -> None:
+    """Ask about each unsure rule in turn until none is left or the person quits."""
+    skipped: set[str] = set()
+    while True:
+        found = [u for u in unsure_rules(profile) if u.rule.rule_id not in skipped]
+        if not found:
+            sys.stdout.write("\nNo unsure answers are left.\n")
+            return
+        item = found[0]
+        number, total = len(skipped) + 1, len(skipped) + len(found)
+        sys.stdout.write(_unsure_heading(item, number, total))
+        answer = _ask("[c] confirm  [s] skip  [q] quit: ")
+        if answer == "q":
+            return
+        if answer == "c":
+            confirm(profile, item.rule.rule_id)
+        else:
+            skipped.add(item.rule.rule_id)
+
+
+def _unsure_heading(item: UnsureRule, number: int, total: int) -> str:
+    """Name the rule, what it files, and how much it sorts."""
+    rule = item.rule
+    condition = ", ".join(
+        f'text contains "{text}"' for text in rule.when.description_contains
+    )
+    noun = "transaction" if item.transactions == 1 else "transactions"
+    return (
+        f"\nUnsure {number} of {total}: {rule.rule_id}, "
+        f"{condition or 'its conditions'} -> {_outcome(rule)}\n"
+        f"  {item.transactions} {noun}, {item.money_out:.2f} DKK out\n"
+    )
+
+
+def _outcome(rule: Rule) -> str:
+    """Say what the rule files its transactions as."""
+    if isinstance(rule.then, AssignCategory):
+        return rule.then.category_id
+    return "a transfer" if isinstance(rule.then, ClaimTransfer) else "an adjustment"
