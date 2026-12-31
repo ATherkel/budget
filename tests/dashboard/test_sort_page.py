@@ -207,3 +207,14 @@ class SortPageTests(unittest.TestCase):
 
         assert (saved.status_code, saved.headers.get("location")) == (303, "/login")
         assert rules_in(signed_in.profile) == rules_before
+
+    def test_the_overview_and_the_sort_page_link_to_each_other(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+
+        overview = read(signed_in.client.get("/", follow_redirects=True).text)
+        sorting = read(signed_in.client.get("/sortering").text)
+
+        assert overview.attributes("sort-link").get("href") == "/sortering"
+        assert sorting.attributes("overview-link").get("href") == "/"
