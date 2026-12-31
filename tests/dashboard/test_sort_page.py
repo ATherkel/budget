@@ -1,0 +1,79 @@
+# Copyright 2026 Therkel
+"""The dashboard's sort page: tick the suggested categories, save them at once.
+
+ADR-022 lets this page write: each ticked group becomes the rule `budget
+sort` would write, and all of them are published together. The households
+are synthetic, imported and published through the real pipeline.
+"""
+
+import unittest
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+
+from budget.dashboard import create_app, set_passphrase
+from budget.profiles import Profile, load_profile_file
+from tests.cli.test_sort_command import Row, export, published_household
+from tests.dashboard.pages import read
+
+PHRASE = "the household phrase"
+AARHUS_IS_GROCERIES = (
+    '[[rule]]\nid = "r-aarhus"\n'
+    'when.description_contains = "Aarhus"\nthen.category = "groceries"\n'
+)
+
+
+@dataclass(frozen=True)
+class Phone:
+    """A logged-in phone, and the profile its dashboard serves."""
+
+    client: TestClient
+    profile: Profile
+
+
+def phone(folder: Path, *rows: Row, rules: str = AARHUS_IS_GROCERIES) -> Phone:
+    """Publish the rows, then log in to the household's dashboard."""
+    profile_file = published_household(folder, export(*rows), rules=rules)
+    with profile_file.open("a", encoding="utf-8") as file:
+        secret = folder / "secrets" / "dashboard-passphrase"
+        file.write(f"\n[dashboard]\npassphrase_file = '{secret}'\n")
+    profile = load_profile_file(profile_file)
+    set_passphrase(profile, PHRASE)
+    client = TestClient(
+        create_app(profile, clock=lambda: datetime.now(UTC)), follow_redirects=False
+    )
+    assert client.post("/login", data={"passphrase": PHRASE}).status_code == 303
+    return Phone(client, profile)
+
+
+# Two sorted Netto Aarhus rows point "Netto" to groceries; the café shares no
+# word and no bank label with anything sorted.
+SUGGESTED_AND_NOT: tuple[Row, ...] = (
+    ("01.03.2026", "Netto Aarhus", -100),
+    ("01.03.2026", "Netto Aarhus", -50),
+    ("02.03.2026", "Netto Vesterbro", -80),
+    ("03.03.2026", "Café", -45, "Fritid", "Café"),
+)
+
+
+class SortPageTests(unittest.TestCase):
+    def test_each_suggested_group_is_listed_ticked_with_its_category(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+
+        response = signed_in.client.get("/sortering")
+
+        assert response.status_code == 200
+        page = read(response.text)
+        assert page.checked("answer") == {"Netto Vesterbro"}
+        assert page.text_of("sort-row-1") == (
+            "Netto Vesterbro → Groceries 100 % enige · 1 postering · 80,00 kr. ud"
+        )
+        assert page.text_of("sort-unsuggested") == (
+            "1 gruppe uden forslag. Sortér den med budget sort på pc'en."
+        )
+        assert page.text_of("sort-progress") == "54 % af pengene ud er sorteret."
