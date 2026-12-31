@@ -14,6 +14,9 @@ from scripts.pr_line_split.settings import FileType, Row
 from scripts.pr_line_split.table import fill
 
 GIT = shutil.which("git") or "git"
+# A branch named "head" clashes with HEAD on a case-insensitive file system,
+# such as on Windows, where git then calls both names ambiguous.
+HEAD_BRANCH = "pr-head"
 # The repository ignores the caller's git config, such as signing or hooks.
 ROOT = Path(__file__).resolve().parent.parent
 # The script runs as `python -m scripts.pr_line_split` from the repository root.
@@ -32,7 +35,7 @@ class Repo:
         self.root = root
         self.git("init", "--quiet", "--initial-branch=base")
         self.commit("start", {"start.txt": "start\n"})
-        self.git("checkout", "--quiet", "-b", "head")
+        self.git("checkout", "--quiet", "-b", HEAD_BRANCH)
 
     def git(self, *args: str) -> str:
         done = subprocess.run(
@@ -70,15 +73,18 @@ class Repo:
             capture_output=True,
             check=False,
         )
+        # The script writes the table as bytes, so stdout is kept as written.
+        # Its messages go through text-mode stderr, which ends lines in CRLF
+        # on Windows.
         return subprocess.CompletedProcess(
             done.args,
             done.returncode,
             done.stdout.decode("utf-8"),
-            done.stderr.decode("utf-8"),
+            done.stderr.decode("utf-8").replace(os.linesep, "\n"),
         )
 
     def comment(self, sha: str = "") -> subprocess.CompletedProcess[str]:
-        """Pipe ``git diff`` of base...head into the script, as the workflow does.
+        """Pipe ``git diff`` of base...pr-head into the script, as the workflow does.
 
         The footer names ``sha``, or head's own commit when it is empty.
         """
@@ -89,17 +95,18 @@ class Repo:
             capture_output=True,
             check=True,
         ).stdout
-        return self.run(sha or self.git("rev-parse", "head").strip(), diff=diff)
+        return self.run(sha or self.git("rev-parse", HEAD_BRANCH).strip(), diff=diff)
 
     def split(self) -> dict[str, tuple[int, int]]:
-        """Run the script on base...head and read its table rows."""
+        """Run the script on base...pr-head and read its table rows."""
         done = self.comment()
         assert done.returncode == 0, done.stderr
         return {name: _lines(cells[1]) for name, cells in _rows(done.stdout).items()}
 
 
 # The command the workflow pipes into the script.
-DIFF_COMMAND = ("diff", "-U999999", "--find-renames", "base...head")
+PR_RANGE = f"base...{HEAD_BRANCH}"
+DIFF_COMMAND = ("diff", "-U999999", "--find-renames", PR_RANGE)
 
 
 # A Lines cell reads "+N / <minus sign>N"; colour markup may wrap each number.
@@ -392,11 +399,11 @@ def test_the_total_matches_the_pull_request_diff(repo: Repo) -> None:
     )
     repo.git("checkout", "--quiet", "base")
     repo.commit("base moves on", {"later.md": "not in the pull request\n"})
-    repo.git("checkout", "--quiet", "head")
+    repo.git("checkout", "--quiet", HEAD_BRANCH)
 
     rows = repo.split()
 
-    numstat = repo.git("diff", "--numstat", "base...head").splitlines()
+    numstat = repo.git("diff", "--numstat", PR_RANGE).splitlines()
     added = sum(int(line.split("\t")[0]) for line in numstat)
     deleted = sum(int(line.split("\t")[1]) for line in numstat)
     assert rows.get("Total") == (added, deleted)
@@ -580,7 +587,7 @@ def test_a_small_footer_names_the_commit_the_table_is_built_from(
     repo: Repo,
 ) -> None:
     repo.commit("notes", {"notes.md": "one\n"})
-    short = repo.git("rev-parse", "--short=7", "head").strip()
+    short = repo.git("rev-parse", "--short=7", HEAD_BRANCH).strip()
     repo.git("checkout", "--quiet", "base")
 
     done = repo.comment()
@@ -617,9 +624,9 @@ def test_a_diff_without_full_context_is_refused(repo: Repo, edited: list[int]) -
     for number in edited:
         lines[number] = f"line_{number} = 'changed'\n"
     repo.commit("edit", {"src/long.py": "".join(lines)})
-    plain = repo.git("diff", "base...head").encode()
+    plain = repo.git("diff", PR_RANGE).encode()
 
-    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+    done = repo.run(repo.git("rev-parse", HEAD_BRANCH).strip(), diff=plain)
 
     assert done.returncode == 1, done.stderr
     assert "full context" in done.stderr
@@ -636,9 +643,9 @@ def test_a_short_partial_diff_near_the_top_is_not_caught(repo: Repo) -> None:
     repo.advance_base()
     lines[0] = '"""Module docs.\n'
     repo.commit("edit", {"src/a.py": "".join([*lines, '"""\n'])})
-    plain = repo.git("diff", "base...head").encode()
+    plain = repo.git("diff", PR_RANGE).encode()
 
-    done = repo.run(repo.git("rev-parse", "head").strip(), diff=plain)
+    done = repo.run(repo.git("rev-parse", HEAD_BRANCH).strip(), diff=plain)
 
     assert done.returncode == 0, done.stderr
     rows = _rows(done.stdout)
@@ -652,7 +659,7 @@ def test_a_diff_without_a_and_b_prefixes_is_refused(repo: Repo) -> None:
     repo.commit("edit", {"src/a.py": "a = 2\n", "src/new.py": "b = 1\n"})
     bare = repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND).encode()
 
-    done = repo.run(repo.git("rev-parse", "head").strip(), diff=bare)
+    done = repo.run(repo.git("rev-parse", HEAD_BRANCH).strip(), diff=bare)
 
     assert done.returncode == 1, done.stderr
     assert "diff.noprefix" in done.stderr
@@ -838,6 +845,10 @@ def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
     assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
 
 
+# A stacked PR's own range: from the PR below it, named "lower", to its head.
+LOWER_RANGE = f"lower...{HEAD_BRANCH}"
+
+
 def _full_diff(repo: Repo, commits: str) -> bytes:
     """Return the full-context diff of a three-dot range, as the workflow runs it."""
     return subprocess.run(
@@ -851,14 +862,14 @@ def _full_diff(repo: Repo, commits: str) -> bytes:
 
 def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": "one\n"})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
-    head = repo.git("rev-parse", "head").strip()
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, LOWER_RANGE)
     )
 
     assert done.returncode == 0, done.stderr
@@ -881,14 +892,14 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
 
 def test_a_pr_that_undoes_the_one_below_shows_a_stack_of_zeros(repo: Repo) -> None:
     repo.commit("lower PR", {"notes.md": "one\ntwo\n"})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": None})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, LOWER_RANGE)
     )
 
     assert done.returncode == 0, done.stderr
@@ -912,10 +923,10 @@ def test_a_missing_or_unreadable_stack_diff_stops_with_an_error(
     stack = repo.root / "stack.diff"
     if stack_file == "a folder":
         stack.mkdir()
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -942,17 +953,17 @@ def test_a_stack_diff_without_full_context_is_refused_by_its_file(
 ) -> None:
     lines = [f"line_{number} = {number}\n" for number in range(20)]
     repo.commit("lower PR", {"src/long.py": "".join(lines)})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     lines[1] = "line_1 = 'changed'\n"
     lines[18] = "line_18 = 'changed'\n"
     repo.commit("this PR", {"src/long.py": "".join(lines)})
     stack = repo.root / "stack.diff"
     # Two hunks of a default diff: visibly not full context.
-    stack.write_bytes(repo.git("diff", "lower...head").encode())
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    stack.write_bytes(repo.git("diff", LOWER_RANGE).encode())
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -968,12 +979,12 @@ def test_a_stack_diff_without_a_and_b_prefixes_is_refused_by_its_file(
     repo.commit("this PR", {"src/a.py": "a = 1\n"})
     stack = repo.root / "stack.diff"
     stack.write_bytes(
-        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], "base...head").encode()
+        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], PR_RANGE).encode()
     )
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -991,7 +1002,7 @@ STACK_EXAMPLE = re.compile(
 
 def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
     repo.commit("main", {"notes.md": "# Notes\n\nOld line\n"})
-    repo.git("branch", "--force", "base", "refs/heads/head")
+    repo.git("branch", "--force", "base", HEAD_BRANCH)
     repo.commit(
         "lower PR",
         {
@@ -1007,17 +1018,17 @@ def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
             ),
         },
     )
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": "# Notes\n\nNew line\nHow to add numbers.\n"})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
 
     done = repo.run(
         EXAMPLE_SHA,
         "--stack",
         "main",
         str(stack),
-        diff=_full_diff(repo, "lower...head"),
+        diff=_full_diff(repo, LOWER_RANGE),
     )
 
     assert done.returncode == 0, done.stderr
