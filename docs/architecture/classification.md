@@ -78,6 +78,7 @@ transactions.
 - normalised description: equal after folding, with numbers and dates removed
   and spaces made single (`budget.inputs.rules.normalise`), so "NETTO 1234 KBH"
   and "Netto 91 KBH" are both "netto kbh"; `budget sort` writes this condition
+  ([groups and rule scope](sorting.md#groups-and-rule-scope))
 - amount: sign, or an inclusive range
 - transaction date: an inclusive range
 - the bank's category labels, where supplied, case-folded the same way
