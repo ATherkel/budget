@@ -52,3 +52,20 @@ class UnsureRuleTests(unittest.TestCase):
                 "then": {"category": "groceries"},
             }
         ]
+
+    def test_progress_counts_unsure_as_sorted_and_shows_its_share_apart(
+        self,
+    ) -> None:
+        # Netto's 200 is saved as not sure, then the café's 50 for certain.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -50)),
+        )
+
+        status, stdout, _ = sort(profile_file, typed="groceries\n3\nhousehold\n1\n")
+
+        assert status == EXIT_OK
+        assert [line for line in stdout.splitlines() if line.startswith("Saved")] == [
+            "Saved. 80% of money out is sorted, 100% of it unsure.",
+            "Saved. 100% of money out is sorted, 80% of it unsure.",
+        ]
