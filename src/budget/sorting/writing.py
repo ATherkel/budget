@@ -14,6 +14,7 @@ from typing import Any
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
 from budget.sorting.grouping import UnknownGroup
+from budget.sorting.menus import BACK
 from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
@@ -87,20 +88,29 @@ def _offered(group: UnknownGroup) -> str:
     return "income" if all(s > 0 for s in group.sums.values()) else "expense"
 
 
-def ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory:
+def ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory | None:
     """Ask a new category's name and group, and a new group's direction.
 
-    The taxonomy is read only to know whether the group is new; the answer is
-    applied to the taxonomy read again under the lock.
+    `b` asks the question before again; at the name it is `None`, back to
+    the group sorted. The taxonomy is read only to know whether the group is
+    new; the answer is applied to the taxonomy read again under the lock.
     """
     _, document = _taxonomy(profile.input_file(TAXONOMY_FILE_NAME))
-    name = input(f"{INDENT}name: ").strip()
-    group_answer = input(f"{INDENT}group: ").strip()
-    direction = None
-    if _existing_group(group_answer, document.get("group", {})) is None:
-        offered = _offered(group)
-        direction = input(f"{INDENT}direction [{offered}]: ").strip() or offered
-    return NewCategory(name, group_answer, direction)
+    while (name := _typed("name")) is not None:
+        while (group_answer := _typed("group")) is not None:
+            if _existing_group(group_answer, document.get("group", {})) is not None:
+                return NewCategory(name, group_answer, None)
+            offered = _offered(group)
+            direction = _typed(f"direction [{offered}]")
+            if direction is not None:
+                return NewCategory(name, group_answer, direction or offered)
+    return None
+
+
+def _typed(question: str) -> str | None:
+    """Ask one question of a new category; `None` if `b` goes back."""
+    typed = input(f"{INDENT}{question} ({BACK} back): ").strip()
+    return None if typed.lower() == BACK else typed
 
 
 def _with_category(

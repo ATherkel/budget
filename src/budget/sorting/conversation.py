@@ -30,7 +30,7 @@ from budget.sorting.grouping import (
     unknown_groups,
     unpaired_claims,
 )
-from budget.sorting.menus import browse
+from budget.sorting.menus import BACK, browse
 from budget.sorting.pairs import accept_pairs
 from budget.sorting.reports import INDENT, month_table, say
 from budget.sorting.suggestion import (
@@ -54,11 +54,11 @@ class Offered(NamedTuple):
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
-    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[t] transfer  [n] new category  [s] skip  [b] back  [i] inspect  [m] months  "
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
-_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p"})
+_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p", BACK})
 # How many transaction cards one page of `i` shows: each takes four lines.
 _CARD_PAGE: Final = 3
 # A search shows no more matches than one can read at a glance.
@@ -104,13 +104,16 @@ def sort_unknowns(profile: Profile, *, colour: bool = False) -> None:
 
 def _converse(profile: Profile) -> None:
     """Ask about each group, the most money first, until none is left or `q`."""
-    skipped: set[str] = set()
+    skipped = _Skipped()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
     # The group last answered: what a narrowed rule left of it is asked next.
     answered: UnknownGroup | None = None
+    # The group `b` asks again, before any other.
+    reopened: UnknownGroup | None = None
     while True:
-        group = _next_group(profile, skipped, answered)
+        group = _next_group(profile, skipped.keys, reopened or answered)
+        reopened = None
         if group is None:
             say("No group is left to sort.")
             return
@@ -126,7 +129,9 @@ def _converse(profile: Profile) -> None:
         if answer == "q":
             return
         if answer == "s":
-            skipped.add(group.key)
+            skipped.skip(group)
+        elif answer == BACK:
+            reopened = skipped.back() or _none_skipped()
         else:
             _answer(
                 profile,
@@ -136,6 +141,32 @@ def _converse(profile: Profile) -> None:
                 remainder=_rest(group, answered),
             )
             answered = group
+
+
+def _none_skipped() -> None:
+    """Say `b` has no skipped group to ask again; the same group is asked."""
+    say("No skipped group to go back to; saved answers stay saved.")
+
+
+class _Skipped:
+    """The groups skipped, which `b` asks again in turn, latest first."""
+
+    def __init__(self) -> None:
+        """Start with none skipped."""
+        self._groups: list[UnknownGroup] = []
+
+    @property
+    def keys(self) -> frozenset[str]:
+        """The keys of the groups skipped, which are not asked."""
+        return frozenset(group.key for group in self._groups)
+
+    def skip(self, group: UnknownGroup) -> None:
+        """Skip a group, until `b` asks it again."""
+        self._groups.append(group)
+
+    def back(self) -> UnknownGroup | None:
+        """Take back the latest skip and return its group, or `None` with none."""
+        return self._groups.pop() if self._groups else None
 
 
 def _rest(group: UnknownGroup, answered: UnknownGroup | None) -> bool:

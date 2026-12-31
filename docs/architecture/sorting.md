@@ -16,6 +16,8 @@ type: architecture
   shown.
 - **Nothing is saved unseen**: each answer shows its impact, measured by
   Gold's own classifier, before it is written.
+- **`b` goes back one step at every question** and writes nothing. At a
+  group's question it asks the latest skipped group again.
 - **Asked without the lock, saved under it**: the impact is measured again
   under the writer lock, and an answer whose impact moved is asked again.
 - **Colour on a terminal**: group and section headings bold, the suggestion

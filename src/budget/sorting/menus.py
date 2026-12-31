@@ -10,6 +10,8 @@ from budget.sorting.reports import say
 
 # How many choices one page of a long list offers.
 PAGE: Final = 6
+# The key that goes back one step at any question, writing nothing.
+BACK: Final = "b"
 
 
 def choose(
@@ -27,11 +29,13 @@ def choose(
     for number, label in enumerate(labels, start=1):
         say(f"{key(str(number))} {label}")
     last = len(labels) + 1
-    say(f"{key(str(last))} {back}")
+    say(f"{key(str(last))} {back} (or {BACK})")
     while True:
         typed = input(prompt).strip()
+        if typed.lower() == BACK:
+            return None
         if not _numbered(typed, last):
-            say(f"Enter 1-{last}.")
+            say(f"Enter 1-{last} or {BACK}.")
         elif int(typed) == last:
             return None
         elif (why := refused(int(typed) - 1)) is not None:

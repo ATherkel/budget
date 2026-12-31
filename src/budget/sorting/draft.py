@@ -17,7 +17,7 @@ from budget.sorting.colour import heading, key
 from budget.sorting.disclosure import impact_lines, ineffective_reason
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
-from budget.sorting.menus import browse, choose, paged
+from budget.sorting.menus import BACK, browse, choose, paged
 from budget.sorting.priority import ask_priority
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
@@ -33,7 +33,7 @@ from budget.sorting.writing import NewCategory, ask_new_category, replacements
 from budget.suggesting import toml_string
 
 # The question an answer that changes sorted transactions asks before saving.
-_CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
+_CONFIRM: Final = "[y] save  [l] list every change  [b] back  [n] cancel: "
 # The draft's next actions, numbered so the actions that edit it come first.
 _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
@@ -51,7 +51,7 @@ _ACTIONS: Final = {
     _PRIORITY_ACTION: "Change priority",
     _INSPECT: "Inspect direct and changed rows",
     _SAVE: "Save",
-    _CANCEL: "Cancel draft",
+    _CANCEL: f"Cancel draft (or {BACK})",
 }
 # The heading over the changes to transactions already sorted, how many of
 # them show as cards, and the action that shows them all.
@@ -151,11 +151,28 @@ def classify(
 ) -> None:
     """Ask what `n` needs, then show the draft and save it if Save is chosen.
 
+    `b` while `n` asks goes back to the group, with no draft shown.
+    """
+    new = ask_new_category(profile, group) if answer == "n" else None
+    if answer == "n" and new is None:
+        return
+    _drafted(profile, group, answer, new, remainder=remainder)
+
+
+def _drafted(
+    profile: Profile,
+    group: UnknownGroup,
+    answer: str,
+    new: NewCategory | None,
+    *,
+    remainder: bool,
+) -> None:
+    """Show the draft and its actions until it is saved or cancelled.
+
     The draft for what a saved rule left of a group starts from the account
     and direction all of it shares, so its rule does not also match what the
     saved rule just sorted.
     """
-    new = ask_new_category(profile, group) if answer == "n" else None
     baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
     # Each edit takes the draft and the impact last shown, which names the
@@ -183,7 +200,10 @@ def classify(
         if action in edits:
             draft = edits[action](draft, impact)
             continue
-        if action == _CANCEL or not _reclassifying_confirmed(impact, group):
+        confirmed = action != _CANCEL and _reclassifying_confirmed(impact, group)
+        if confirmed is None:
+            continue
+        if not confirmed:
             say("Nothing was written.")
             say("")
             return
@@ -288,17 +308,18 @@ def _direct(impact: Impact, group: UnknownGroup) -> str:
     )
 
 
-def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool:
+def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool | None:
     """After Save, ask once more if the draft changes transactions already sorted.
 
-    `l` pages through every change, as [6] does, and asks again; anything but
-    `y` or `l` declines, so an answer never re-sorts by default.
+    `l` pages through every change, as [6] does, and asks again; `b` is
+    `None`, back to the draft. Anything else but `y` declines, so an answer
+    never re-sorts by default.
     """
     if impact is None or not impact.of_sorted:
         return True
     while (typed := input(_CONFIRM).strip().lower()) == "l":
         _browse_rows(impact, group)
-    return typed == "y"
+    return None if typed == BACK else typed == "y"
 
 
 def saved_as_shown(
@@ -411,11 +432,15 @@ def _action(*, applicable: bool) -> str:
         say(f"{key(number)} {label}")
     numbers = list(_ACTIONS)
     offered = f"{numbers[0]}-{numbers[-1]}"
-    while (typed := input("Action: ").strip()) not in _ACTIONS or (
+    while (typed := input("Action: ").strip()) not in {*_ACTIONS, BACK} or (
         typed == _SAVE and not applicable
     ):
-        say("This draft cannot apply." if typed == _SAVE else f"Enter {offered}.")
-    return typed
+        say(
+            "This draft cannot apply."
+            if typed == _SAVE
+            else f"Enter {offered} or {BACK}."
+        )
+    return _CANCEL if typed == BACK else typed
 
 
 def _change_text(group: UnknownGroup, draft: _Draft, baseline: _Draft) -> _Draft:
