@@ -1252,3 +1252,16 @@ def test_an_unchosen_month_box_shows_against_the_panel(
     assert (width >= 1, ratio >= 3) == (True, True), (
         f"an unchosen month's edge is {width}px at {ratio:.2f}:1 against the panel"
     )
+
+
+def test_the_fra_and_til_labels_go_with_their_dropdowns(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # With scripts the timeline replaces "Fra" and "Til": their labels hide
+    # with their selects rather than sit around the timeline.
+    log_in(page, long_history)
+    expect(_timeline(page)).to_be_visible()
+
+    for control in ("first_month", "last_month"):
+        expect(page.locator(f'label[for="{control}"]')).to_be_hidden()
