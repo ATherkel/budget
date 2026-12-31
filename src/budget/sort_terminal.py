@@ -57,7 +57,12 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     sys.stdout.write(
         f'\nDraft: text contains "{group.name}" -> {category_id}\n'
         f"  Sorts {impact.sorted_in_group} of the group's "
-        f"{impact.group_size} transactions\n" + _changes(impact)
+        f"{impact.group_size} transactions\n"
+        + "".join(
+            f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
+            for reason, count in impact.still_unknown.items()
+        )
+        + _changes(impact)
     )
     refusal = _refusal(impact)
     if refusal:

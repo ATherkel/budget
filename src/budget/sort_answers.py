@@ -6,15 +6,21 @@ by Gold's own classifier before anything is written, and saving appends the
 draft's rule to `rules.toml` under the writer lock and publishes Gold.
 """
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
 from budget.codeversion import require_committed_code
-from budget.gold import GoldCategoryAllocation, GoldTransaction
+from budget.gold import (
+    ClassificationReviewItem,
+    GoldCategoryAllocation,
+    GoldTransaction,
+)
 from budget.gold.classification import classify
+from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
 from budget.locking import writer_lock
@@ -79,6 +85,23 @@ class Impact:
     sorted_in_group: int
     group_size: int
     changed: tuple[Change, ...] = ()
+    # How many of the group stay unknown, by the reason in plain words.
+    still_unknown: Mapping[str, int] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+
+# Why classification leaves a transaction unknown, in the person's words.
+REASONS: Mapping[ClassificationReviewKind, str] = MappingProxyType(
+    {
+        "unclassified": "no rule matches its text",
+        "rule-conflict": "rules of the same priority file it differently",
+        "sign-mismatch": "its amount is 0.00, neither money in nor out",
+        "ambiguous-transfer": "it could pair with more than one transfer",
+        "unmatched-transfer": "it is claimed as a transfer with no other leg",
+        "decision-not-applicable": "a decision about it no longer applies",
+    }
+)
 
 
 class UnknownCategoryError(ValueError):
@@ -182,7 +205,18 @@ def measure(profile: Profile, draft: Draft) -> Impact:
         sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
         group_size=len(in_group),
         changed=changed,
+        still_unknown=_reasons(classified.review_items, in_group),
     )
+
+
+def _reasons(
+    items: Iterable[ClassificationReviewItem], in_group: Collection[str]
+) -> Mapping[str, int]:
+    """Count the group's transactions each review reason leaves unknown."""
+    counts: Counter[str] = Counter()
+    for item in items:
+        counts[REASONS[item.kind]] += sum(t in in_group for t in item.transaction_ids)
+    return MappingProxyType({reason: n for reason, n in counts.items() if n})
 
 
 def _shown(
