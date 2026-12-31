@@ -18,9 +18,15 @@ from budget.inputs.rules import Rule
 from budget.locking import writer_lock
 from budget.profiles import RULES_FILE_NAME, Profile
 from budget.rebuilding import read_household_inputs
-from budget.sort_answers import replace_file
+from budget.sort_answers import (
+    Saved,
+    UnknownCategoryError,
+    publish_rules,
+    replace_file,
+)
 
 _UNSURE_LINE = re.compile(r"\s*unsure\s*=\s*true\s*(#.*)?")
+_CATEGORY_LINE = re.compile(r"^(\s*then\.category\s*=\s*)\"[^\"]*\"")
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,27 @@ def confirm(profile: Profile, rule_id: str) -> None:
         text = path.read_text(encoding="utf-8")
         edited = _edit_block(text, rule_id, _without_unsure_line(rule_id))
         replace_file(path, edited.encode())
+
+
+def change(profile: Profile, rule_id: str, category_id: str) -> Saved:
+    """File the rule's transactions under `category_id`, sure this time.
+
+    The rule's category changes and its mark goes, then Gold is published.
+    """
+    taxonomy = read_household_inputs(profile).configuration.taxonomy
+    if category_id not in taxonomy.categories:
+        raise UnknownCategoryError(category_id)
+
+    def recategorised(lines: list[str]) -> list[str]:
+        kept = [line for line in lines if not _UNSURE_LINE.fullmatch(line.rstrip())]
+        edited = [_CATEGORY_LINE.sub(rf'\g<1>"{category_id}"', line) for line in kept]
+        if edited == kept:
+            raise RuleNotEditableError(rule_id)
+        return edited
+
+    return publish_rules(
+        profile, lambda text: _edit_block(text, rule_id, recategorised)
+    )
 
 
 def _without_unsure_line(rule_id: str) -> Callable[[list[str]], list[str]]:

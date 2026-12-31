@@ -17,7 +17,13 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sort_unsure import UnsureRule, confirm, unsure_rules
+from budget.sort_unsure import (
+    RuleNotEditableError,
+    UnsureRule,
+    change,
+    confirm,
+    unsure_rules,
+)
 from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
@@ -199,13 +205,26 @@ def _check_unsure(profile: Profile) -> None:
         item = found[0]
         number, total = len(skipped) + 1, len(skipped) + len(found)
         sys.stdout.write(_unsure_heading(item, number, total))
-        answer = _ask("[c] confirm  [s] skip  [q] quit: ")
+        answer = _ask("[c] confirm  [s] skip  [q] quit, or a category ID: ")
         if answer == "q":
             return
-        if answer == "c":
-            confirm(profile, item.rule.rule_id)
-        else:
+        if answer == "s":
             skipped.add(item.rule.rule_id)
+        else:
+            _settle(profile, item.rule.rule_id, answer)
+
+
+def _settle(profile: Profile, rule_id: str, answer: str) -> None:
+    """Confirm the rule, or change its category, and say what came of it."""
+    try:
+        if answer == "c":
+            confirm(profile, rule_id)
+            return
+        change(profile, rule_id, answer)
+    except (UnknownCategoryError, RuleNotEditableError) as error:
+        sys.stdout.write(f"{error}\n")
+        return
+    sys.stdout.write(f"Saved. {progress(profile)}\n")
 
 
 def _unsure_heading(item: UnsureRule, number: int, total: int) -> str:
