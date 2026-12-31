@@ -1235,6 +1235,8 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
     ) as error:
         return _refuse(error, EXIT_VERIFICATION_FAILED)
     except KeyboardInterrupt:
+        if environ.get("BUDGET_DEBUG") == "1":
+            raise
         stopped = _INTERRUPTED.get(arguments.command, "budget: stopped by Ctrl+C\n")
         sys.stderr.write(stopped)
         return EXIT_INTERRUPTED
