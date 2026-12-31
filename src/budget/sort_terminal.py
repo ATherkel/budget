@@ -4,6 +4,7 @@
 import sys
 from dataclasses import replace
 
+from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
@@ -12,8 +13,10 @@ from budget.sort_answers import (
     Impact,
     ImpactChangedError,
     UnknownCategoryError,
+    UnknownGroupError,
     category_draft,
     measure,
+    new_category_draft,
     require_saving_allowed,
     save,
     transfer_draft,
@@ -65,6 +68,19 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     try:
         draft = category_draft(profile, group, category_id)
     except UnknownCategoryError as error:
+        sys.stdout.write(f"{error}\n")
+        return
+    _answer_with(profile, draft)
+
+
+def _answer_with_new_category(profile: Profile, group: Group) -> None:
+    """Ask for the new category's name and group, then show its draft."""
+    name = _ask_text("Name for the new category: ")
+    group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
+    group_id = _ask(f"Group for it ({group_ids}): ")
+    try:
+        draft = new_category_draft(profile, group, name, group_id)
+    except UnknownGroupError as error:
         sys.stdout.write(f"{error}\n")
         return
     _answer_with(profile, draft)
@@ -150,8 +166,13 @@ class _EndOfInputError(Exception):
 
 def _ask(prompt: str) -> str:
     """Read one answer, stripped and folded; the end of input quits."""
+    return _ask_text(prompt).casefold()
+
+
+def _ask_text(prompt: str) -> str:
+    """Read one answer as typed, only stripped; the end of input quits."""
     try:
-        return input(prompt).strip().casefold()
+        return input(prompt).strip()
     except EOFError:
         raise _EndOfInputError from None
 
@@ -189,6 +210,8 @@ def _sort(profile: Profile) -> None:
             skipped.add(group.name.casefold())
         elif answer == "t":
             _answer_with(profile, transfer_draft(profile, group))
+        elif answer == "n":
+            _answer_with_new_category(profile, group)
         else:
             _answer_with_category(profile, group, answer)
 

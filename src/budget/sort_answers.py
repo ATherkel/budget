@@ -30,8 +30,14 @@ from budget.gold.classification import classify
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
+from budget.inputs.taxonomy import Category
 from budget.locking import WriterLock, writer_lock
-from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
+from budget.profiles import (
+    PRODUCTION_PROFILE_NAME,
+    RULES_FILE_NAME,
+    TAXONOMY_FILE_NAME,
+    Profile,
+)
 from budget.rebuilding import (
     GoldRebuild,
     read_household_inputs,
@@ -53,6 +59,8 @@ class Draft:
     then: AssignCategory | ClaimTransfer
     # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
     unsure: bool = False
+    # A category the answer adds to `taxonomy.toml`, saved with the rule.
+    new_category: Category | None = None
 
     @property
     def rule(self) -> Rule:
@@ -75,6 +83,15 @@ class Draft:
             + f"when.description_contains = {toml_string(self.contains)}\n"
             + _then_text(self.then)
         )
+
+
+def _category_text(category: Category) -> str:
+    """Spell the category as the `[category.<id>]` table `taxonomy.toml` gains."""
+    return (
+        f"[category.{category.category_id}]\n"
+        f"name = {toml_string(category.name)}\n"
+        f"group = {toml_string(category.group_id)}\n"
+    )
 
 
 def _then_text(then: AssignCategory | ClaimTransfer) -> str:
@@ -146,6 +163,34 @@ def transfer_draft(profile: Profile, group: Group) -> Draft:
     """
     taken = read_household_inputs(profile).configuration.rules
     return _draft(group, ClaimTransfer(), taken)
+
+
+class UnknownGroupError(ValueError):
+    """An answer named a category group `taxonomy.toml` does not declare."""
+
+    def __init__(self, group_id: str) -> None:
+        """Name the missing group."""
+        super().__init__(f"taxonomy.toml has no group {toml_string(group_id)}")
+
+
+def new_category_draft(
+    profile: Profile, group: Group, name: str, group_id: str
+) -> Draft:
+    """Draft a new category in `group_id` and the rule that files the group in it.
+
+    The category's ID is the name's slug, suffixed past the IDs the taxonomy
+    already holds.
+    """
+    configuration = read_household_inputs(profile).configuration
+    taxonomy = configuration.taxonomy
+    if group_id not in taxonomy.groups:
+        raise UnknownGroupError(group_id)
+    wanted = slug(name)
+    category_id, number = wanted, 2
+    while category_id in taxonomy.categories:
+        category_id, number = f"{wanted}-{number}", number + 1
+    draft = _draft(group, AssignCategory(category_id), configuration.rules)
+    return replace(draft, new_category=Category(category_id, name, group_id))
 
 
 def category_drafts(
@@ -227,13 +272,20 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     rules = MappingProxyType(
         {**configuration.rules, **{d.rule.rule_id: d.rule for d in drafts}}
     )
+    taxonomy = configuration.taxonomy
+    added = {
+        d.new_category.category_id: d.new_category for d in drafts if d.new_category
+    }
+    taxonomy = replace(
+        taxonomy, categories=MappingProxyType({**taxonomy.categories, **added})
+    )
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
     published = _published(profile)
     classified = classify(
         published.transactions,
         facts,
-        replace(configuration, rules=rules),
+        replace(configuration, rules=rules, taxonomy=taxonomy),
         household.log.gold,
     )
     after = _standing(classified.transactions, classified.allocations)
@@ -337,7 +389,18 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
         separator = "\n" if text.endswith("\n") else "\n\n"
         return f"{text}{separator}{added}"
 
-    return publish_inputs(profile, {RULES_FILE_NAME: append}, check=unchanged)
+    categories = "\n".join(
+        _category_text(d.new_category) for d in drafts if d.new_category
+    )
+
+    def add_categories(text: str) -> str:
+        separator = "\n" if text.endswith("\n") else "\n\n"
+        return f"{text}{separator}{categories}"
+
+    edits = {RULES_FILE_NAME: append}
+    if categories:
+        edits[TAXONOMY_FILE_NAME] = add_categories
+    return publish_inputs(profile, edits, check=unchanged)
 
 
 def publish_inputs(
