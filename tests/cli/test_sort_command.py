@@ -7,16 +7,18 @@ transaction starts unknown. The person's answers are typed at a scripted
 terminal. Every account, text and amount is invented.
 """
 
+import tomllib
 import unittest
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
-from tests.cli.commands import rebuild, sort
+from tests.cli.commands import check, rebuild, sort
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
@@ -221,3 +223,40 @@ class RefusalTests(unittest.TestCase):
         assert stderr == (
             "budget: nothing is published: Gold has no current publication\n"
         )
+
+
+def rules_in(profile: Profile) -> list[dict[str, object]]:
+    """The `[[rule]]` blocks of the profile's `rules.toml`, as TOML reads them."""
+    text = profile.input_file("rules.toml").read_text(encoding="utf-8")
+    return cast("list[dict[str, object]]", tomllib.loads(text).get("rule", []))
+
+
+class SaveTests(unittest.TestCase):
+    def test_a_saved_category_answer_writes_its_rule_and_publishes(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "NETTO 0412", -120),
+                ("02.03.2026", "Café", -45),
+                ("03.03.2026", "Netto", -80),
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        publication_before = current_publication(profile)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'Draft: text contains "Netto" -> groceries' in lines
+        assert "  Sorts 2 of the group's 2 transactions" in lines
+        assert "Group 1 of 1: Café" in lines
+        assert rules_in(profile) == [
+            {
+                "id": "r-sort-netto",
+                "when": {"description_contains": "Netto"},
+                "then": {"category": "groceries"},
+            }
+        ]
+        assert current_publication(profile) == publication_before + 1
+        assert check(profile_file)[0] == EXIT_OK
