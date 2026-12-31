@@ -26,6 +26,25 @@ EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 OPENING_BALANCE = 1000
+TAXONOMY = """\
+format = 1
+
+[group.food]
+name = "Food"
+direction = "expense"
+
+[category.groceries]
+name = "Groceries"
+group = "food"
+
+[group.home]
+name = "Home"
+direction = "expense"
+
+[category.household]
+name = "Household"
+group = "home"
+"""
 
 
 def export(*rows: tuple[str, str, int]) -> bytes:
@@ -51,6 +70,7 @@ def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
     to run `budget sort` with.
     """
     built = prepared(folder)
+    built.profile.input_file("taxonomy.toml").write_text(TAXONOMY, encoding="utf-8")
     if rules:
         built.profile.input_file("rules.toml").write_text(
             f"format = 1\n\n{rules}", encoding="utf-8"
@@ -293,4 +313,38 @@ class SaveTests(unittest.TestCase):
         lines = stdout.splitlines()
         assert 'taxonomy.toml has no category "grocery"' in lines
         assert lines.count("Group 1 of 2: Netto") == 2
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_sorted_transactions_a_draft_changes_are_listed_and_need_a_yes(
+        self,
+    ) -> None:
+        # The big Netto is already sorted into household by a lower rule; the
+        # new rule would move it to groceries, so saving asks first.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -500),
+                ("02.03.2026", "Netto", -100),
+                ("03.03.2026", "Netto", -50),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\npriority = -10\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nn\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 2 of the group's 2 transactions" in lines
+        assert "  Also changes 1 sorted transaction:" in lines
+        assert (
+            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> groceries"
+            in lines
+        )
+        assert "Change sorted transactions too? [y/N]: n" in lines
         assert snapshot(profile.inputs) == inputs_before
