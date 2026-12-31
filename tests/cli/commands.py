@@ -84,16 +84,32 @@ def import_(
     return status, stdout.getvalue(), stderr.getvalue()
 
 
+class _EchoingTerminal(_ScriptedTerminal):
+    """Scripted answers that a terminal echoes into the output as typed."""
+
+    def __init__(self, typed: str, output: io.StringIO) -> None:
+        super().__init__(typed)
+        self._output = output
+
+    @override
+    def readline(self, size: int = -1, /) -> str:
+        line = super().readline(size)
+        self._output.write(line)
+        return line
+
+
 def sort(
     profile_file: Path, *options: str, typed: str = "", terminal: bool = True
 ) -> tuple[int, str, str]:
     """Run `budget sort` with one profile file; return status and output.
 
     `typed` is what the person types at the prompts, one answer per line, and
-    `terminal` says whether a terminal is there to type them at.
+    `terminal` says whether a terminal is there to type them at. At a
+    terminal each answer shows in the output after its prompt, as it does
+    on screen.
     """
-    answers: io.StringIO = _ScriptedTerminal(typed) if terminal else io.StringIO(typed)
     stdout = io.StringIO()
+    answers = _EchoingTerminal(typed, stdout) if terminal else io.StringIO(typed)
     stderr = io.StringIO()
     with (
         redirect_stdout(stdout),

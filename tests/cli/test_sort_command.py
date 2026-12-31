@@ -276,3 +276,21 @@ class SaveTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert stdout.splitlines().count("Group 1 of 2: Netto") == 2
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_an_unknown_category_is_refused_and_the_group_asked_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="grocery\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'taxonomy.toml has no category "grocery"' in lines
+        assert lines.count("Group 1 of 2: Netto") == 2
+        assert snapshot(profile.inputs) == inputs_before
