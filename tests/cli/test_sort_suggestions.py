@@ -96,3 +96,29 @@ class SuggestionCountTests(unittest.TestCase):
             "  Suggested, 90% or more agree: 0 transactions, 0.00 DKK out, 0.00 DKK in",
             "  Suggested, 70% to 89% agree: 1 transaction, 80.00 DKK out, 0.00 DKK in",
         ]
+
+    def test_bank_labels_shared_with_sorted_transactions_suggest_when_no_word_does(
+        self,
+    ) -> None:
+        # Føtex shares no word with Irma, but the bank labels both "Mad",
+        # "Dagligvarer", and Irma is sorted as groceries.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Irma", -100),
+                ("02.03.2026", "Føtex", -70),
+                ("03.03.2026", "Café", -45, "Fritid", "Café"),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-irma"\n'
+                'when.description_contains = "Irma"\nthen.category = "groceries"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[1:2] + stdout.splitlines()[4:] == [
+            "  Suggested, 90% or more agree: 1 transaction, 70.00 DKK out, 0.00 DKK in",
+            "  No suggestion: 1 transaction, 45.00 DKK out, 0.00 DKK in",
+        ]
