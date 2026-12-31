@@ -130,6 +130,11 @@
   margin-bottom: -0.35rem;
 }
 
+/* The timeline hides "Fra" and "Til"; display above would show them. */
+.field-label[hidden] {
+  display: none;
+}
+
 select {
   width: 100%;
   padding: 0.55rem 0.65rem;
