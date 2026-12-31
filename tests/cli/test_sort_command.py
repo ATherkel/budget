@@ -348,3 +348,24 @@ class SaveTests(unittest.TestCase):
         )
         assert "Change sorted transactions too? [y/N]: n" in lines
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_yes_saves_a_draft_that_changes_sorted_transactions(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -500), ("02.03.2026", "Netto", -100)),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\npriority = -10\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\ny\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert [rule["id"] for rule in rules_in(profile)] == [
+            "r-big-netto",
+            "r-sort-netto",
+        ]
+        assert stdout.endswith("No groups are left to sort.\n")
