@@ -129,3 +129,15 @@ class ShowGroupsTests(unittest.TestCase):
             "    02-03-2026  joint-current  -20.00 DKK  Netto",
         ]
         assert "01-03-2026" not in stdout
+
+    def test_skipping_shows_the_next_group_until_none_is_left(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="s\ns\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 2 of 2: Café" in stdout.splitlines()
+        assert stdout.endswith("No groups are left to sort.\n")
