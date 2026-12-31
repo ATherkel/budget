@@ -21,10 +21,18 @@ LINES = "<added> / <deleted>"
 FILE_TYPE = "<file_type> <lines>"
 FILE_TYPE_SEPARATOR = "<br>"
 FOOTER = "\n<sub>Built from <sha></sub>\n"
+THIS_PR = "**This PR**\n\n<split>"
+# The summary is the line a folded block shows; GitHub colours maths there too.
+STACK = (
+    "\n<details>\n"
+    "<summary>Whole stack up to here, against <branch>:"
+    " <lines>, <code_share> code</summary>\n\n"
+    "<split>\n</details>\n"
+)
 
 
 PLACEHOLDER = re.compile(r"<([a-z_]+)>")
-HTML_TAGS = frozenset({"br", "sub"})
+HTML_TAGS = frozenset({"br", "details", "sub", "summary"})
 
 
 def fill(template: str, **values: str) -> str:
@@ -79,10 +87,10 @@ def format_table(tally: Tally) -> str:
     total_added = sum(tally.added.values())
     total_deleted = sum(tally.deleted.values())
     changed = total_added + total_deleted
-    counts = {row: tally.row(row) for row in Row}
-    shares = _shares([added + deleted for added, deleted in counts.values()])
+    shares = _row_shares(tally)
     lines = [HEADER]
-    for (row, (added, deleted)), share in zip(counts.items(), shares, strict=True):
+    for row in Row:
+        added, deleted = tally.row(row)
         file_types = FILE_TYPE_SEPARATOR.join(
             fill(FILE_TYPE, file_type=file_type, lines=_lines_cell(plus, minus))
             for file_type, plus, minus in tally.file_types(row)
@@ -91,7 +99,7 @@ def format_table(tally: Tally) -> str:
             fill(
                 ROW,
                 row=row,
-                share=share,
+                share=shares[row],
                 lines=_lines_cell(added, deleted),
                 file_types=file_types,
             )
@@ -101,6 +109,33 @@ def format_table(tally: Tally) -> str:
         fill(TOTAL, share=total_share, lines=_lines_cell(total_added, total_deleted))
     )
     return "\n".join(lines) + "\n"
+
+
+def format_stacked(pr: Tally, stack: Tally, default_branch: str) -> str:
+    """Return the PR's table and, folded under it, the whole stack's table.
+
+    Args:
+        pr: The counts of the PR's own diff, against its base.
+        stack: The counts of the stack's diff, against the default branch.
+        default_branch: The branch the stack is counted from, such as main.
+
+    Returns:
+        A "This PR" heading and the PR's table, then a folded block whose
+        summary line reads, for example, ``Whole stack up to here, against
+        main: +600 / -20, 40% code``, holding the stack's table. The total
+        is coloured as ``_lines_cell`` shows.
+
+    """
+    added = sum(stack.added.values())
+    deleted = sum(stack.deleted.values())
+    code_share = _row_shares(stack)[Row.CODE]
+    return fill(THIS_PR, split=format_table(pr)) + fill(
+        STACK,
+        branch=default_branch,
+        lines=_lines_cell(added, deleted),
+        code_share=code_share,
+        split=format_table(stack),
+    )
 
 
 def footer(head_sha: str) -> str:
@@ -143,6 +178,23 @@ def _lines_cell(added: int, deleted: int) -> str:
         added=fill(COLOURED, colour=ADDED_COLOUR, text=f"+{added}"),
         deleted=fill(COLOURED, colour=DELETED_COLOUR, text=f"{MINUS}{deleted}"),
     )
+
+
+def _row_shares(tally: Tally) -> dict[Row, str]:
+    """Return each row's share of the tally's changed lines, as ``_shares`` rounds.
+
+    The table's Share column and the stack summary's code share both come
+    from here, so they always agree.
+
+    Args:
+        tally: The counts from ``counting.count_lines``.
+
+    Returns:
+        Each ``settings.Row`` and its share, such as ``"46%"``.
+
+    """
+    shares = _shares([sum(tally.row(row)) for row in Row])
+    return dict(zip(Row, shares, strict=True))
 
 
 def _shares(changed: list[int]) -> list[str]:
