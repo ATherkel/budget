@@ -144,6 +144,7 @@ from budget.reviewing import (
 )
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
+from budget.sort_terminal import run as run_sort
 from budget.suggesting import (
     RULES_DRAFT_NAME,
     TAXONOMY_DRAFT_NAME,
@@ -397,6 +398,7 @@ def _parser() -> argparse.ArgumentParser:
     find.add_argument("text", help="case-insensitive text in the description")
     find.add_argument("--month", help="find transactions in YYYY-MM only")
     find.add_argument("--account", help="find transactions in one account only")
+    commands.add_parser("sort", help="answer the unknown transactions shop by shop")
     suggest = commands.add_parser(
         "suggest-rules",
         help="summarize the bank's category labels and the transactions each covers",
@@ -1086,6 +1088,7 @@ _PROFILE_ONLY_COMMANDS: Final[Mapping[str, Callable[[Profile], None]]] = {
     "undo": _undo,
     "set-passphrase": _set_passphrase,
     "serve": _serve,
+    "sort": run_sort,
 }
 
 
