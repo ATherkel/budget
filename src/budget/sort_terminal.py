@@ -205,7 +205,7 @@ def run(profile: Profile) -> None:
 
 def _sort(profile: Profile) -> None:
     """Ask about each group in turn until none is left or the person quits."""
-    skipped: set[str] = set()
+    skipped: list[str] = []
     while True:
         found = [g for g in groups(profile) if g.name.casefold() not in skipped]
         if not found:
@@ -218,13 +218,21 @@ def _sort(profile: Profile) -> None:
         if answer == "q":
             return
         if answer == "s":
-            skipped.add(group.name.casefold())
+            skipped.append(group.name.casefold())
+        elif answer == "b":
+            _back(skipped)
         elif answer == "t":
             _answer_with(profile, transfer_draft(profile, group))
         elif answer == "n":
             _answer_with_new_category(profile, group)
         else:
             _answer_with_category(profile, group, answer)
+
+
+def _back(skipped: list[str]) -> None:
+    """Ask about the last skipped group again."""
+    if skipped:
+        skipped.pop()
 
 
 def _answer(profile: Profile) -> str:
@@ -234,7 +242,7 @@ def _answer(profile: Profile) -> str:
     has is refused. Each asks again. A category number comes back as its ID.
     """
     while True:
-        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
         if answer == "?" or answer.startswith("/"):
             found = search(profile, answer.removeprefix("/").removeprefix("?"))
             sys.stdout.write("".join(f"{n.line}\n" for n in found))
