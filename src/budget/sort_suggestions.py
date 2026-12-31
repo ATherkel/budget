@@ -14,6 +14,7 @@ from fractions import Fraction
 
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.profiles import Profile
 from budget.silver.store import SilverStore
 from budget.sorting import (
@@ -135,7 +136,15 @@ def _fold(label: str | None) -> str | None:
 
 
 def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
-    """Return the id, text and category of each transaction sorted into one."""
+    """Return the id, text and category of each transaction sorted into one.
+
+    A transaction an unsure rule sorted is left out: a guess teaches nothing.
+    """
+    unsure = {
+        rule.rule_id
+        for rule in load_configuration(profile).rules.values()
+        if rule.unsure
+    }
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -154,6 +163,7 @@ def _sorted(profile: Profile) -> list[tuple[str, str, str]]:
         (t.transaction_id, t.description, next(iter(categories[t.transaction_id])))
         for t in transactions
         if len(categories[t.transaction_id]) == 1
+        and not unsure.intersection(t.classification.rule_ids)
     ]
 
 
