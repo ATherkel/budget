@@ -17,7 +17,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sort_categories import NoSuchNumberError, category_for, numbered
+from budget.sort_categories import NoSuchNumberError, category_for, search
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -185,13 +185,14 @@ def _sort(profile: Profile) -> None:
 def _answer(profile: Profile) -> str:
     """Ask about the group shown until the answer is one to act on.
 
-    `?` lists the categories, and a number no category has is refused; both
-    ask again. A category number comes back as its ID.
+    `?` lists the categories and `/text` searches them; a number no category
+    has is refused. Each asks again. A category number comes back as its ID.
     """
     while True:
         answer = _ask("[s] skip  [q] quit, or a category ID: ")
-        if answer == "?":
-            sys.stdout.write("".join(f"{n.line}\n" for n in numbered(profile)))
+        if answer == "?" or answer.startswith("/"):
+            found = search(profile, answer.removeprefix("/").removeprefix("?"))
+            sys.stdout.write("".join(f"{n.line}\n" for n in found))
             continue
         try:
             return category_for(profile, answer)

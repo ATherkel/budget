@@ -52,3 +52,16 @@ def category_for(profile: Profile, answer: str) -> str:
         if n.number == int(answer):
             return n.category.category_id
     raise NoSuchNumberError(int(answer))
+
+
+def search(profile: Profile, text: str) -> tuple[Numbered, ...]:
+    """Return the categories whose name or ID holds `text`, with their numbers.
+
+    Empty text matches every category. Case is ignored.
+    """
+    wanted = text.strip().casefold()
+    return tuple(
+        n
+        for n in numbered(profile)
+        if wanted in n.category.name.casefold() or wanted in n.category.category_id
+    )
