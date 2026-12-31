@@ -11,7 +11,12 @@ from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
 from tests.cli.commands import check, sort
-from tests.cli.test_sort_command import export, published_household, rules_in
+from tests.cli.test_sort_command import (
+    current_publication,
+    export,
+    published_household,
+    rules_in,
+)
 
 EXIT_OK = 0
 NETTO_UNSURE = (
@@ -94,3 +99,27 @@ class UnsureListTests(unittest.TestCase):
                 "then": {"category": "groceries"},
             }
         ]
+
+    def test_answering_with_a_category_changes_the_rule_and_clears_its_mark(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            rules=NETTO_UNSURE,
+        )
+        profile = load_profile_file(profile_file)
+        publication = current_publication(profile)
+
+        status, stdout, stderr = sort(profile_file, "--unsure", typed="household\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[-1] == "No unsure answers are left."
+        assert rules_in(profile) == [
+            {
+                "id": "r-netto",
+                "when": {"description_contains": "Netto"},
+                "then": {"category": "household"},
+            }
+        ]
+        assert current_publication(profile) == publication + 1
