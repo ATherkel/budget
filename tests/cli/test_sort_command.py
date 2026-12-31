@@ -211,3 +211,13 @@ class RefusalTests(unittest.TestCase):
 
         assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
         assert stderr == "budget: budget sort asks questions, so run it at a terminal\n"
+
+    def test_sort_refuses_when_nothing_is_published(self) -> None:
+        built = prepared(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(built.profile_file, typed="q\n")
+
+        assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+        assert stderr == (
+            "budget: nothing is published: Gold has no current publication\n"
+        )
