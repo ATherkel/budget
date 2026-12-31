@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app, set_passphrase
+from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
 from tests.cli.commands import rebuild
 from tests.cli.test_sort_command import (
@@ -142,4 +143,23 @@ class SortPageTests(unittest.TestCase):
             "Her er den nye liste."
         )
         assert page.hidden("publication") == str(current_publication(signed_in.profile))
+        assert rules_in(signed_in.profile) == rules_before
+
+    def test_a_save_while_another_command_writes_writes_nothing(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = read(signed_in.client.get("/sortering").text).hidden("publication")
+        rules_before = rules_in(signed_in.profile)
+
+        with writer_lock(signed_in.profile):
+            saved = signed_in.client.post(
+                "/sortering",
+                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+            )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Budget gemmer noget andet lige nu, så intet er gemt. Prøv igen om lidt."
+        )
         assert rules_in(signed_in.profile) == rules_before
