@@ -4,17 +4,20 @@
 ADR-022 lets this page write, through the same operation `budget sort` uses.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi import Form, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from budget.analytics import NothingPublishedError
 from budget.dashboard.display.amounts import amount
 from budget.dashboard.features import Dashboard, Feature
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
+from budget.sort_answers import category_drafts, measure, save
 from budget.sort_suggestions import Suggestion, group_suggestions
 from budget.sorting import Group, money_out_sorted
 
@@ -86,8 +89,19 @@ def _unsuggested(count: int) -> str:
     return f"{count} grupper uden forslag. Sortér dem med budget sort på pc'en."
 
 
+def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
+    """Save the suggested category of each ticked group, in one publish."""
+    answers = [
+        (item.group, suggestion.category_id)
+        for item in group_suggestions(profile)
+        if item.group.name in ticked and (suggestion := item.suggestion) is not None
+    ]
+    drafts = category_drafts(profile, answers)
+    save(profile, drafts, shown=measure(profile, drafts))
+
+
 def _register(dashboard: Dashboard) -> None:
-    """Serve the sort page at `/sortering`."""
+    """Serve the sort page at `/sortering`, and saving it."""
     page = dashboard.templates.get_template("sorting/sorting.html")
 
     @dashboard.app.get("/sortering")
@@ -96,6 +110,16 @@ def _register(dashboard: Dashboard) -> None:
             request,
             lambda: HTMLResponse(page.render(sort=sort_page(dashboard.profile))),
         )
+
+    @dashboard.app.post("/sortering")
+    def save_sorting(
+        request: Request, answer: Annotated[list[str] | None, Form()] = None
+    ) -> Response:
+        def saved() -> Response:
+            save_ticked(dashboard.profile, answer or [])
+            return RedirectResponse("/sortering", status_code=303)
+
+        return dashboard.for_reader(request, saved)
 
 
 SORTING = Feature(folder=Path(__file__).parent, register=_register)
