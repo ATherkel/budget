@@ -11,8 +11,14 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from budget.profiles import load_profile_file
 from tests.cli.commands import sort
-from tests.cli.test_sort_command import export, published_household
+from tests.cli.test_sort_command import (
+    current_publication,
+    export,
+    published_household,
+    snapshot,
+)
 
 EXIT_OK = 0
 
@@ -145,3 +151,22 @@ class SuggestionCountTests(unittest.TestCase):
         assert stdout.splitlines()[4:] == [
             "  No suggestion: 1 transaction, 70.00 DKK out, 0.00 DKK in",
         ]
+
+    def test_counting_suggestions_writes_nothing(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto Aarhus", -100), ("02.03.2026", "Netto", -80)),
+            rules=(
+                '[[rule]]\nid = "r-aarhus"\n'
+                'when.description_contains = "Aarhus"\nthen.category = "groceries"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        status, _, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before
