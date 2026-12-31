@@ -59,18 +59,26 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n" + _changes(impact)
     )
-    unsorted = sum(change.after == "unknown" for change in impact.changed)
-    if unsorted:
-        noun = "transaction" if unsorted == 1 else "transactions"
-        sys.stdout.write(
-            f"It would leave {unsorted} sorted {noun} unknown, so it can't be saved.\n"
-        )
+    refusal = _refusal(impact)
+    if refusal:
+        sys.stdout.write(f"{refusal}, so it can't be saved.\n")
         return
     if input("[1] Save  [2] Cancel: ").strip() != "1":
         return
     if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
         return
     save(profile, draft)
+
+
+def _refusal(impact: Impact) -> str:
+    """Say why a draft cannot be saved, or return nothing when it can."""
+    unsorted = sum(change.after == "unknown" for change in impact.changed)
+    if unsorted:
+        noun = "transaction" if unsorted == 1 else "transactions"
+        return f"It would leave {unsorted} sorted {noun} unknown"
+    if not impact.sorted_in_group:
+        return "It sorts none of the group"
+    return ""
 
 
 def _changes(impact: Impact) -> str:
