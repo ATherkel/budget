@@ -21,6 +21,7 @@ from budget.sorting.disclosure import (
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.menus import choose, paged
+from budget.sorting.priority import ask_priority
 from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import categories, taxonomy
@@ -41,6 +42,7 @@ _TEXT: Final = "1"
 _ACCOUNT: Final = "2"
 _DIRECTION: Final = "3"
 _OUTCOME: Final = "4"
+_PRIORITY_ACTION: Final = "5"
 _SAVE: Final = "7"
 _CANCEL: Final = "8"
 _ACTIONS: Final = {
@@ -48,6 +50,7 @@ _ACTIONS: Final = {
     _ACCOUNT: "Change account",
     _DIRECTION: "Change direction",
     _OUTCOME: "Change outcome",
+    _PRIORITY_ACTION: "Change priority",
     _SAVE: "Save",
     _CANCEL: "Cancel draft",
 }
@@ -63,7 +66,7 @@ _DIRECTIONS: Final[tuple[tuple[Sign | None, str, str], ...]] = (
     ("positive", "incoming", "Incoming only"),
 )
 # A rule's priority when it names none, as `rules.toml` reads it.
-_PRIORITY: Final = 0
+_DEFAULT_PRIORITY: Final = 0
 # The text strategies in the order they are offered, with their labels.
 _STRATEGIES: Final = (
     (Strategy.EXACT, "Exact whole description"),
@@ -81,6 +84,7 @@ class _Field(StrEnum):
     ACCOUNT = "account"
     SIGN = "sign"
     OUTCOME = "outcome"
+    PRIORITY = "priority"
 
 
 @dataclass(frozen=True)
@@ -95,6 +99,7 @@ class _Draft:
     account: str | None = None
     # The one amount sign it matches, or `None` for both.
     sign: Sign | None = None
+    priority: int = _DEFAULT_PRIORITY
     chosen: frozenset[_Field] = frozenset()
 
     def marked(self, field: _Field) -> "_Draft":
@@ -107,10 +112,19 @@ class _Draft:
         return self.answer, self.new
 
     @property
-    def when(self) -> tuple[str, ...]:
-        """Return the rule's condition lines."""
+    def lines(self) -> tuple[str, ...]:
+        """Return the rule's lines between its ID and its outcome.
+
+        A priority is written only when it is not the one a rule has by default.
+        """
         filters = {"account": self.account, "amount_sign": self.sign}
+        priority = (
+            ()
+            if self.priority == _DEFAULT_PRIORITY
+            else (f"priority = {self.priority}",)
+        )
         return (
+            *priority,
             condition(self.text),
             *(
                 f"when.{key} = {toml_string(value)}"
@@ -132,16 +146,19 @@ def classify(
     new = ask_new_category(profile, group) if answer == "n" else None
     baseline = _baseline(group, answer, new, remainder=remainder)
     draft = baseline
-    edits: Mapping[str, Callable[[_Draft], _Draft]] = {
-        _TEXT: lambda draft: _change_text(group, draft, baseline),
-        _ACCOUNT: lambda draft: _change_account(group, draft),
-        _DIRECTION: _change_direction,
-        _OUTCOME: lambda draft: _change_outcome(profile, draft, new),
+    # Each edit takes the draft and the impact last shown, which names the
+    # rules the draft overlaps.
+    edits: Mapping[str, Callable[[_Draft, Impact | None], _Draft]] = {
+        _TEXT: lambda draft, _: _change_text(group, draft, baseline),
+        _ACCOUNT: lambda draft, _: _change_account(group, draft),
+        _DIRECTION: lambda draft, _: _change_direction(draft),
+        _OUTCOME: lambda draft, _: _change_outcome(profile, draft, new),
+        _PRIORITY_ACTION: lambda draft, impact: _change_priority(draft, impact, group),
     }
 
     def writes() -> Replacements:
         """Read the files and return the draft's new text for them."""
-        return replacements(profile, group, draft.answer, draft.new, draft.when)
+        return replacements(profile, group, draft.answer, draft.new, draft.lines)
 
     while True:
         impact = assess(profile, writes())
@@ -151,7 +168,7 @@ def classify(
         applicable = _shown(impact, group, draft)
         action = _action(applicable=applicable)
         if action in edits:
-            draft = edits[action](draft)
+            draft = edits[action](draft, impact)
             continue
         if action == _CANCEL or not _reclassifying_confirmed(impact):
             say("Nothing was written.")
@@ -230,11 +247,15 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     if not impact.matched & members:
         say(_unmatched(draft))
         return False
-    problem = ineffective_reason(impact, group.transactions[0].transaction_id)
-    say(
-        f"CANNOT APPLY: {problem} Cancel the draft, then skip the group with "
-        "s or change those rules in rules.toml."
+    first = group.transactions[0].transaction_id
+    # A tie at one priority is broken by ranking the draft above it.
+    way_out = (
+        "Rank the draft above them with [5] Change priority, or cancel the draft."
+        if impact.after[first].review_kind == "rule-conflict"
+        else "Cancel the draft, then skip the group with s or change those rules "
+        "in rules.toml."
     )
+    say(f"CANNOT APPLY: {ineffective_reason(impact, first)} {way_out}")
     return False
 
 
@@ -363,6 +384,9 @@ def _criteria(
         chosen=_Field.OUTCOME in chosen,
         shown=lambda o: _outcome(o, names),
     )
+    priority = _marker(
+        draft.priority, baseline.priority, chosen=_Field.PRIORITY in chosen
+    )
     return (
         "",
         "FUTURE MATCHING CRITERIA",
@@ -370,7 +394,7 @@ def _criteria(
         f"{INDENT}Account: {account} {_account_shown(draft.account)}",
         f"{INDENT}Direction: {direction} {_direction_shown(draft.sign)}",
         f"{INDENT}Outcome: {outcome} {_outcome(draft.outcome, names)}",
-        f"{INDENT}Priority: [default] {_PRIORITY}",
+        f"{INDENT}Priority: {priority} {draft.priority}",
         "",
         "WHAT WOULD CHANGE",
     )
@@ -488,6 +512,22 @@ def _category(
     ]
     index = paged("OUTCOME", labels, "Outcome: ")
     return None if index is None else offered[index][0]
+
+
+def _change_priority(
+    draft: _Draft, impact: Impact | None, group: UnknownGroup
+) -> _Draft:
+    """Rank the draft against a rule it overlaps, or ask an exact priority.
+
+    With no other rule matching what the draft matches, only an exact
+    priority is asked. Back keeps the draft as it was.
+    """
+    overlapping = () if impact is None else impact.overlapping
+    members = {t.transaction_id for t in group.transactions}
+    priority = ask_priority(draft.priority, overlapping, members)
+    if priority is None:
+        return draft
+    return replace(draft, priority=priority).marked(_Field.PRIORITY)
 
 
 def _suggestion(strategy: Strategy, group: UnknownGroup, current: TextMatch) -> str:
