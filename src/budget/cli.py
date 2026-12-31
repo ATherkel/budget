@@ -415,6 +415,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="only count the unknowns that past answers suggest a category for",
     )
+    sort.add_argument(
+        "--unsure",
+        action="store_true",
+        help="check the answers saved as not sure, the most money first",
+    )
     suggest = commands.add_parser(
         "suggest-rules",
         help="summarize the bank's category labels and the transactions each covers",

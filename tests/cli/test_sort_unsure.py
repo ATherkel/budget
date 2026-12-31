@@ -69,3 +69,28 @@ class UnsureRuleTests(unittest.TestCase):
             "Saved. 80% of money out is sorted, 100% of it unsure.",
             "Saved. 100% of money out is sorted, 80% of it unsure.",
         ]
+
+
+class UnsureListTests(unittest.TestCase):
+    def test_confirming_an_unsure_rule_clears_its_mark(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            rules=NETTO_UNSURE,
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, "--unsure", typed="c\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'Unsure 1 of 1: r-netto, text contains "Netto" -> groceries' in lines
+        assert "  1 transaction, 200.00 DKK out" in lines
+        assert lines[-1] == "No unsure answers are left."
+        assert rules_in(profile) == [
+            {
+                "id": "r-netto",
+                "when": {"description_contains": "Netto"},
+                "then": {"category": "groceries"},
+            }
+        ]
