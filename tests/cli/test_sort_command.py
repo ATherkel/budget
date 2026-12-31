@@ -271,6 +271,62 @@ class InspectingAGroupTests(unittest.TestCase):
             assert stdout.count('"netto kbh": 4 transactions') == 2
 
 
+def _with_transfer(folder: Path, day_out: str, day_in: str) -> Path:
+    """Publish the household with one more transfer, "Overførsel", each leg its day.
+
+    It moves less money than the groceries, so money alone asks it later.
+    """
+    return _sortable(
+        folder,
+        current=(*CURRENT_ROWS, (day_out, "Overførsel", "-50,00")),
+        savings=(*SAVINGS_ROWS, (day_in, "Overførsel", "50,00")),
+    )
+
+
+class TransferPairTests(unittest.TestCase):
+    def test_a_same_day_pair_with_one_text_is_asked_first_as_a_transfer(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            first = stdout.split("\n\n")[0].splitlines()
+            assert first[0] == '"overførsel": 2 transactions, 0.00 DKK in total'
+            assert "Suggested: transfer (1 pair in and out on the same day)" in first
+
+    def test_enter_and_save_sort_both_legs_as_one_transfer(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "07.03.2026")
+
+            # Enter takes the suggestion; Save applies it.
+            status, _, stderr = sort(profile_file, "\n7\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            profile = load_profile_file(profile_file)
+            with GoldStore(profile, read_only=True) as store:
+                current = store.current()
+                assert current is not None
+                transactions = store.open(current.publication_id).transactions(
+                    start_date=date.min, end_date=date.max, account_ids=None
+                )
+            assert [
+                t.transaction_type
+                for t in transactions
+                if t.description == "Overførsel"
+            ] == ["transfer", "transfer"]
+
+    def test_a_pair_on_different_days_is_not_suggested_as_a_transfer(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _with_transfer(Path(directory), "07.03.2026", "08.03.2026")
+
+            _, stdout, _ = sort(profile_file, "q\n")
+
+            assert stdout.startswith('"netto kbh": 4 transactions')
+            assert "Suggested: transfer" not in stdout
+
+
 class SortingEverythingTests(unittest.TestCase):
     def test_a_session_from_blank_inputs_leaves_nothing_unknown_and_passes_check(
         self,
