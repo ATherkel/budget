@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from budget.profiles import load_profile_file
 from tests.cli.commands import sort
-from tests.cli.test_sort_command import export, published_household
+from tests.cli.test_sort_command import export, published_household, rules_in
 
 EXIT_OK = 0
 PROMPT = "[s] skip  [q] quit, or a category ID: "
@@ -32,3 +33,22 @@ class CategoryNumberTests(unittest.TestCase):
             "[001] Groceries (groceries)",
             "[002] Household (household)",
         ]
+
+    def test_a_number_from_the_list_picks_that_category(self) -> None:
+        for typed in ("2", "002"):
+            with self.subTest(typed=typed):
+                profile_file = published_household(
+                    Path(self.enterContext(TemporaryDirectory())),
+                    export(("01.03.2026", "Netto", -200)),
+                )
+
+                status, _, stderr = sort(profile_file, typed=f"{typed}\n1\n")
+
+                assert (status, stderr) == (EXIT_OK, "")
+                assert rules_in(load_profile_file(profile_file)) == [
+                    {
+                        "id": "r-sort-netto",
+                        "when": {"description_contains": "Netto"},
+                        "then": {"category": "household"},
+                    }
+                ]
