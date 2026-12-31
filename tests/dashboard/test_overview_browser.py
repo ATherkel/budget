@@ -1201,3 +1201,28 @@ def test_the_first_month_names_its_year_when_no_january_is_selectable(
     assert first_box is not None
     assert label_box is not None
     assert abs(first_box["x"] - label_box["x"]) <= 2, "the year is not over March"
+
+
+def test_month_boxes_are_tall_enough_to_press_and_clear_of_the_handles(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # 22 months at 360px leave each box about 15px wide, so its height makes
+    # up the press target: 44px, WCAG 2.2 SC 2.5.5 (Target Size, Enhanced).
+    # The handles sit below the boxes, not over them.
+    page.set_viewport_size({"width": 360, "height": 800})
+    log_in(page, long_history)
+    months = _timeline(page).get_by_role("button")
+    expect(months).to_have_count(22)
+    _timeline(page).get_by_role("button", name="april 2026", exact=True).click()
+    _timeline(page).get_by_role("button", name="oktober 2026", exact=True).click()
+    expect_months(page, "2026-04", "2026-10")
+
+    boxes = [m.bounding_box() or {"y": 0, "height": 0} for m in months.all()]
+    bottom = max(box["y"] + box["height"] for box in boxes)
+    handles = _timeline(page).get_by_role("slider")
+    tops = [(h.bounding_box() or {"y": 0})["y"] for h in handles.all()]
+    assert (
+        min(round(box["height"]) for box in boxes) >= 44,
+        len(tops) == 2 and min(tops) >= bottom,
+    ) == (True, True), "a month box is under 44px tall or a handle covers it"
