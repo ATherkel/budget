@@ -29,6 +29,7 @@ type: architecture
 | `writing` | An answer's new `rules.toml` and `taxonomy.toml` text |
 | `impact` | What that text changes, by Gold's own classifier |
 | `disclosure` | What is said about the impact before saving |
+| `cards` | Cards that show transactions: a draft's changes and matches, and a group's rows |
 | `draft` | An answer as a draft: its criteria, its impact and its next actions |
 | `menus` | The draft's menus: a numbered list ending in Back, or a long list by pages |
 | `priority` | The draft's priority: ranked against a rule it overlaps, or typed exactly |

@@ -13,6 +13,7 @@ from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
 from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
+from budget.sorting.cards import transaction_card
 from budget.sorting.disclosure import listed
 from budget.sorting.draft import classify
 from budget.sorting.grouping import (
@@ -21,6 +22,7 @@ from budget.sorting.grouping import (
     unknown_groups,
     unpaired_claims,
 )
+from budget.sorting.menus import browse
 from budget.sorting.reports import INDENT, month_table, say
 from budget.sorting.suggestion import (
     Listed,
@@ -33,11 +35,13 @@ from budget.sorting.suggestion import (
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
-    "[t] transfer  [n] new category  [s] skip  [m] months  [?] category list  "
-    "[q] quit  or type a word to search: "
+    "[t] transfer  [n] new category  [s] skip  [i] inspect  [m] months  "
+    "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
-_COMMANDS: Final = frozenset({"q", "s", "m", "?", "t", "n"})
+_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n"})
+# How many transaction cards one page of `i` shows: each takes four lines.
+_CARD_PAGE: Final = 3
 # A search shows no more matches than one can read at a glance.
 _MATCHES: Final = 8
 
@@ -195,6 +199,12 @@ def _answer(
     """
     if answer == "?":
         _open_category_list(listed)
+    elif answer == "i":
+        cards = [
+            "\n".join(transaction_card(t, group.currencies[t.account_id]))
+            for t in group.transactions
+        ]
+        browse("TRANSACTIONS", cards, "Transactions: ", size=_CARD_PAGE)
     elif answer == "m":
         for line in month_table(profile):
             say(line)

@@ -103,6 +103,26 @@ def _pages(
         return page * size + int(typed) - 1
 
 
+def browse(heading: str, cards: Sequence[str], prompt: str, *, size: int) -> None:
+    """Show cards a page at a time until `b`; nothing is chosen.
+
+    Next on the last page and previous on the first stay where they are.
+    """
+    pages = max(1, -(-len(cards) // size))
+    page = 0
+    while True:
+        say("")
+        say(f"{heading} · page {page + 1}/{pages}")
+        for card in cards[page * size : (page + 1) * size]:
+            say(card)
+        say("Navigation: n next; p previous; b back")
+        while (typed := input(prompt).strip().lower()) not in _NAVIGATION:
+            say("Enter n, p or b.")
+        if typed == "b":
+            return
+        page = min(max(page + (1 if typed == "n" else -1), 0), pages - 1)
+
+
 def _numbered(typed: str, count: int) -> bool:
     """Say whether the typed text is one of the numbers 1 to `count`."""
     return typed.isdecimal() and 1 <= int(typed) <= count
