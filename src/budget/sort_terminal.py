@@ -95,7 +95,7 @@ def _answer_with(profile: Profile, draft: Draft) -> None:
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return
-        choice = _ask("[1] Save  [2] Cancel  [3] Not sure: ")
+        choice = _ask("[1] Save  [2] Cancel  [3] Not sure  [b] back: ")
         if choice not in {"1", "3"}:
             return
         draft = replace(draft, unsure=choice == "3")
