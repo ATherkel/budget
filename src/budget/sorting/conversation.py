@@ -8,9 +8,10 @@ import tempfile
 from pathlib import Path
 from typing import Final
 
+from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.inputs.rules import fold
-from budget.profiles import Profile
+from budget.profiles import PRODUCTION_PROFILE_NAME, Profile
 from budget.sorting.grouping import UnknownGroup, unknown_groups, unpaired_claims
 from budget.sorting.reports import INDENT, month_table, say
 from budget.sorting.suggestion import (
@@ -50,10 +51,13 @@ def sort_unknowns(profile: Profile) -> None:
     """Hold the sorting conversation over the current publication's unknowns.
 
     The input ending quits, as `q` does: every answer is published as it is
-    given, so nothing is left to undo. Production refuses uncommitted code
-    before anything is asked, as `budget rebuild` does.
+    given, so nothing is left to undo. Production refuses uncommitted code,
+    and what a backup would refuse, before anything is asked, as `budget
+    rebuild` does.
     """
     require_committed_code(profile)
+    if profile.name == PRODUCTION_PROFILE_NAME:
+        require_backup_allowed(profile)
     try:
         _converse(profile)
     except EOFError:

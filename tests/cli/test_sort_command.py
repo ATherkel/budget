@@ -6,6 +6,9 @@ Silver and published to Gold, with an empty taxonomy and no rules. Every
 account, text and amount is invented.
 """
 
+import errno
+import sqlite3
+import stat
 import tempfile
 import tomllib
 import unittest
@@ -17,13 +20,13 @@ from unittest import mock
 
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
-from budget.locking import writer_lock
+from budget.locking import WriterLockHeldError, writer_lock
 from budget.profiles import load_profile_file
 from budget.rebuilding import rebuild_from_gold, rebuild_from_silver
 from tests.cli.commands import check, sort
 from tests.cli.imports import clean_checkout, clean_git
 from tests.cli.pipelines import TAXONOMY, prepared
-from tests.importing.households import drop
+from tests.importing.households import ACCOUNTS, drop
 
 EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
@@ -118,6 +121,43 @@ def _write_input(profile_file: Path, name: str, text: str) -> None:
     load_profile_file(profile_file).input_file(name).write_text(text, encoding="utf-8")
 
 
+def _refuse_deleting_gold_results(profile_file: Path) -> None:
+    """Make Gold's store refuse every delete of a stored result's transactions.
+
+    A publish commits before it deletes the results no longer retained, so
+    the next publish fails only after its publication is current.
+    """
+    gold = sqlite3.connect(load_profile_file(profile_file).gold_store)
+    try:
+        with gold:
+            gold.execute(
+                "CREATE TRIGGER refuse_deletes BEFORE DELETE ON transactions "
+                "BEGIN SELECT RAISE(ABORT, 'deleting is refused'); END"
+            )
+    finally:
+        gold.close()
+
+
+def _saved(profile_file: Path) -> tuple[bytes | None, bytes | None, int]:
+    """What an answer would change: the rules, the taxonomy and the publication.
+
+    Taken before and after a failed answer, two equal results say nothing was
+    written and nothing published.
+    """
+    profile = load_profile_file(profile_file)
+    rules, taxonomy = (
+        profile.input_file(name) for name in ("rules.toml", "taxonomy.toml")
+    )
+    with GoldStore(profile, read_only=True) as store:
+        current = store.current()
+        assert current is not None
+    return (
+        rules.read_bytes() if rules.exists() else None,
+        taxonomy.read_bytes() if taxonomy.exists() else None,
+        current.publication_id,
+    )
+
+
 class ShowingAGroupTests(unittest.TestCase):
     def test_the_biggest_group_comes_first_with_its_count_sum_and_three_examples(
         self,
@@ -199,6 +239,58 @@ class ProductionTests(unittest.TestCase):
             assert totals[0].startswith(_ASKED + "Backup   backup set ")
             assert totals[0].endswith(" written")
 
+    def test_a_failure_after_gold_published_is_still_followed_by_a_backup_set(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            sets = set(load_profile_file(profile_file).backup_path(".").iterdir())
+
+            status, stdout, stderr = sort(profile_file, "t\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "the answer was published as publication" in stderr
+            written = set(load_profile_file(profile_file).backup_path(".").iterdir())
+            assert len(written - sets) == 1, "no backup set followed the publication"
+            new = (written - sets).pop()
+            assert f"Backup   backup set {new.name} written" in stdout
+
+    def test_a_failure_after_gold_published_names_a_backup_that_failed_too(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            # The clock names the set after a folder that already exists.
+            profile = load_profile_file(profile_file)
+            profile.backup_path(_NOW.strftime("%Y-%m-%dT%H-%M-%S.%fZ")).mkdir()
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = _NOW
+
+            with mock.patch("budget.sorting.saving.datetime", clock):
+                status, _, stderr = sort(profile_file, "t\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "the answer was published as publication" in stderr
+            assert "deleting is refused" in stderr
+            assert stderr.rstrip().endswith(
+                "No backup set could be written either: the backup set could not "
+                f"be written: a set named {_NOW.strftime('%Y-%m-%dT%H-%M-%S.%fZ')} "
+                "already exists, and is never replaced; nothing was published. "
+                "Put that right, then run `budget backup`"
+            ), stderr
+
     def test_uncommitted_code_is_refused_before_anything_is_asked(self) -> None:
         with TemporaryDirectory() as directory:
             with mock.patch("subprocess.run", side_effect=clean_checkout):
@@ -211,6 +303,73 @@ class ProductionTests(unittest.TestCase):
 
             assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
             assert "uncommitted" in stderr
+
+    def test_a_backup_that_fails_after_publishing_says_the_answer_was_published(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # The clock names the set after a folder that already exists, and
+            # a set never replaces another, so it cannot be written.
+            profile = load_profile_file(profile_file)
+            profile.backup_path(_NOW.strftime("%Y-%m-%dT%H-%M-%S.%fZ")).mkdir()
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = _NOW
+
+            with mock.patch("budget.sorting.saving.datetime", clock):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(
+                "budget: the answer was published, but no backup set could be "
+                "written after it: "
+            )
+            assert stderr.rstrip().endswith("Put that right, then run `budget backup`")
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_an_answer_no_backup_could_follow_writes_and_publishes_nothing(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+            stray = load_profile_file(profile_file).stores / "extra.db"
+
+            def add_a_store_no_set_covers() -> None:
+                # It appears while the person types the answer.
+                stray.write_bytes(b"SQLite format 3\x00")
+
+            status, _, stderr = sort(
+                profile_file, "groceries\nq\n", each_line=add_a_store_no_set_covers
+            )
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "extra.db" in stderr
+            assert _saved(profile_file) == before
+
+    def test_a_store_no_backup_covers_is_refused_before_anything_is_asked(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+        ):
+            profile_file = _sortable(Path(directory), name="production")
+            stray = load_profile_file(profile_file).stores / "extra.db"
+            stray.write_bytes(b"SQLite format 3\x00")
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+            assert "extra.db" in stderr
 
 
 class QuittingTests(unittest.TestCase):
@@ -442,11 +601,13 @@ class RefusedAnswerTests(unittest.TestCase):
                 'format = 1\n\n[category.groceries]\nname = "Groceries"\n'
                 'group = "food"\n',
             )
+            saved = _saved(profile_file)
 
             status, stdout, stderr = sort(profile_file, "t\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert rules.read_bytes() == before
+            assert _saved(profile_file) == saved
             blocks = stdout.split("\n\n")
             assert "food" in blocks[1]
             assert "Nothing was written." in blocks[1]
@@ -533,6 +694,162 @@ class RuleIdTests(unittest.TestCase):
                 "r-sort-netto-kbh-2",
             ]
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+
+class SafeSavingTests(unittest.TestCase):
+    def test_an_answer_while_another_command_holds_the_lock_writes_nothing(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            # Another command holds the lock while the answer is saved.
+            with writer_lock(load_profile_file(profile_file)):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "nothing was written" in stderr
+            assert _saved(profile_file) == before
+
+    def test_the_lock_is_free_while_a_new_categorys_details_are_asked(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            profile = load_profile_file(profile_file)
+            free: list[bool] = []
+
+            def take_the_lock() -> None:
+                # Another command, such as `import`, starts while the person types.
+                try:
+                    with writer_lock(profile):
+                        free.append(True)
+                except WriterLockHeldError:
+                    free.append(False)
+
+            # The new category's name, its new group and that group's direction.
+            sort(profile_file, "n\nDagligvarer\nMad\n\nq\n", each_line=take_the_lock)
+
+            assert free[1:4] == [True, True, True]
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_an_answer_whose_publication_is_refused_puts_the_files_back(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            # `check` accepts another currency; Gold refuses to publish Silver's
+            # money under it until Silver is rebuilt.
+            accounts = load_profile_file(profile_file).accounts_file
+            accounts.write_text(
+                ACCOUNTS.replace('currency = "DKK"', 'currency = "EUR"', 1),
+                encoding="utf-8",
+            )
+            before = _saved(profile_file)
+
+            status, stdout, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "budget rebuild --from silver" in stderr
+            assert stdout.endswith("Nothing was written.\n")
+            assert _saved(profile_file) == before
+
+    def test_a_failure_after_gold_published_keeps_the_answer_and_says_so(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            sort(profile_file, "groceries\nq\n")
+            _refuse_deleting_gold_results(profile_file)
+            rules_before, _, publication = _saved(profile_file)
+
+            # The next group is the savings leg; Gold commits it, then fails
+            # deleting the results it no longer retains.
+            status, stdout, stderr = sort(profile_file, "t\nq\n")
+
+            rules_after, _, current = _saved(profile_file)
+            assert current == publication + 1
+            assert rules_before is not None
+            assert rules_after is not None
+            assert rules_after.startswith(rules_before)
+            assert b"then.transfer_claim = true" in rules_after[len(rules_before) :]
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert "Nothing was written." not in stdout
+            assert stderr.startswith(
+                f"budget: the answer was published as publication {current}, "
+                "and its rule is kept, but then: "
+            ), stderr
+
+    def test_an_interrupt_after_gold_published_keeps_the_answer_and_says_so(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            publication = _saved(profile_file)[2]
+
+            # Ctrl-C lands just after the commit, while old results are deleted.
+            with mock.patch(
+                "budget.gold.store._cleanup_after_move", side_effect=KeyboardInterrupt
+            ):
+                status, _, stderr = sort(profile_file, "groceries\nq\n")
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(
+                f"budget: the answer was published as publication {publication + 1}, "
+                "and its rule is kept, but then: interrupted"
+            ), stderr
+            assert _saved(profile_file)[2] == publication + 1
+            assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            rules.write_text("format = 1\n", encoding="utf-8")
+            before = _saved(profile_file)
+            # `n` writes the taxonomy first; the rules file refuses the second write.
+            rules.chmod(stat.S_IREAD)
+            try:
+                status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+            finally:
+                rules.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr.startswith(f"budget: {rules} could not be written: "), stderr
+            assert stderr.rstrip().endswith("nothing was written")
+            assert _saved(profile_file) == before
+
+    def test_a_file_that_cannot_be_put_back_is_named_with_how_to_recover(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            profile = load_profile_file(profile_file)
+            rules = profile.input_file("rules.toml")
+            rules.write_text("format = 1\n", encoding="utf-8")
+            publication = _saved(profile_file)[2]
+            rules.chmod(stat.S_IREAD)
+            # The disk refuses the taxonomy's old bytes too.
+            refused = OSError(errno.EIO, "Input/output error")
+            try:
+                with mock.patch.object(Path, "write_bytes", side_effect=refused):
+                    status, _, stderr = sort(profile_file, "n\nDagligvarer\nMad\n\nq\n")
+            finally:
+                rules.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+            assert status == EXIT_REFUSED_ENVIRONMENT
+            assert stderr == (
+                f"budget: {rules} could not be written: Permission denied; "
+                f"{profile.input_file('taxonomy.toml')} could not be put back, so "
+                "it may hold part of the answer, though nothing was published: "
+                "undo that part by hand, then run `budget check`\n"
+            )
+            assert _saved(profile_file)[2] == publication
 
 
 class AnsweringANewCategoryTests(unittest.TestCase):
