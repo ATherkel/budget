@@ -16,7 +16,13 @@ from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app, set_passphrase
 from budget.profiles import Profile, load_profile_file
-from tests.cli.test_sort_command import Row, export, published_household
+from tests.cli.test_sort_command import (
+    Row,
+    current_publication,
+    export,
+    published_household,
+    rules_in,
+)
 from tests.dashboard.pages import read
 
 PHRASE = "the household phrase"
@@ -77,3 +83,33 @@ class SortPageTests(unittest.TestCase):
             "1 gruppe uden forslag. Sortér den med budget sort på pc'en."
         )
         assert page.text_of("sort-progress") == "54 % af pengene ud er sorteret."
+
+    def test_saving_writes_a_rule_for_each_ticked_group_in_one_publish(
+        self,
+    ) -> None:
+        # Føtex shares the bank labels of the sorted Netto Aarhus rows, so it
+        # is suggested too, but left unticked.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())),
+            *SUGGESTED_AND_NOT,
+            ("04.03.2026", "Føtex", -70),
+        )
+        publication = current_publication(signed_in.profile)
+
+        saved = signed_in.client.post(
+            "/sortering",
+            data={"publication": str(publication), "answer": ["Netto Vesterbro"]},
+        )
+
+        assert (saved.status_code, saved.headers.get("location")) == (
+            303,
+            "/sortering",
+        )
+        assert [rule["id"] for rule in rules_in(signed_in.profile)] == [
+            "r-aarhus",
+            "r-sort-netto-vesterbro",
+        ]
+        assert current_publication(signed_in.profile) == publication + 1
+        page = read(signed_in.client.get("/sortering").text)
+        assert page.text_of("sort-progress") == "66 % af pengene ud er sorteret."
+        assert page.choices("answer") == {"Føtex"}
