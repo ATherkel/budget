@@ -398,3 +398,20 @@ class SaveTests(unittest.TestCase):
             in lines
         )
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_draft_that_sorts_none_of_its_group_cannot_be_saved(self) -> None:
+        # A zero amount is neither money in nor out, so no category applies.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", 0)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 0 of the group's 1 transactions" in lines
+        assert "It sorts none of the group, so it can't be saved." in lines
+        assert snapshot(profile.inputs) == inputs_before
