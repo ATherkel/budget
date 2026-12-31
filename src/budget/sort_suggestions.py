@@ -16,7 +16,13 @@ from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
 from budget.silver.store import SilverStore
-from budget.sorting import SortTransaction, shop_name, unknown_transactions
+from budget.sorting import (
+    Group,
+    SortTransaction,
+    groups,
+    shop_name,
+    unknown_transactions,
+)
 
 
 @dataclass(frozen=True)
@@ -50,26 +56,67 @@ def suggestions(profile: Profile) -> tuple[Suggested, ...]:
     to go by, the bank's labels point the same way: to the categories of the
     sorted transactions the bank labelled alike.
     """
-    labels = _bank_labels(profile)
-    by_word: dict[str, Counter[str]] = defaultdict(Counter)
-    by_labels: dict[_Labels, Counter[str]] = defaultdict(Counter)
-    for transaction_id, description, category_id in _sorted(profile):
-        for word in _words(description):
-            by_word[word][category_id] += 1
-        if labels[transaction_id] != _UNLABELLED:
-            by_labels[labels[transaction_id]][category_id] += 1
+    evidence = _Evidence.of(profile)
     return tuple(
-        Suggested(
-            t,
-            _best(by_word[w] for w in _words(t.description) if w in by_word)
-            or _best([by_labels[labels[t.transaction_id]]]),
-        )
+        Suggested(t, evidence.suggest(t.description, [t]))
         for t in unknown_transactions(profile)
+    )
+
+
+@dataclass(frozen=True)
+class SuggestedGroup:
+    """One group of unknowns and the suggestion its shop name gets, if any."""
+
+    group: Group
+    suggestion: Suggestion | None
+
+
+def group_suggestions(profile: Profile) -> tuple[SuggestedGroup, ...]:
+    """Give each group of unknowns, in sorting order, its suggestion.
+
+    The group's shop name is its words, and the bank labels of all its
+    transactions are its labels.
+    """
+    evidence = _Evidence.of(profile)
+    return tuple(
+        SuggestedGroup(g, evidence.suggest(g.name, g.transactions))
+        for g in groups(profile)
     )
 
 
 type _Labels = tuple[str | None, str | None]
 _UNLABELLED: _Labels = (None, None)
+
+
+@dataclass(frozen=True)
+class _Evidence:
+    """The categories of the sorted transactions, by word and by bank labels."""
+
+    labels: Mapping[str, _Labels]
+    by_word: Mapping[str, Counter[str]]
+    by_labels: Mapping[_Labels, Counter[str]]
+
+    @classmethod
+    def of(cls, profile: Profile) -> "_Evidence":
+        """Count the current publication's sorted transactions."""
+        labels = _bank_labels(profile)
+        by_word: dict[str, Counter[str]] = defaultdict(Counter)
+        by_labels: dict[_Labels, Counter[str]] = defaultdict(Counter)
+        for transaction_id, description, category_id in _sorted(profile):
+            for word in _words(description):
+                by_word[word][category_id] += 1
+            if labels[transaction_id] != _UNLABELLED:
+                by_labels[labels[transaction_id]][category_id] += 1
+        return cls(labels, by_word, by_labels)
+
+    def suggest(
+        self, text: str, transactions: Iterable[SortTransaction]
+    ) -> Suggestion | None:
+        """Suggest by the words of `text`, or else by the transactions' labels."""
+        pairs = {self.labels[t.transaction_id] for t in transactions} - {_UNLABELLED}
+        return _best(
+            self.by_word[w] for w in _words(text) if w in self.by_word
+        ) or _best([sum((self.by_labels.get(p, Counter()) for p in pairs), Counter())])
 
 
 def _bank_labels(profile: Profile) -> Mapping[str, _Labels]:

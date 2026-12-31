@@ -9,6 +9,7 @@
 {% endblock %}
 {% block header_actions %}
 <a class="header-link" href="/">Nyeste data</a>
+<a id="sort-link" class="header-link" href="/sortering">Sortér</a>
 {# Logout is a POST so that following a link can never end a login. #}
 <form id="logout" method="post" action="/logout">
   <button class="button button--quiet" type="submit">Log ud</button></form>
