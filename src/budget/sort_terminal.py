@@ -4,6 +4,7 @@
 import sys
 from dataclasses import replace
 
+from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
@@ -12,11 +13,15 @@ from budget.sort_answers import (
     Impact,
     ImpactChangedError,
     UnknownCategoryError,
+    UnknownGroupError,
     category_draft,
     measure,
+    new_category_draft,
     require_saving_allowed,
     save,
+    transfer_draft,
 )
+from budget.sort_categories import NoSuchNumberError, category_for, search
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -65,10 +70,28 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     except UnknownCategoryError as error:
         sys.stdout.write(f"{error}\n")
         return
+    _answer_with(profile, draft)
+
+
+def _answer_with_new_category(profile: Profile, group: Group) -> None:
+    """Ask for the new category's name and group, then show its draft."""
+    name = _ask_text("Name for the new category: ")
+    group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
+    group_id = _ask(f"Group for it ({group_ids}): ")
+    try:
+        draft = new_category_draft(profile, group, name, group_id)
+    except UnknownGroupError as error:
+        sys.stdout.write(f"{error}\n")
+        return
+    _answer_with(profile, draft)
+
+
+def _answer_with(profile: Profile, draft: Draft) -> None:
+    """Show what the draft would do, and save it if asked."""
     while True:
         impact = measure(profile, (draft,))
         _show(draft, impact)
-        refusal = _refusal(impact)
+        refusal = _refusal(draft, impact)
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return
@@ -91,9 +114,9 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
 
 def _show(draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
-    group, category_id = draft.group, draft.category_id
+    group, outcome = draft.group, _outcome(draft.rule)
     sys.stdout.write(
-        f'\nDraft: text contains "{group.name}" -> {category_id}\n'
+        f'\nDraft: text contains "{group.name}" -> {outcome}\n'
         f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
         + "".join(
@@ -104,13 +127,16 @@ def _show(draft: Draft, impact: Impact) -> None:
     )
 
 
-def _refusal(impact: Impact) -> str:
-    """Say why a draft cannot be saved, or return nothing when it can."""
+def _refusal(draft: Draft, impact: Impact) -> str:
+    """Say why a draft cannot be saved, or return nothing when it can.
+
+    A transfer claim may sort none of its group: it waits for its pair.
+    """
     unsorted = sum(change.after == "unknown" for change in impact.changed)
     if unsorted:
         noun = "transaction" if unsorted == 1 else "transactions"
         return f"It would leave {unsorted} sorted {noun} unknown"
-    if not impact.sorted_in_group:
+    if not impact.sorted_in_group and not isinstance(draft.then, ClaimTransfer):
         return "It sorts none of the group"
     return ""
 
@@ -140,8 +166,13 @@ class _EndOfInputError(Exception):
 
 def _ask(prompt: str) -> str:
     """Read one answer, stripped and folded; the end of input quits."""
+    return _ask_text(prompt).casefold()
+
+
+def _ask_text(prompt: str) -> str:
+    """Read one answer as typed, only stripped; the end of input quits."""
     try:
-        return input(prompt).strip().casefold()
+        return input(prompt).strip()
     except EOFError:
         raise _EndOfInputError from None
 
@@ -172,13 +203,35 @@ def _sort(profile: Profile) -> None:
         group = found[0]
         number, total = len(skipped) + 1, len(skipped) + len(found)
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        answer = _answer(profile)
         if answer == "q":
             return
         if answer == "s":
             skipped.add(group.name.casefold())
+        elif answer == "t":
+            _answer_with(profile, transfer_draft(profile, group))
+        elif answer == "n":
+            _answer_with_new_category(profile, group)
         else:
             _answer_with_category(profile, group, answer)
+
+
+def _answer(profile: Profile) -> str:
+    """Ask about the group shown until the answer is one to act on.
+
+    `?` lists the categories and `/text` searches them; a number no category
+    has is refused. Each asks again. A category number comes back as its ID.
+    """
+    while True:
+        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        if answer == "?" or answer.startswith("/"):
+            found = search(profile, answer.removeprefix("/").removeprefix("?"))
+            sys.stdout.write("".join(f"{n.line}\n" for n in found))
+            continue
+        try:
+            return category_for(profile, answer)
+        except NoSuchNumberError as error:
+            sys.stdout.write(f"{error}\n")
 
 
 def run_unsure(profile: Profile) -> None:

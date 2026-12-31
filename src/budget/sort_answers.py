@@ -29,9 +29,15 @@ from budget.gold import (
 from budget.gold.classification import classify
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
-from budget.inputs.rules import AssignCategory, Rule, RuleConditions
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
+from budget.inputs.taxonomy import Category
 from budget.locking import WriterLock, writer_lock
-from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
+from budget.profiles import (
+    PRODUCTION_PROFILE_NAME,
+    RULES_FILE_NAME,
+    TAXONOMY_FILE_NAME,
+    Profile,
+)
 from budget.rebuilding import (
     GoldRebuild,
     read_household_inputs,
@@ -50,9 +56,11 @@ class Draft:
     group: Group
     rule_id: str
     contains: str
-    category_id: str
+    then: AssignCategory | ClaimTransfer
     # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
     unsure: bool = False
+    # A category the answer adds to `taxonomy.toml`, saved with the rule.
+    new_category: Category | None = None
 
     @property
     def rule(self) -> Rule:
@@ -61,7 +69,7 @@ class Draft:
             rule_id=self.rule_id,
             priority=0,
             when=RuleConditions(description_contains=(self.contains,)),
-            then=AssignCategory(self.category_id),
+            then=self.then,
             unsure=self.unsure,
         )
 
@@ -73,8 +81,24 @@ class Draft:
             f"id = {toml_string(self.rule_id)}\n"
             + ("unsure = true\n" if self.unsure else "")
             + f"when.description_contains = {toml_string(self.contains)}\n"
-            f"then.category = {toml_string(self.category_id)}\n"
+            + _then_text(self.then)
         )
+
+
+def _category_text(category: Category) -> str:
+    """Spell the category as the `[category.<id>]` table `taxonomy.toml` gains."""
+    return (
+        f"[category.{category.category_id}]\n"
+        f"name = {toml_string(category.name)}\n"
+        f"group = {toml_string(category.group_id)}\n"
+    )
+
+
+def _then_text(then: AssignCategory | ClaimTransfer) -> str:
+    """Spell the rule's outcome as `rules.toml` does."""
+    if isinstance(then, ClaimTransfer):
+        return "then.transfer_claim = true\n"
+    return f"then.category = {toml_string(then.category_id)}\n"
 
 
 @dataclass(frozen=True)
@@ -132,6 +156,43 @@ def category_draft(profile: Profile, group: Group, category_id: str) -> Draft:
     return category_drafts(profile, [(group, category_id)])[0]
 
 
+def transfer_draft(profile: Profile, group: Group) -> Draft:
+    """Draft the rule that claims the group's texts as one side of a transfer.
+
+    A claim sorts nothing until its other side is imported and paired.
+    """
+    taken = read_household_inputs(profile).configuration.rules
+    return _draft(group, ClaimTransfer(), taken)
+
+
+class UnknownGroupError(ValueError):
+    """An answer named a category group `taxonomy.toml` does not declare."""
+
+    def __init__(self, group_id: str) -> None:
+        """Name the missing group."""
+        super().__init__(f"taxonomy.toml has no group {toml_string(group_id)}")
+
+
+def new_category_draft(
+    profile: Profile, group: Group, name: str, group_id: str
+) -> Draft:
+    """Draft a new category in `group_id` and the rule that files the group in it.
+
+    The category's ID is the name's slug, suffixed past the IDs the taxonomy
+    already holds.
+    """
+    configuration = read_household_inputs(profile).configuration
+    taxonomy = configuration.taxonomy
+    if group_id not in taxonomy.groups:
+        raise UnknownGroupError(group_id)
+    wanted = slug(name)
+    category_id, number = wanted, 2
+    while category_id in taxonomy.categories:
+        category_id, number = f"{wanted}-{number}", number + 1
+    draft = _draft(group, AssignCategory(category_id), configuration.rules)
+    return replace(draft, new_category=Category(category_id, name, group_id))
+
+
 def category_drafts(
     profile: Profile, answers: Iterable[tuple[Group, str]]
 ) -> tuple[Draft, ...]:
@@ -146,18 +207,20 @@ def category_drafts(
     for group, category_id in answers:
         if category_id not in configuration.taxonomy.categories:
             raise UnknownCategoryError(category_id)
-        drafts.append(_draft(group, category_id, taken))
+        drafts.append(_draft(group, AssignCategory(category_id), taken))
         taken.add(drafts[-1].rule_id)
     return tuple(drafts)
 
 
-def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
+def _draft(
+    group: Group, then: AssignCategory | ClaimTransfer, taken: Collection[str]
+) -> Draft:
     """Draft the group's rule under an ID that none of `taken` holds."""
     wanted = f"r-sort-{slug(group.name)}"
     rule_id, number = wanted, 2
     while rule_id in taken:
         rule_id, number = f"{wanted}-{number}", number + 1
-    return Draft(group, rule_id, group.name, category_id)
+    return Draft(group, rule_id, group.name, then)
 
 
 @dataclass(frozen=True)
@@ -209,13 +272,20 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     rules = MappingProxyType(
         {**configuration.rules, **{d.rule.rule_id: d.rule for d in drafts}}
     )
+    taxonomy = configuration.taxonomy
+    added = {
+        d.new_category.category_id: d.new_category for d in drafts if d.new_category
+    }
+    taxonomy = replace(
+        taxonomy, categories=MappingProxyType({**taxonomy.categories, **added})
+    )
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
     published = _published(profile)
     classified = classify(
         published.transactions,
         facts,
-        replace(configuration, rules=rules),
+        replace(configuration, rules=rules, taxonomy=taxonomy),
         household.log.gold,
     )
     after = _standing(classified.transactions, classified.allocations)
@@ -319,19 +389,30 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
         separator = "\n" if text.endswith("\n") else "\n\n"
         return f"{text}{separator}{added}"
 
-    return publish_rules(profile, append, check=unchanged)
+    categories = "\n".join(
+        _category_text(d.new_category) for d in drafts if d.new_category
+    )
+
+    def add_categories(text: str) -> str:
+        separator = "\n" if text.endswith("\n") else "\n\n"
+        return f"{text}{separator}{categories}"
+
+    edits = {RULES_FILE_NAME: append}
+    if categories:
+        edits[TAXONOMY_FILE_NAME] = add_categories
+    return publish_inputs(profile, edits, check=unchanged)
 
 
-def publish_rules(
+def publish_inputs(
     profile: Profile,
-    edit: Callable[[str], str],
+    edits: Mapping[str, Callable[[str], str]],
     *,
     check: Callable[[Profile], None] = lambda _: None,
 ) -> Saved:
-    """Rewrite `rules.toml` with `edit` and publish Gold from it.
+    """Rewrite each named input file with its edit and publish Gold from them.
 
     Under the writer lock, `check` may refuse first. If anything stops the
-    publish, Ctrl+C included, `rules.toml` gets its old text back. Production
+    publish, Ctrl+C included, every file gets its old text back. Production
     then writes a backup set; one that fails leaves the answer published and
     says so.
     """
@@ -339,7 +420,7 @@ def publish_rules(
         require_committed_code(lock.profile)
         require_stores(lock.profile)
         check(lock.profile)
-        rebuilt = _publish_with(lock, edit)
+        rebuilt = _publish_with(lock, edits)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
             return Saved(rebuilt, None)
         try:
@@ -348,16 +429,20 @@ def publish_rules(
             raise SavedWithoutBackupError(error) from None
 
 
-def _publish_with(lock: WriterLock, edit: Callable[[str], str]) -> GoldRebuild:
-    """Write the edited rules and publish, or put `rules.toml` back."""
-    path = lock.profile.input_file(RULES_FILE_NAME)
-    before = path.read_bytes()
-    replace_file(path, edit(before.decode("utf-8")).encode())
+def _publish_with(
+    lock: WriterLock, edits: Mapping[str, Callable[[str], str]]
+) -> GoldRebuild:
+    """Write the edited files and publish, or put every file back."""
+    before = {name: lock.profile.input_file(name).read_bytes() for name in edits}
     try:
+        for name, edit in edits.items():
+            text = edit(before[name].decode("utf-8"))
+            replace_file(lock.profile.input_file(name), text.encode())
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
     except BaseException:
-        replace_file(path, before)
+        for name, content in before.items():
+            replace_file(lock.profile.input_file(name), content)
         raise
 
 

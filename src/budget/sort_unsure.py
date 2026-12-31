@@ -21,7 +21,7 @@ from budget.profiles import RULES_FILE_NAME, Profile
 from budget.sort_answers import (
     Saved,
     UnknownCategoryError,
-    publish_rules,
+    publish_inputs,
     replace_file,
 )
 
@@ -91,8 +91,9 @@ def change(profile: Profile, rule_id: str, category_id: str) -> Saved:
             raise RuleNotEditableError(rule_id)
         return edited
 
-    return publish_rules(
-        profile, lambda text: _edit_block(text, rule_id, recategorised)
+    return publish_inputs(
+        profile,
+        {RULES_FILE_NAME: lambda text: _edit_block(text, rule_id, recategorised)},
     )
 
 
