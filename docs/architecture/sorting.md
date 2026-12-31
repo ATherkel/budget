@@ -30,6 +30,7 @@ type: architecture
 | `impact` | What that text changes, by Gold's own classifier |
 | `disclosure` | What is said about the impact before saving |
 | `draft` | An answer as a draft: its criteria, its impact and its next actions |
+| `menus` | The draft's menus: a numbered list ending in Back, or a long list by pages |
 | `saving` | Writing the files under the lock, checked, then published |
 | `reports` | The progress line and the month table |
 | `conversation` | The questions and answers at the terminal |

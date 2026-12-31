@@ -6,7 +6,7 @@ and their new text made only once `saving` holds the writer lock.
 """
 
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,6 @@ from budget.sorting.grouping import UnknownGroup
 from budget.sorting.reports import INDENT
 from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
-from budget.sorting.text_match import TextMatch, condition
 from budget.suggesting import slug, toml_string, unique_id
 
 
@@ -38,9 +37,12 @@ def replacements(
     group: UnknownGroup,
     answer: str,
     new: NewCategory | None,
-    text: TextMatch,
+    when: Sequence[str],
 ) -> Replacements:
-    """Read the files and return their new text, taxonomy first."""
+    """Read the files and return their new text, taxonomy first.
+
+    `when` holds the rule's condition lines, such as `when.account = "x"`.
+    """
     writes: dict[Path, str] = {}
     if new is not None:
         taxonomy = profile.input_file(TAXONOMY_FILE_NAME)
@@ -51,7 +53,7 @@ def replacements(
     else:
         then = f"then.category = {toml_string(answer)}"
     rules = profile.input_file(RULES_FILE_NAME)
-    writes[rules] = _with_rule(rules, group, condition(text), then)
+    writes[rules] = _with_rule(rules, group, when, then)
     return writes
 
 
@@ -127,7 +129,7 @@ def _with_category(
     return category_id, text + separator + "".join(f"\n{table}" for table in tables)
 
 
-def _with_rule(path: Path, group: UnknownGroup, condition: str, then: str) -> str:
+def _with_rule(path: Path, group: UnknownGroup, when: Sequence[str], then: str) -> str:
     """Return `rules.toml` with one more rule, named for the group.
 
     Its ID is suffixed past every ID the file already holds.
@@ -148,7 +150,7 @@ def _with_rule(path: Path, group: UnknownGroup, condition: str, then: str) -> st
             f"# sorted: {group.key}",
             "[[rule]]",
             f"id = {toml_string(rule_id)}",
-            condition,
+            *when,
             then,
         ]
     )
