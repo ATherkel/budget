@@ -163,3 +163,32 @@ class SortPageTests(unittest.TestCase):
             "Budget gemmer noget andet lige nu, så intet er gemt. Prøv igen om lidt."
         )
         assert rules_in(signed_in.profile) == rules_before
+
+    def test_ticked_answers_that_would_move_sorted_transactions_write_nothing(
+        self,
+    ) -> None:
+        # "Netto" points to groceries, but its rule would also take the sorted
+        # Netto Køge row from household. A phone can't ask about that.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())),
+            ("01.03.2026", "Netto Aarhus", -100),
+            ("01.03.2026", "Netto Aarhus", -50),
+            ("02.03.2026", "Netto Aarhus", -60),
+            ("02.03.2026", "Netto Køge", -30),
+            ("03.03.2026", "Netto", -80),
+            rules=AARHUS_IS_GROCERIES + '\n[[rule]]\nid = "r-koge"\n'
+            'when.description_contains = "Køge"\nthen.category = "household"\n',
+        )
+        shown = read(signed_in.client.get("/sortering").text).hidden("publication")
+        rules_before = rules_in(signed_in.profile)
+
+        saved = signed_in.client.post(
+            "/sortering", data={"publication": shown, "answer": ["Netto"]}
+        )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Svarene ville også ændre 1 sorteret postering, så intet er gemt. "
+            "Fjern fluebenet, eller sortér med budget sort på pc'en."
+        )
+        assert rules_in(signed_in.profile) == rules_before
