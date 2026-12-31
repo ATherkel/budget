@@ -111,3 +111,21 @@ class TransferAnswerTests(unittest.TestCase):
                 "then": {"transfer_claim": True},
             }
         ]
+
+    def test_a_group_claimed_as_a_transfer_is_not_asked_again(self) -> None:
+        # The claim waits for its pair; asking again would only add a
+        # second rule for the same texts.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Overfoersel til opsparing", -500)),
+            rules=(
+                '[[rule]]\nid = "r-opsparing"\n'
+                'when.description_contains = "Overfoersel til opsparing"\n'
+                "then.transfer_claim = true\n"
+            ),
+        )
+
+        status, stdout, _ = sort(profile_file, typed="q\n")
+
+        assert status == EXIT_OK
+        assert stdout == "\nNo groups are left to sort.\n"
