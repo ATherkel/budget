@@ -845,6 +845,10 @@ def test_a_listed_file_name_comes_before_its_extension(repo: Repo) -> None:
     assert rows["Tests"][2] == "README +1 / \N{MINUS SIGN}0"
 
 
+# A stacked PR's own range: from the PR below it, named "lower", to its head.
+LOWER_RANGE = f"lower...{HEAD_BRANCH}"
+
+
 def _full_diff(repo: Repo, commits: str) -> bytes:
     """Return the full-context diff of a three-dot range, as the workflow runs it."""
     return subprocess.run(
@@ -858,14 +862,14 @@ def _full_diff(repo: Repo, commits: str) -> bytes:
 
 def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
     repo.commit("lower PR", {"src/lower.py": "a = 1\nb = 2\n"})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": "one\n"})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
-    head = repo.git("rev-parse", "head").strip()
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, LOWER_RANGE)
     )
 
     assert done.returncode == 0, done.stderr
@@ -888,14 +892,14 @@ def test_a_stacked_pr_also_shows_the_whole_stack_folded(repo: Repo) -> None:
 
 def test_a_pr_that_undoes_the_one_below_shows_a_stack_of_zeros(repo: Repo) -> None:
     repo.commit("lower PR", {"notes.md": "one\ntwo\n"})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": None})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "lower...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, LOWER_RANGE)
     )
 
     assert done.returncode == 0, done.stderr
@@ -919,10 +923,10 @@ def test_a_missing_or_unreadable_stack_diff_stops_with_an_error(
     stack = repo.root / "stack.diff"
     if stack_file == "a folder":
         stack.mkdir()
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -949,17 +953,17 @@ def test_a_stack_diff_without_full_context_is_refused_by_its_file(
 ) -> None:
     lines = [f"line_{number} = {number}\n" for number in range(20)]
     repo.commit("lower PR", {"src/long.py": "".join(lines)})
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     lines[1] = "line_1 = 'changed'\n"
     lines[18] = "line_18 = 'changed'\n"
     repo.commit("this PR", {"src/long.py": "".join(lines)})
     stack = repo.root / "stack.diff"
     # Two hunks of a default diff: visibly not full context.
-    stack.write_bytes(repo.git("diff", "lower...head").encode())
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    stack.write_bytes(repo.git("diff", LOWER_RANGE).encode())
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -975,12 +979,12 @@ def test_a_stack_diff_without_a_and_b_prefixes_is_refused_by_its_file(
     repo.commit("this PR", {"src/a.py": "a = 1\n"})
     stack = repo.root / "stack.diff"
     stack.write_bytes(
-        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], "base...head").encode()
+        repo.git("-c", "diff.noprefix=true", *DIFF_COMMAND[:-1], PR_RANGE).encode()
     )
-    head = repo.git("rev-parse", "refs/heads/head").strip()
+    head = repo.git("rev-parse", HEAD_BRANCH).strip()
 
     done = repo.run(
-        head, "--stack", "main", str(stack), diff=_full_diff(repo, "base...head")
+        head, "--stack", "main", str(stack), diff=_full_diff(repo, PR_RANGE)
     )
 
     assert done.returncode == 1, done.stderr
@@ -998,7 +1002,7 @@ STACK_EXAMPLE = re.compile(
 
 def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
     repo.commit("main", {"notes.md": "# Notes\n\nOld line\n"})
-    repo.git("branch", "--force", "base", "refs/heads/head")
+    repo.git("branch", "--force", "base", HEAD_BRANCH)
     repo.commit(
         "lower PR",
         {
@@ -1014,17 +1018,17 @@ def test_the_readme_stack_example_is_the_scripts_output(repo: Repo) -> None:
             ),
         },
     )
-    repo.git("branch", "lower", "refs/heads/head")
+    repo.git("branch", "lower", HEAD_BRANCH)
     repo.commit("this PR", {"notes.md": "# Notes\n\nNew line\nHow to add numbers.\n"})
     stack = repo.root / "stack.diff"
-    stack.write_bytes(_full_diff(repo, "base...head"))
+    stack.write_bytes(_full_diff(repo, PR_RANGE))
 
     done = repo.run(
         EXAMPLE_SHA,
         "--stack",
         "main",
         str(stack),
-        diff=_full_diff(repo, "lower...head"),
+        diff=_full_diff(repo, LOWER_RANGE),
     )
 
     assert done.returncode == 0, done.stderr
