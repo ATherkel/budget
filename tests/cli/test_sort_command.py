@@ -415,3 +415,20 @@ class SaveTests(unittest.TestCase):
         assert "  Sorts 0 of the group's 1 transactions" in lines
         assert "It sorts none of the group, so it can't be saved." in lines
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_draft_says_in_plain_words_why_part_of_its_group_stays_unknown(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -100), ("02.03.2026", "Netto", 0)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 1 of the group's 2 transactions" in lines
+        assert (
+            "  1 stays unknown: its amount is 0.00, neither money in nor out" in lines
+        )
