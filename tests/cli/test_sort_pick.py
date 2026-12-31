@@ -52,3 +52,18 @@ class CategoryNumberTests(unittest.TestCase):
                         "then": {"category": "household"},
                     }
                 ]
+
+    def test_a_number_no_category_has_says_so_and_asks_again(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="3\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{PROMPT}3") + 1 :][:2] == [
+            "No category has number 3; ? lists them.",
+            f"{PROMPT}q",
+        ]
