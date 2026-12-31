@@ -2,8 +2,8 @@
 """The current publication's unknowns, grouped by their normalised description."""
 
 from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Final
@@ -32,6 +32,8 @@ class UnknownGroup:
     # Each of its accounts' currency, by account ID.
     currencies: Mapping[str, str]
     exact: bool = False
+    # How many pairs that look like one transfer hold one of its transactions.
+    transfer_pairs: int = 0
 
 
 def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
@@ -42,12 +44,18 @@ def unknown_groups(profile: Profile) -> tuple[UnknownGroup, ...]:
     currencies; a tie goes to the bigger group, then by text.
     """
     transactions, currencies = published(profile)
+    unknown = [t for t in transactions if t.transaction_type == "unknown"]
     grouped: defaultdict[tuple[str, bool], list[GoldTransaction]] = defaultdict(list)
-    for transaction in transactions:
-        if transaction.transaction_type == "unknown":
-            grouped[group_key(transaction.description)].append(transaction)
+    for transaction in unknown:
+        grouped[group_key(transaction.description)].append(transaction)
+    pairs = _transfer_pairs(unknown)
     groups = [
-        _group(key, members, currencies, exact=exact)
+        replace(
+            _group(key, members, currencies, exact=exact),
+            transfer_pairs=sum(
+                1 for pair in pairs if pair & {t.transaction_id for t in members}
+            ),
+        )
         for (key, exact), members in grouped.items()
     ]
     return tuple(sorted(groups, key=_order))
@@ -59,33 +67,35 @@ def _order(group: UnknownGroup) -> tuple[bool, Decimal, int, str]:
     A tie goes to the bigger group, then by text.
     """
     moved = sum((abs(t.amount) for t in group.transactions), Decimal(0))
-    return not transfer_pairs(group), -moved, -len(group.transactions), group.key
+    return not group.transfer_pairs, -moved, -len(group.transactions), group.key
 
 
-def transfer_pairs(group: UnknownGroup) -> int:
-    """Count the group's pairs that look like one transfer between two accounts.
+def _transfer_pairs(
+    transactions: Sequence[GoldTransaction],
+) -> tuple[frozenset[str], ...]:
+    """Pair the transactions that look like one transfer between two accounts.
 
     A pair is money out of one account and the same amount into another on
-    the same day, with the same text. Each transaction is in one pair at most.
+    the same day, whatever their texts. Each transaction is in one pair at
+    most; each pair is its two transaction IDs.
     """
-    unpaired = [t for t in group.transactions if t.amount > 0]
-    pairs = 0
-    for out in (t for t in group.transactions if t.amount < 0):
+    unpaired = [t for t in transactions if t.amount > 0]
+    pairs = []
+    for out in (t for t in transactions if t.amount < 0):
         leg = next(
             (
                 t
                 for t in unpaired
                 if t.amount == -out.amount
                 and t.transaction_date == out.transaction_date
-                and t.description == out.description
                 and t.account_id != out.account_id
             ),
             None,
         )
         if leg is not None:
             unpaired.remove(leg)
-            pairs += 1
-    return pairs
+            pairs.append(frozenset({out.transaction_id, leg.transaction_id}))
+    return tuple(pairs)
 
 
 # The review kinds of a transaction a claim marks as a transfer, though it

@@ -10,7 +10,7 @@ from typing import Any, Final
 from budget.inputs.rules import fold
 from budget.profiles import TAXONOMY_FILE_NAME, Profile
 from budget.silver import SilverStore
-from budget.sorting.grouping import UnknownGroup, transfer_pairs
+from budget.sorting.grouping import UnknownGroup
 from budget.suggesting import slug
 
 # Each group's name, then its categories' IDs and names, in file order.
@@ -84,7 +84,7 @@ def bank_labels(profile: Profile) -> Mapping[str, Labels]:
 
 def suggest_transfer(group: UnknownGroup) -> Suggestion | None:
     """Suggest a transfer for a group holding a pair that looks like one."""
-    pairs = transfer_pairs(group)
+    pairs = group.transfer_pairs
     if not pairs:
         return None
     noun = "pair" if pairs == 1 else "pairs"
