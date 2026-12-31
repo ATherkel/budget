@@ -34,6 +34,7 @@ def run(profile: Profile) -> None:
     """Show the groups one at a time until the person quits."""
     found = groups(profile)
     for number, group in enumerate(found, start=1):
-        sys.stdout.write(heading(group, number, len(found)) + examples(group))
-        if input("[q] quit: ").strip().casefold() == "q":
+        sys.stdout.write("\n" + heading(group, number, len(found)) + examples(group))
+        if input("[s] skip  [q] quit: ").strip().casefold() == "q":
             return
+    sys.stdout.write("\nNo groups are left to sort.\n")
