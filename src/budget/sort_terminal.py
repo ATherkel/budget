@@ -5,6 +5,7 @@ import sys
 
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
+from budget.sort_answers import category_draft, measure, rule_ids, save
 from budget.sorting import Group, groups
 
 # How many of a group's transactions it shows before the question.
@@ -39,13 +40,40 @@ class SortNeedsTerminalError(RuntimeError):
         super().__init__("budget sort asks questions, so run it at a terminal")
 
 
+def _answer_with_category(profile: Profile, group: Group, category_id: str) -> None:
+    """Show the draft a category answer makes, and save it if asked."""
+    draft = category_draft(group, category_id, rule_ids(profile))
+    impact = measure(profile, draft)
+    sys.stdout.write(
+        f'\nDraft: text contains "{group.name}" -> {category_id}\n'
+        f"  Sorts {impact.sorted_in_group} of the group's "
+        f"{impact.group_size} transactions\n"
+    )
+    if input("[1] Save  [2] Cancel: ").strip() == "1":
+        save(profile, draft)
+
+
 def run(profile: Profile) -> None:
-    """Show the groups one at a time until the person quits."""
+    """Show the groups one at a time until the person quits.
+
+    The groups are read again after each answer, so a saved one is gone; a
+    skipped one is not asked again in this session.
+    """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
-    found = groups(profile)
-    for number, group in enumerate(found, start=1):
-        sys.stdout.write("\n" + heading(group, number, len(found)) + examples(group))
-        if input("[s] skip  [q] quit: ").strip().casefold() == "q":
+    skipped: set[str] = set()
+    while True:
+        found = [g for g in groups(profile) if g.name.casefold() not in skipped]
+        if not found:
+            sys.stdout.write("\nNo groups are left to sort.\n")
             return
-    sys.stdout.write("\nNo groups are left to sort.\n")
+        group = found[0]
+        number, total = len(skipped) + 1, len(skipped) + len(found)
+        sys.stdout.write("\n" + heading(group, number, total) + examples(group))
+        answer = input("[s] skip  [q] quit, or a category ID: ").strip()
+        if answer.casefold() == "q":
+            return
+        if answer.casefold() == "s":
+            skipped.add(group.name.casefold())
+        else:
+            _answer_with_category(profile, group, answer)
