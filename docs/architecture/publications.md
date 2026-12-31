@@ -196,8 +196,7 @@ restores took.
 
 ### Past views
 
-Only the CLI builds views; the dashboard stays read-only. A view never becomes
-current.
+Only the CLI builds views. A view never becomes current.
 
 - `view --as-was D --label L` finds the publication current at the end of D.
   A retained result is labeled; otherwise it is replayed

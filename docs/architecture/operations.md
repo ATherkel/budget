@@ -521,7 +521,7 @@ application layer; the dashboard has no route to it.
 | `restore --from-archive` | Last resort: rebuilds Bronze from the archive and import log, then Silver and Gold. | Every store | Yes |
 | `verify` | Checks integrity and replays the current recipe ([Verify](publications.md#verify)). | `scratch/` only | No |
 | `dev refresh [--inputs] [--writable]` | Development only: restores production's newest usable set ([Development](#development-diverges-from-a-stage)). | Development only | No |
-| `serve` | Starts the read-only dashboard. | Nothing | No |
+| `serve` | Starts the dashboard, which reads Gold and can save sort answers ([ADR-022](../decisions/ADR-022-dashboard-saves-sort-answers.md)). | `rules.toml` and stores, from a sort save | Yes, from a sort save |
 | `set-passphrase` | Sets the dashboard passphrase, logging out every device. | The passphrase file | No |
 | `demo [--directory <new folder>] [--port <port>]` | Creates a synthetic development profile in a new folder, publishes demo accounts, sets a demo login and serves on `127.0.0.1`. Touches nothing outside the folder; refuses a folder that exists. | The new folder only | In the demo only |
 
@@ -880,8 +880,10 @@ Bronze as a new `repeat` run.
 - **Plain HTTP on the home network is an accepted risk**: someone on the same
   Wi-Fi could read the passphrase and pages. HTTPS with a locally trusted
   certificate is the upgrade path, and adds the cookie's `Secure` flag.
-- The dashboard opens only `gold.db`, read-only, through analytics. It has no
-  writing route except login and logout, and no response may be cached.
+- The dashboard's pages open only `gold.db`, read-only, through analytics. Its
+  writing routes are login, logout and saving sort answers
+  ([ADR-022](../decisions/ADR-022-dashboard-saves-sort-answers.md)), and no
+  response may be cached.
 - It runs while `budget serve` runs; a Task Scheduler entry can start it with
   Windows.
 
