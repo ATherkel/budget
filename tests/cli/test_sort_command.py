@@ -432,3 +432,17 @@ class SaveTests(unittest.TestCase):
         assert (
             "  1 stays unknown: its amount is 0.00, neither money in nor out" in lines
         )
+
+    def test_each_save_shows_the_share_of_money_out_sorted_rounded_down(
+        self,
+    ) -> None:
+        # 199 of 250 kroner out is 79.6%, which shows as 79%, not 80%.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -199), ("02.03.2026", "Café", -51)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Saved. 79% of money out is sorted." in stdout.splitlines()
