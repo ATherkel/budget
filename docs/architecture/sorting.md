@@ -17,6 +17,11 @@ type: architecture
   Gold's own classifier, before it is written.
 - **Asked without the lock, saved under it**: the impact is measured again
   under the writer lock, and an answer whose impact moved is asked again.
+- **Colour on a terminal**: group and section headings bold, the suggestion
+  green, money out red and in green in a group's examples, keys to type
+  yellow. A dumb terminal,
+  a pipe or a file gets none, unless `FORCE_COLOR` asks; `NO_COLOR` always
+  turns it off.
 - Rule conditions: [classification](classification.md#what-a-rule-may-test).
   The command's row: [operations](operations.md#commands).
 
@@ -38,6 +43,7 @@ type: architecture
 | `priority` | The draft's priority: ranked against a rule it overlaps, or typed exactly |
 | `saving` | Writing the files under the lock, checked, then published |
 | `reports` | The progress line and the month table |
+| `colour` | Whether to colour, and the styles: headings, suggestion, money and keys |
 | `conversation` | The questions and answers at the terminal |
 
 ## What It Reads
