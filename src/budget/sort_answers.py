@@ -6,13 +6,14 @@ by Gold's own classifier before anything is written, and saving appends the
 draft's rule to `rules.toml` under the writer lock and publishes Gold.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
 from budget.codeversion import require_committed_code
+from budget.gold import GoldCategoryAllocation, GoldTransaction
 from budget.gold.classification import classify
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
@@ -25,7 +26,7 @@ from budget.rebuilding import (
     require_stores,
 )
 from budget.silver import SilverStore
-from budget.sorting import Group
+from budget.sorting import Group, SortTransaction
 from budget.suggesting import slug, toml_string
 
 
@@ -60,11 +61,24 @@ class Draft:
 
 
 @dataclass(frozen=True)
+class Change:
+    """A sorted transaction a draft would move: where it stands, and would."""
+
+    transaction: SortTransaction
+    now: str
+    after: str
+
+
+@dataclass(frozen=True)
 class Impact:
-    """What a draft would do, measured against the current publication."""
+    """What a draft would do, measured against the current publication.
+
+    `changed` holds the sorted transactions outside the group it would move.
+    """
 
     sorted_in_group: int
     group_size: int
+    changed: tuple[Change, ...] = ()
 
 
 class UnknownCategoryError(ValueError):
@@ -96,28 +110,92 @@ def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
     return Draft(group, rule_id, group.name, category_id)
 
 
+@dataclass(frozen=True)
+class _Published:
+    """The current publication's transactions and where each one stands."""
+
+    transactions: tuple[GoldTransaction, ...]
+    currencies: Mapping[str, str]
+    standing: Mapping[str, str]
+
+
+def _standing(
+    transactions: Iterable[GoldTransaction],
+    allocations: Iterable[GoldCategoryAllocation],
+) -> dict[str, str]:
+    """Say where each transaction stands: its category, or else its type."""
+    categories = {a.transaction_id: a.category_id for a in allocations}
+    return {
+        t.transaction_id: categories.get(t.transaction_id, t.transaction_type)
+        for t in transactions
+    }
+
+
+def _published(profile: Profile) -> _Published:
+    """Read the current publication's transactions and their standing."""
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        gold = store.open(publication.publication_id)
+        transactions = tuple(
+            gold.transactions(start_date=date.min, end_date=date.max, account_ids=None)
+        )
+        allocations = gold.category_allocations(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+        currencies = {a.account_id: a.currency for a in gold.accounts()}
+    return _Published(transactions, currencies, _standing(transactions, allocations))
+
+
 def measure(profile: Profile, draft: Draft) -> Impact:
-    """Classify the current publication again with the draft's rule added."""
+    """Classify the current publication again with the draft's rule added.
+
+    A transaction outside the group whose standing would change is a change
+    to one already sorted.
+    """
     household = read_household_inputs(profile)
     configuration = household.configuration
     rules = MappingProxyType({**configuration.rules, draft.rule.rule_id: draft.rule})
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
-    with GoldStore(profile, read_only=True) as store:
-        publication = store.current()
-        if publication is None:
-            raise NothingPublishedError
-        published = store.open(publication.publication_id).transactions(
-            start_date=date.min, end_date=date.max, account_ids=None
-        )
+    published = _published(profile)
     classified = classify(
-        published, facts, replace(configuration, rules=rules), household.log.gold
+        published.transactions,
+        facts,
+        replace(configuration, rules=rules),
+        household.log.gold,
     )
-    after = {t.transaction_id: t.transaction_type for t in classified.transactions}
-    in_group = [t.transaction_id for t in draft.group.transactions]
+    after = _standing(classified.transactions, classified.allocations)
+    in_group = {t.transaction_id for t in draft.group.transactions}
+    changed = tuple(
+        Change(
+            _shown(t, published.currencies),
+            published.standing[t.transaction_id],
+            after[t.transaction_id],
+        )
+        for t in published.transactions
+        if t.transaction_id not in in_group
+        and after[t.transaction_id] != published.standing[t.transaction_id]
+    )
     return Impact(
         sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
         group_size=len(in_group),
+        changed=changed,
+    )
+
+
+def _shown(
+    transaction: GoldTransaction, currencies: Mapping[str, str]
+) -> SortTransaction:
+    """Return the transaction as sorting shows it."""
+    return SortTransaction(
+        transaction_id=transaction.transaction_id,
+        account_id=transaction.account_id,
+        transaction_date=transaction.transaction_date,
+        amount=transaction.amount,
+        currency=currencies[transaction.account_id],
+        description=transaction.description,
     )
 
 

@@ -5,7 +5,13 @@ import sys
 
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
-from budget.sort_answers import UnknownCategoryError, category_draft, measure, save
+from budget.sort_answers import (
+    Impact,
+    UnknownCategoryError,
+    category_draft,
+    measure,
+    save,
+)
 from budget.sorting import Group, groups
 
 # How many of a group's transactions it shows before the question.
@@ -51,10 +57,32 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     sys.stdout.write(
         f'\nDraft: text contains "{group.name}" -> {category_id}\n'
         f"  Sorts {impact.sorted_in_group} of the group's "
-        f"{impact.group_size} transactions\n"
+        f"{impact.group_size} transactions\n" + _changes(impact)
     )
-    if input("[1] Save  [2] Cancel: ").strip() == "1":
-        save(profile, draft)
+    if input("[1] Save  [2] Cancel: ").strip() != "1":
+        return
+    if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
+        return
+    save(profile, draft)
+
+
+def _changes(impact: Impact) -> str:
+    """List the sorted transactions a draft would move, if any."""
+    if not impact.changed:
+        return ""
+    count = len(impact.changed)
+    noun = "transaction" if count == 1 else "transactions"
+    return f"  Also changes {count} sorted {noun}:\n" + "".join(
+        f"    {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
+        f"{c.transaction.amount:.2f} {c.transaction.currency}  "
+        f"{c.transaction.description}  {c.now} -> {c.after}\n"
+        for c in impact.changed
+    )
+
+
+def _yes(prompt: str) -> bool:
+    """Ask a yes-or-no question whose answer is no unless `y` is typed."""
+    return input(prompt).strip().casefold() in {"y", "yes"}
 
 
 def run(profile: Profile) -> None:
