@@ -1226,3 +1226,29 @@ def test_month_boxes_are_tall_enough_to_press_and_clear_of_the_handles(
         min(round(box["height"]) for box in boxes) >= 44,
         len(tops) == 2 and min(tops) >= bottom,
     ) == (True, True), "a month box is under 44px tall or a handle covers it"
+
+
+def test_an_unchosen_month_box_shows_against_the_panel(
+    page: Page,
+    long_history: BrowserDashboard,
+) -> None:
+    # A box that is not chosen is still a control the reader must see: its
+    # edge contrasts at least 3:1 with the panel behind it (WCAG 2.2 SC
+    # 1.4.11, non-text contrast). The page opens on 2026-10 alone.
+    log_in(page, long_history)
+    unchosen = _timeline(page).get_by_role("button", name="maj 2026", exact=True)
+    width, edge = unchosen.evaluate(
+        "m => [parseFloat(getComputedStyle(m).borderTopWidth),"
+        " getComputedStyle(m).borderTopColor]"
+    )
+    panel = str(
+        page.locator(".selection-panel").evaluate(
+            "p => getComputedStyle(p).backgroundColor"
+        )
+    )
+
+    lighter, darker = sorted((_luminance(str(edge)), _luminance(panel)), reverse=True)
+    ratio = (lighter + 0.05) / (darker + 0.05)
+    assert (width >= 1, ratio >= 3) == (True, True), (
+        f"an unchosen month's edge is {width}px at {ratio:.2f}:1 against the panel"
+    )
