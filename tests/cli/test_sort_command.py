@@ -461,3 +461,28 @@ class SaveTests(unittest.TestCase):
             {"category": "groceries"}
         ]
         assert stdout.endswith("No groups are left to sort.\n")
+
+    def test_a_scripted_session_leaves_nothing_unknown_and_passes_check(
+        self,
+    ) -> None:
+        # "Straße" and "STRASSE" fold to one text, so one answer sorts both.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto 0412", -120),
+                ("02.03.2026", "BÄCKEREI STRASSE", -60),
+                ("02.03.2026", "Netto 0413", -80),
+                ("03.03.2026", "Bäckerei Straße", -40),
+                ("04.03.2026", "Ikea", -90),
+            ),
+        )
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="groceries\n1\ngroceries\n1\nhousehold\n1\n",
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Saved. 100% of money out is sorted." in stdout.splitlines()
+        assert stdout.endswith("No groups are left to sort.\n")
+        assert check(profile_file)[0] == EXIT_OK
