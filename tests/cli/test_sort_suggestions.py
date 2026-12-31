@@ -37,3 +37,32 @@ class SuggestionCountTests(unittest.TestCase):
             "0.00 DKK out, 0.00 DKK in\n"
             "  No suggestion: 2 transactions, 245.00 DKK out, 0.00 DKK in\n"
         )
+
+    def test_a_word_shared_with_sorted_transactions_suggests_their_category(
+        self,
+    ) -> None:
+        # Both sorted "Netto Aarhus" transactions are groceries, so the word
+        # "Netto" points to groceries with every past match agreeing. The
+        # café shares no word, and no bank label, with anything sorted.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto Aarhus", -100),
+                ("02.03.2026", "Netto Aarhus", -50),
+                ("03.03.2026", "Netto Vesterbro", -80),
+                ("04.03.2026", "Café", -45, "Fritid", "Café"),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-aarhus"\n'
+                'when.description_contains = "Netto Aarhus"\n'
+                'then.category = "groceries"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[1:2] + stdout.splitlines()[4:] == [
+            "  Suggested, 90% or more agree: 1 transaction, 80.00 DKK out, 0.00 DKK in",
+            "  No suggestion: 1 transaction, 45.00 DKK out, 0.00 DKK in",
+        ]
