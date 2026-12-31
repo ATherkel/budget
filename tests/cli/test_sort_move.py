@@ -38,3 +38,28 @@ class BackTests(unittest.TestCase):
         assert "Group 1 of 1: Netto" in after_back
         assert after_back[-1] == f"{GROUP_PROMPT}q"
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_b_at_the_changes_question_returns_to_the_save_menu(self) -> None:
+        # The big Netto is sorted as household; the draft would move it, so
+        # saving asks first. Back from that question shows the menu again,
+        # where Cancel leaves everything as it was.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -500), ("02.03.2026", "Netto", -100)),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\npriority = -10\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nb\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        question = "Change sorted transactions too? [y/N, b back]: b"
+        assert question in lines
+        assert lines[lines.index(question) + 1 :].count(f"{SAVE_MENU}2") == 1
+        assert snapshot(profile.inputs) == inputs_before
