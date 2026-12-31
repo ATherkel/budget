@@ -94,3 +94,27 @@ class BackTests(unittest.TestCase):
             "Netto is saved; u takes it back.",
             f"{GROUP_PROMPT}q",
         ]
+
+    def test_b_in_the_new_category_questions_steps_back_one_question(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Baresso", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="n\nCoffee\nb\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        after_n = lines[lines.index(f"{GROUP_PROMPT}n") + 1 :]
+        assert after_n[:3] == [
+            "Name for the new category, or b back: Coffee",
+            "Group for it (food, home), or b back: b",
+            "Name for the new category, or b back: b",
+        ]
+        assert "Group 1 of 1: Baresso" in after_n[3:]
+        assert after_n[-1] == f"{GROUP_PROMPT}q"
+        assert snapshot(profile.inputs) == inputs_before
