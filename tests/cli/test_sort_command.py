@@ -7,16 +7,18 @@ transaction starts unknown. The person's answers are typed at a scripted
 terminal. Every account, text and amount is invented.
 """
 
+import tomllib
 import unittest
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
-from tests.cli.commands import rebuild, sort
+from tests.cli.commands import check, rebuild, sort
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
@@ -24,6 +26,25 @@ EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 OPENING_BALANCE = 1000
+TAXONOMY = """\
+format = 1
+
+[group.food]
+name = "Food"
+direction = "expense"
+
+[category.groceries]
+name = "Groceries"
+group = "food"
+
+[group.home]
+name = "Home"
+direction = "expense"
+
+[category.household]
+name = "Household"
+group = "home"
+"""
 
 
 def export(*rows: tuple[str, str, int]) -> bytes:
@@ -49,6 +70,7 @@ def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
     to run `budget sort` with.
     """
     built = prepared(folder)
+    built.profile.input_file("taxonomy.toml").write_text(TAXONOMY, encoding="utf-8")
     if rules:
         built.profile.input_file("rules.toml").write_text(
             f"format = 1\n\n{rules}", encoding="utf-8"
@@ -221,3 +243,246 @@ class RefusalTests(unittest.TestCase):
         assert stderr == (
             "budget: nothing is published: Gold has no current publication\n"
         )
+
+
+def rules_in(profile: Profile) -> list[dict[str, object]]:
+    """The `[[rule]]` blocks of the profile's `rules.toml`, as TOML reads them."""
+    text = profile.input_file("rules.toml").read_text(encoding="utf-8")
+    return cast("list[dict[str, object]]", tomllib.loads(text).get("rule", []))
+
+
+class SaveTests(unittest.TestCase):
+    def test_a_saved_category_answer_writes_its_rule_and_publishes(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "NETTO 0412", -120),
+                ("02.03.2026", "Café", -45),
+                ("03.03.2026", "Netto", -80),
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        publication_before = current_publication(profile)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'Draft: text contains "Netto" -> groceries' in lines
+        assert "  Sorts 2 of the group's 2 transactions" in lines
+        assert "Group 1 of 1: Café" in lines
+        assert rules_in(profile) == [
+            {
+                "id": "r-sort-netto",
+                "when": {"description_contains": "Netto"},
+                "then": {"category": "groceries"},
+            }
+        ]
+        assert current_publication(profile) == publication_before + 1
+        assert check(profile_file)[0] == EXIT_OK
+
+    def test_cancelling_a_draft_writes_nothing_and_asks_the_group_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines().count("Group 1 of 2: Netto") == 2
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_an_unknown_category_is_refused_and_the_group_asked_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="grocery\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'taxonomy.toml has no category "grocery"' in lines
+        assert lines.count("Group 1 of 2: Netto") == 2
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_sorted_transactions_a_draft_changes_are_listed_and_need_a_yes(
+        self,
+    ) -> None:
+        # The big Netto is already sorted into household by a lower rule; the
+        # new rule would move it to groceries, so saving asks first.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -500),
+                ("02.03.2026", "Netto", -100),
+                ("03.03.2026", "Netto", -50),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\npriority = -10\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nn\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 2 of the group's 2 transactions" in lines
+        assert "  Also changes 1 sorted transaction:" in lines
+        assert (
+            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> groceries"
+            in lines
+        )
+        assert "Change sorted transactions too? [y/N]: n" in lines
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_yes_saves_a_draft_that_changes_sorted_transactions(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -500), ("02.03.2026", "Netto", -100)),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\npriority = -10\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\ny\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert [rule["id"] for rule in rules_in(profile)] == [
+            "r-big-netto",
+            "r-sort-netto",
+        ]
+        assert stdout.endswith("No groups are left to sort.\n")
+
+    def test_a_draft_that_would_unsort_a_transaction_cannot_be_saved(self) -> None:
+        # The new rule ties at priority 0 with a rule that files the big Netto
+        # elsewhere, and a tie leaves a transaction unknown.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -500), ("02.03.2026", "Netto", -100)),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert (
+            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> unknown"
+            in lines
+        )
+        assert (
+            "It would leave 1 sorted transaction unknown, so it can't be saved."
+            in lines
+        )
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_draft_that_sorts_none_of_its_group_cannot_be_saved(self) -> None:
+        # A zero amount is neither money in nor out, so no category applies.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", 0)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 0 of the group's 1 transactions" in lines
+        assert "It sorts none of the group, so it can't be saved." in lines
+        assert snapshot(profile.inputs) == inputs_before
+
+    def test_a_draft_says_in_plain_words_why_part_of_its_group_stays_unknown(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -100), ("02.03.2026", "Netto", 0)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  Sorts 1 of the group's 2 transactions" in lines
+        assert (
+            "  1 stays unknown: its amount is 0.00, neither money in nor out" in lines
+        )
+
+    def test_each_save_shows_the_share_of_money_out_sorted_rounded_down(
+        self,
+    ) -> None:
+        # 199 of 250 kroner out is 79.6%, which shows as 79%, not 80%.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -199), ("02.03.2026", "Café", -51)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Saved. 79% of money out is sorted." in stdout.splitlines()
+
+    def test_answers_ignore_case(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="Groceries\n1\nS\nQ\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert [rule["then"] for rule in rules_in(profile)] == [
+            {"category": "groceries"}
+        ]
+        assert stdout.endswith("No groups are left to sort.\n")
+
+    def test_a_scripted_session_leaves_nothing_unknown_and_passes_check(
+        self,
+    ) -> None:
+        # "Straße" and "STRASSE" fold to one text, so one answer sorts both.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto 0412", -120),
+                ("02.03.2026", "BÄCKEREI STRASSE", -60),
+                ("02.03.2026", "Netto 0413", -80),
+                ("03.03.2026", "Bäckerei Straße", -40),
+                ("04.03.2026", "Ikea", -90),
+            ),
+        )
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="groceries\n1\ngroceries\n1\nhousehold\n1\n",
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Saved. 100% of money out is sorted." in stdout.splitlines()
+        assert stdout.endswith("No groups are left to sort.\n")
+        assert check(profile_file)[0] == EXIT_OK

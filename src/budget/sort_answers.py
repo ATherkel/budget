@@ -1,0 +1,246 @@
+# Copyright 2026 Therkel
+"""Turn an answer to a sort group into a rule, measure it, and save it.
+
+Like `budget.sorting`, this knows nothing of a terminal. A draft is measured
+by Gold's own classifier before anything is written, and saving appends the
+draft's rule to `rules.toml` under the writer lock and publishes Gold.
+"""
+
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
+from types import MappingProxyType
+
+from budget.analytics import NothingPublishedError
+from budget.codeversion import require_committed_code
+from budget.gold import (
+    ClassificationReviewItem,
+    GoldCategoryAllocation,
+    GoldTransaction,
+)
+from budget.gold.classification import classify
+from budget.gold.models import ClassificationReviewKind
+from budget.gold.store import GoldStore
+from budget.inputs.rules import AssignCategory, Rule, RuleConditions
+from budget.locking import writer_lock
+from budget.profiles import RULES_FILE_NAME, Profile
+from budget.rebuilding import (
+    GoldRebuild,
+    read_household_inputs,
+    rebuild_from_gold,
+    require_stores,
+)
+from budget.silver import SilverStore
+from budget.sorting import Group, SortTransaction
+from budget.suggesting import slug, toml_string
+
+
+@dataclass(frozen=True)
+class Draft:
+    """An answer's rule, not yet written: its group and what it would add."""
+
+    group: Group
+    rule_id: str
+    contains: str
+    category_id: str
+
+    @property
+    def rule(self) -> Rule:
+        """The rule as Gold's classifier reads it."""
+        return Rule(
+            rule_id=self.rule_id,
+            priority=0,
+            when=RuleConditions(description_contains=(self.contains,)),
+            then=AssignCategory(self.category_id),
+        )
+
+    @property
+    def text(self) -> str:
+        """The rule as the `[[rule]]` block appended to `rules.toml`."""
+        return (
+            "[[rule]]\n"
+            f"id = {toml_string(self.rule_id)}\n"
+            f"when.description_contains = {toml_string(self.contains)}\n"
+            f"then.category = {toml_string(self.category_id)}\n"
+        )
+
+
+@dataclass(frozen=True)
+class Change:
+    """A sorted transaction a draft would move: where it stands, and would."""
+
+    transaction: SortTransaction
+    now: str
+    after: str
+
+
+@dataclass(frozen=True)
+class Impact:
+    """What a draft would do, measured against the current publication.
+
+    `changed` holds the sorted transactions outside the group it would move.
+    """
+
+    sorted_in_group: int
+    group_size: int
+    changed: tuple[Change, ...] = ()
+    # How many of the group stay unknown, by the reason in plain words.
+    still_unknown: Mapping[str, int] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+
+# Why classification leaves a transaction unknown, in the person's words.
+REASONS: Mapping[ClassificationReviewKind, str] = MappingProxyType(
+    {
+        "unclassified": "no rule matches its text",
+        "rule-conflict": "rules of the same priority file it differently",
+        "sign-mismatch": "its amount is 0.00, neither money in nor out",
+        "ambiguous-transfer": "it could pair with more than one transfer",
+        "unmatched-transfer": "it is claimed as a transfer with no other leg",
+        "decision-not-applicable": "a decision about it no longer applies",
+    }
+)
+
+
+class UnknownCategoryError(ValueError):
+    """An answer named a category `taxonomy.toml` does not declare."""
+
+    def __init__(self, category_id: str) -> None:
+        """Name the category the answer asked for."""
+        super().__init__(f'taxonomy.toml has no category "{category_id}"')
+
+
+def category_draft(profile: Profile, group: Group, category_id: str) -> Draft:
+    """Draft the rule that files every text holding the group's shop name.
+
+    Its ID is `r-sort-` and the shop name's slug, suffixed past the rule IDs
+    `rules.toml` already holds. A category the taxonomy lacks is refused.
+    """
+    configuration = read_household_inputs(profile).configuration
+    if category_id not in configuration.taxonomy.categories:
+        raise UnknownCategoryError(category_id)
+    return _draft(group, category_id, configuration.rules)
+
+
+def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
+    """Draft the group's rule under an ID that none of `taken` holds."""
+    wanted = f"r-sort-{slug(group.name)}"
+    rule_id, number = wanted, 2
+    while rule_id in taken:
+        rule_id, number = f"{wanted}-{number}", number + 1
+    return Draft(group, rule_id, group.name, category_id)
+
+
+@dataclass(frozen=True)
+class _Published:
+    """The current publication's transactions and where each one stands."""
+
+    transactions: tuple[GoldTransaction, ...]
+    currencies: Mapping[str, str]
+    standing: Mapping[str, str]
+
+
+def _standing(
+    transactions: Iterable[GoldTransaction],
+    allocations: Iterable[GoldCategoryAllocation],
+) -> dict[str, str]:
+    """Say where each transaction stands: its category, or else its type."""
+    categories = {a.transaction_id: a.category_id for a in allocations}
+    return {
+        t.transaction_id: categories.get(t.transaction_id, t.transaction_type)
+        for t in transactions
+    }
+
+
+def _published(profile: Profile) -> _Published:
+    """Read the current publication's transactions and their standing."""
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        gold = store.open(publication.publication_id)
+        transactions = tuple(
+            gold.transactions(start_date=date.min, end_date=date.max, account_ids=None)
+        )
+        allocations = gold.category_allocations(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+        currencies = {a.account_id: a.currency for a in gold.accounts()}
+    return _Published(transactions, currencies, _standing(transactions, allocations))
+
+
+def measure(profile: Profile, draft: Draft) -> Impact:
+    """Classify the current publication again with the draft's rule added.
+
+    A transaction outside the group whose standing would change is a change
+    to one already sorted.
+    """
+    household = read_household_inputs(profile)
+    configuration = household.configuration
+    rules = MappingProxyType({**configuration.rules, draft.rule.rule_id: draft.rule})
+    with SilverStore(profile, read_only=True) as silver:
+        facts = silver.read().transactions
+    published = _published(profile)
+    classified = classify(
+        published.transactions,
+        facts,
+        replace(configuration, rules=rules),
+        household.log.gold,
+    )
+    after = _standing(classified.transactions, classified.allocations)
+    in_group = {t.transaction_id for t in draft.group.transactions}
+    changed = tuple(
+        Change(
+            _shown(t, published.currencies),
+            published.standing[t.transaction_id],
+            after[t.transaction_id],
+        )
+        for t in published.transactions
+        if t.transaction_id not in in_group
+        and after[t.transaction_id] != published.standing[t.transaction_id]
+    )
+    return Impact(
+        sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
+        group_size=len(in_group),
+        changed=changed,
+        still_unknown=_reasons(classified.review_items, in_group),
+    )
+
+
+def _reasons(
+    items: Iterable[ClassificationReviewItem], in_group: Collection[str]
+) -> Mapping[str, int]:
+    """Count the group's transactions each review reason leaves unknown."""
+    counts: Counter[str] = Counter()
+    for item in items:
+        counts[REASONS[item.kind]] += sum(t in in_group for t in item.transaction_ids)
+    return MappingProxyType({reason: n for reason, n in counts.items() if n})
+
+
+def _shown(
+    transaction: GoldTransaction, currencies: Mapping[str, str]
+) -> SortTransaction:
+    """Return the transaction as sorting shows it."""
+    return SortTransaction(
+        transaction_id=transaction.transaction_id,
+        account_id=transaction.account_id,
+        transaction_date=transaction.transaction_date,
+        amount=transaction.amount,
+        currency=currencies[transaction.account_id],
+        description=transaction.description,
+    )
+
+
+def save(profile: Profile, draft: Draft) -> GoldRebuild:
+    """Append the draft's rule to `rules.toml` and publish Gold from it."""
+    with writer_lock(profile) as lock:
+        require_committed_code(lock.profile)
+        require_stores(lock.profile)
+        path = lock.profile.input_file(RULES_FILE_NAME)
+        text = path.read_text(encoding="utf-8")
+        separator = "\n" if text.endswith("\n") else "\n\n"
+        path.write_text(f"{text}{separator}{draft.text}", encoding="utf-8")
+        inputs = read_household_inputs(lock.profile)
+        return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)

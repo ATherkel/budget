@@ -5,7 +5,14 @@ import sys
 
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
-from budget.sorting import Group, groups
+from budget.sort_answers import (
+    Impact,
+    UnknownCategoryError,
+    category_draft,
+    measure,
+    save,
+)
+from budget.sorting import Group, groups, money_out_sorted
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -39,13 +46,87 @@ class SortNeedsTerminalError(RuntimeError):
         super().__init__("budget sort asks questions, so run it at a terminal")
 
 
+def _answer_with_category(profile: Profile, group: Group, category_id: str) -> None:
+    """Show the draft a category answer makes, and save it if asked."""
+    try:
+        draft = category_draft(profile, group, category_id)
+    except UnknownCategoryError as error:
+        sys.stdout.write(f"{error}\n")
+        return
+    impact = measure(profile, draft)
+    sys.stdout.write(
+        f'\nDraft: text contains "{group.name}" -> {category_id}\n'
+        f"  Sorts {impact.sorted_in_group} of the group's "
+        f"{impact.group_size} transactions\n"
+        + "".join(
+            f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
+            for reason, count in impact.still_unknown.items()
+        )
+        + _changes(impact)
+    )
+    refusal = _refusal(impact)
+    if refusal:
+        sys.stdout.write(f"{refusal}, so it can't be saved.\n")
+        return
+    if input("[1] Save  [2] Cancel: ").strip() != "1":
+        return
+    if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
+        return
+    save(profile, draft)
+    sys.stdout.write(f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n")
+
+
+def _refusal(impact: Impact) -> str:
+    """Say why a draft cannot be saved, or return nothing when it can."""
+    unsorted = sum(change.after == "unknown" for change in impact.changed)
+    if unsorted:
+        noun = "transaction" if unsorted == 1 else "transactions"
+        return f"It would leave {unsorted} sorted {noun} unknown"
+    if not impact.sorted_in_group:
+        return "It sorts none of the group"
+    return ""
+
+
+def _changes(impact: Impact) -> str:
+    """List the sorted transactions a draft would move, if any."""
+    if not impact.changed:
+        return ""
+    count = len(impact.changed)
+    noun = "transaction" if count == 1 else "transactions"
+    return f"  Also changes {count} sorted {noun}:\n" + "".join(
+        f"    {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
+        f"{c.transaction.amount:.2f} {c.transaction.currency}  "
+        f"{c.transaction.description}  {c.now} -> {c.after}\n"
+        for c in impact.changed
+    )
+
+
+def _yes(prompt: str) -> bool:
+    """Ask a yes-or-no question whose answer is no unless `y` is typed."""
+    return input(prompt).strip().casefold() in {"y", "yes"}
+
+
 def run(profile: Profile) -> None:
-    """Show the groups one at a time until the person quits."""
+    """Show the groups one at a time until the person quits.
+
+    The groups are read again after each answer, so a saved one is gone; a
+    skipped one is not asked again in this session.
+    """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
-    found = groups(profile)
-    for number, group in enumerate(found, start=1):
-        sys.stdout.write("\n" + heading(group, number, len(found)) + examples(group))
-        if input("[s] skip  [q] quit: ").strip().casefold() == "q":
+    skipped: set[str] = set()
+    while True:
+        found = [g for g in groups(profile) if g.name.casefold() not in skipped]
+        if not found:
+            sys.stdout.write("\nNo groups are left to sort.\n")
             return
-    sys.stdout.write("\nNo groups are left to sort.\n")
+        group = found[0]
+        number, total = len(skipped) + 1, len(skipped) + len(found)
+        sys.stdout.write("\n" + heading(group, number, total) + examples(group))
+        answer = input("[s] skip  [q] quit, or a category ID: ").strip().casefold()
+        if answer == "q":
+            return
+        if answer == "s":
+            skipped.add(group.name.casefold())
+        else:
+            _answer_with_category(profile, group, answer)
