@@ -79,3 +79,18 @@ class BackTests(unittest.TestCase):
             "Group 2 of 2: Café",
             "Group 1 of 2: Netto",
         ]
+
+    def test_b_after_a_saved_answer_points_to_undo(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{GROUP_PROMPT}b") + 1 :] == [
+            "Netto is saved; u takes it back.",
+            f"{GROUP_PROMPT}q",
+        ]
