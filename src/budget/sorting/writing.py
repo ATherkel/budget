@@ -9,15 +9,25 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
+from budget.sorting.disclosure import (
+    change_line,
+    impact_lines,
+    ineffective_lines,
+    sorted_lines,
+)
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.reports import INDENT
+from budget.sorting.impact import Impact, assess
+from budget.sorting.reports import INDENT, say
 from budget.sorting.saving import Replacements, save
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
+
+# The question an answer that changes sorted transactions asks before saving.
+_CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 
 
 @dataclass(frozen=True)
@@ -35,7 +45,52 @@ class NewCategory:
 def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
     """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
     new = _ask_new_category(profile, group) if answer == "n" else None
-    save(profile, lambda: _replacements(profile, group, answer, new))
+    impact = assess(profile, _replacements(profile, group, answer, new))
+    members = {t.transaction_id for t in group.transactions}
+    if impact is not None and not impact.answers(members):
+        for line in ineffective_lines(impact, group.transactions[0].transaction_id):
+            say(line)
+        say("")
+        return
+    if impact is not None and not _confirmed(impact):
+        say("Nothing was written.")
+        say("")
+        return
+
+    def confirmed() -> Replacements | None:
+        """Make the files' new text under the lock, if its impact is the one shown."""
+        writes = _replacements(profile, group, answer, new)
+        # Compared even with no impact shown: files that did not load then
+        # may load now, with an impact nobody saw.
+        if assess(profile, writes) != impact:
+            say(
+                "What this answer changes has changed since it was shown: nothing "
+                "was written, and it is asked again."
+            )
+            say("")
+            return None
+        return writes
+
+    save(profile, confirmed)
+
+
+def _confirmed(impact: Impact) -> bool:
+    """Show the impact; ask only when it changes transactions already sorted.
+
+    `l` lists every change and asks again; anything but `y` or `l` declines,
+    so an answer never re-sorts by default.
+    """
+    for line in impact_lines(impact):
+        say(line)
+    if not impact.of_sorted:
+        return True
+    for line in sorted_lines(impact):
+        say(line)
+    while (typed := input(_CONFIRM).strip().lower()) == "l":
+        say("Every change:")
+        for change in impact.changes:
+            say(change_line(change, impact))
+    return typed == "y"
 
 
 def _replacements(
