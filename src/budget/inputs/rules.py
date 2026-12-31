@@ -138,6 +138,8 @@ class Rule:
     priority: int
     when: RuleConditions
     then: RuleOutcome
+    # The household is not sure of the answer; it classifies all the same.
+    unsure: bool = False
 
 
 def _patterns(value: str | list[str] | None) -> tuple[str, ...]:
@@ -187,6 +189,7 @@ def _rule(entry: Mapping[str, Any]) -> Rule:
         priority=entry.get("priority", 0),
         when=_conditions(entry.get("when", {})),
         then=_outcome(entry["then"]),
+        unsure=entry.get("unsure", False),
     )
 
 
