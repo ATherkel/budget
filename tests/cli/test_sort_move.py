@@ -1,0 +1,40 @@
+# Copyright 2026 Therkel
+"""Moving around `budget sort`: back, undo, and a closer look at a group.
+
+`b` at any prompt returns to the one before and writes nothing. `u` takes
+back the session's saved answers, the latest first.
+"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from budget.profiles import load_profile_file
+from tests.cli.commands import sort
+from tests.cli.test_sort_command import export, published_household, snapshot
+
+EXIT_OK = 0
+GROUP_PROMPT = "[s] skip  [q] quit, or a category ID: "
+SAVE_MENU = "[1] Save  [2] Cancel  [3] Not sure  [b] back: "
+
+
+class BackTests(unittest.TestCase):
+    def test_b_at_the_save_menu_writes_nothing_and_asks_about_the_group_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert f"{SAVE_MENU}b" in lines
+        after_back = lines[lines.index(f"{SAVE_MENU}b") + 1 :]
+        assert "Group 1 of 1: Netto" in after_back
+        assert after_back[-1] == f"{GROUP_PROMPT}q"
+        assert snapshot(profile.inputs) == inputs_before
