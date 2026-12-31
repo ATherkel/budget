@@ -145,6 +145,7 @@ from budget.reviewing import (
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
 from budget.sort_answers import SavedWithoutBackupError
+from budget.sort_suggestions import counts as suggestion_counts
 from budget.sort_terminal import SortNeedsTerminalError
 from budget.sort_terminal import run as run_sort
 from budget.suggesting import (
@@ -406,7 +407,14 @@ def _parser() -> argparse.ArgumentParser:
     find.add_argument("text", help="case-insensitive text in the description")
     find.add_argument("--month", help="find transactions in YYYY-MM only")
     find.add_argument("--account", help="find transactions in one account only")
-    commands.add_parser("sort", help="answer the unknown transactions shop by shop")
+    sort = commands.add_parser(
+        "sort", help="answer the unknown transactions shop by shop"
+    )
+    sort.add_argument(
+        "--suggestions",
+        action="store_true",
+        help="only count the unknowns that past answers suggest a category for",
+    )
     suggest = commands.add_parser(
         "suggest-rules",
         help="summarize the bank's category labels and the transactions each covers",
@@ -965,6 +973,14 @@ def _back_up_production(
         return None, error
 
 
+def _sort(profile: Profile, *, suggestions: bool) -> None:
+    """Count the suggestions, or ask about each group at a terminal."""
+    if suggestions:
+        sys.stdout.write(suggestion_counts(profile))
+    else:
+        run_sort(profile)
+
+
 def _undo(profile: Profile) -> None:
     """Move the current Gold pointer back once, under the profile's writer lock."""
     started = perf_counter()
@@ -1096,7 +1112,6 @@ _PROFILE_ONLY_COMMANDS: Final[Mapping[str, Callable[[Profile], None]]] = {
     "undo": _undo,
     "set-passphrase": _set_passphrase,
     "serve": _serve,
-    "sort": run_sort,
 }
 
 
@@ -1126,6 +1141,8 @@ def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
     """Run one store-backed command after profile and restore checks."""
     if arguments.command in _PROFILE_ONLY_COMMANDS:
         _PROFILE_ONLY_COMMANDS[arguments.command](profile)
+    elif arguments.command == "sort":
+        _sort(profile, suggestions=arguments.suggestions)
     elif arguments.command == "dev":
         _dev_refresh(profile, inputs=arguments.inputs, writable=arguments.writable)
     elif arguments.command == "rebuild":

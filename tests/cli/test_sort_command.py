@@ -51,17 +51,24 @@ group = "home"
 """
 
 
-def export(*rows: tuple[str, str, int]) -> bytes:
+type Row = tuple[str, str, int] | tuple[str, str, int, str, str]
+
+
+def export(*rows: Row) -> bytes:
     """A `danske-csv-v1` export of (Dato, Tekst, whole kroner) rows.
 
-    The balances chain from `OPENING_BALANCE`, so Silver admits every row.
+    A row may end with the bank's Kategori and Underkategori; without them
+    it is "Mad", "Dagligvarer". The balances chain from `OPENING_BALANCE`,
+    so Silver admits every row.
     """
     lines = [_HEADER]
     balance = OPENING_BALANCE
-    for dato, tekst, kroner in rows:
+    for row in rows:
+        dato, tekst, kroner = row[0], row[1], row[2]
+        kategori, underkategori = row[3:] or ("Mad", "Dagligvarer")
         balance += kroner
         lines.append(
-            f'"{dato}"," Mad "," Dagligvarer ","{tekst}","{kroner},00",'
+            f'"{dato}"," {kategori} "," {underkategori} ","{tekst}","{kroner},00",'
             f'"{balance},00","Udført","Nej"'
         )
     return "\r\n".join(lines).encode("cp1252")
