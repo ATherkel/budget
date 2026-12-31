@@ -20,6 +20,7 @@ from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
 from tests.cli.commands import CTRL_C, check, rebuild, sort
+from tests.cli.imports import clean_checkout
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
@@ -65,13 +66,15 @@ def export(*rows: tuple[str, str, int]) -> bytes:
     return "\r\n".join(lines).encode("cp1252")
 
 
-def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
+def published_household(
+    folder: Path, content: bytes, rules: str = "", *, name: str = "development"
+) -> Path:
     """Import one export into a fresh household and publish its Gold.
 
-    `rules` holds `[[rule]]` blocks for `rules.toml`. Returns the profile file
-    to run `budget sort` with.
+    `rules` holds `[[rule]]` blocks for `rules.toml`, and `name` names the
+    profile. Returns the profile file to run `budget sort` with.
     """
-    built = prepared(folder)
+    built = prepared(folder, name=name)
     built.profile.input_file("taxonomy.toml").write_text(TAXONOMY, encoding="utf-8")
     if rules:
         built.profile.input_file("rules.toml").write_text(
@@ -84,7 +87,8 @@ def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
             source,
             Coverage(covers_from=date(2026, 3, 1), covers_through=date(2026, 3, 4)),
         )
-    assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
+    with mock.patch("subprocess.run", side_effect=clean_checkout):
+        assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
     return built.profile_file
 
 
@@ -541,3 +545,31 @@ class InterruptTests(unittest.TestCase):
         assert status == EXIT_INTERRUPTED
         assert snapshot(profile.inputs) == inputs_before
         assert current_publication(profile) == publication_before
+
+
+def sort_in_production(profile_file: Path, typed: str) -> tuple[int, str, str]:
+    """Run `budget sort` from a clean checkout, as production requires.
+
+    The Git check is the system boundary, so `subprocess.run` is replaced.
+    """
+    with mock.patch("subprocess.run", side_effect=clean_checkout):
+        return sort(profile_file, typed=typed)
+
+
+class ProductionTests(unittest.TestCase):
+    def test_sort_refuses_before_the_first_question_when_no_backup_is_allowed(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        # Gold's legacy extracts, which no backup set covers yet.
+        (profile.stores / "gold").mkdir()
+
+        status, stdout, stderr = sort_in_production(profile_file, "q\n")
+
+        assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+        assert "holds gold," in stderr
