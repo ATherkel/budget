@@ -31,6 +31,7 @@ from budget.sorting.grouping import (
     unpaired_claims,
 )
 from budget.sorting.menus import browse
+from budget.sorting.pairs import accept_pairs
 from budget.sorting.reports import INDENT, month_table, say
 from budget.sorting.suggestion import (
     Listed,
@@ -48,7 +49,7 @@ _ASK: Final = (
     "[?] category list  [q] quit  or type a word to search: "
 )
 CATEGORY_LIST_NAME: Final = "budget-categories.md"
-_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n"})
+_COMMANDS: Final = frozenset({"q", "s", "i", "m", "?", "t", "n", "p"})
 # How many transaction cards one page of `i` shows: each takes four lines.
 _CARD_PAGE: Final = 3
 # A search shows no more matches than one can read at a glance.
@@ -188,7 +189,9 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     asked = keys(_ASK)
     if suggestion is not None:
         say(suggested(f"Suggested: {suggestion.name} ({suggestion.label})"))
-        asked = f"{key('Enter')} {suggestion.name}  {asked}"
+        # Only a transfer pair suggests a transfer, and pairs are asked first.
+        pairs = f"{key('p')} pairs  " if suggestion.category_id == "t" else ""
+        asked = f"{key('Enter')} {suggestion.name}  {pairs}{asked}"
     say("")
     typed = input(asked).strip()
     if not typed and suggestion is not None:
@@ -219,6 +222,8 @@ def _answer(
     elif answer == "m":
         for line in month_table(profile):
             say(line)
+    elif answer == "p":
+        accept_pairs(profile)
     else:
         classify(profile, group, answer, remainder=remainder)
         return

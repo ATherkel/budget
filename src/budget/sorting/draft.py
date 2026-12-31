@@ -55,7 +55,11 @@ _ACTIONS: Final = {
 }
 # The heading over the changes to transactions already sorted, how many of
 # them show as cards, and the action that shows them all.
-_SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+SORTED_CHANGES: Final = "ALREADY-SORTED TRANSACTIONS THAT WOULD CHANGE"
+_STALE: Final = (
+    "What this draft changes has changed since it was shown: nothing was written. "
+    "Here is the draft again."
+)
 _CARDS: Final = 2
 _INSPECT_SHOWN: Final = f"[{_INSPECT}] {_ACTIONS[_INSPECT]}"
 # The heading over each page of the inspected rows, and how many cards a page
@@ -183,7 +187,7 @@ def classify(
             say("Nothing was written.")
             say("")
             return
-        if _saved_as_shown(profile, impact, writes):
+        if saved_as_shown(profile, impact, writes):
             return
 
 
@@ -247,7 +251,7 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
         say(line)
     say(_direct(impact, group))
     say("")
-    say(heading(_SORTED_CHANGES))
+    say(heading(SORTED_CHANGES))
     for line in sorted_cards(impact, shown=_CARDS, more=_INSPECT_SHOWN):
         say(line)
     members = {t.transaction_id for t in group.transactions}
@@ -297,10 +301,14 @@ def _reclassifying_confirmed(impact: Impact | None, group: UnknownGroup) -> bool
     return typed == "y"
 
 
-def _saved_as_shown(
-    profile: Profile, impact: Impact | None, writes: Callable[[], Replacements]
+def saved_as_shown(
+    profile: Profile,
+    impact: Impact | None,
+    writes: Callable[[], Replacements],
+    *,
+    stale: str = _STALE,
 ) -> bool:
-    """Save the draft under the lock; say `False` if its impact had changed."""
+    """Save the writes under the lock; say `stale` and `False` if it changed."""
     unchanged = True
 
     def confirmed() -> Replacements | None:
@@ -310,10 +318,7 @@ def _saved_as_shown(
         # Compared even with no impact shown: files that did not load then
         # may load now, with an impact nobody saw.
         if assess(profile, made) != impact:
-            say(
-                "What this draft changes has changed since it was shown: nothing "
-                "was written. Here is the draft again."
-            )
+            say(stale)
             unchanged = False
             return None
         return made
