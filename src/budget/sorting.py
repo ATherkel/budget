@@ -12,6 +12,7 @@ from decimal import Decimal
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
 from budget.inputs import load_configuration
+from budget.inputs.rules import ClaimTransfer
 from budget.profiles import Profile
 
 # Words a bank adds around a shop's name to say how it was paid, folded.
@@ -54,7 +55,15 @@ class Group:
 
 
 def unknown_transactions(profile: Profile) -> tuple[SortTransaction, ...]:
-    """Every transaction the current publication leaves unknown."""
+    """Every transaction the current publication leaves unknown, and asks about.
+
+    One a transfer claim covers is waiting for its pair, so it is left out.
+    """
+    claims = {
+        rule.rule_id
+        for rule in load_configuration(profile).rules.values()
+        if isinstance(rule.then, ClaimTransfer)
+    }
     if not profile.gold_store.exists():
         raise NothingPublishedError
     with GoldStore(profile, read_only=True) as store:
@@ -79,6 +88,7 @@ def unknown_transactions(profile: Profile) -> tuple[SortTransaction, ...]:
         )
         for t in published
         if t.transaction_type == "unknown"
+        and not claims.intersection(t.classification.rule_ids)
     )
 
 
