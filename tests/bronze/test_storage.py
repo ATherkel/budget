@@ -9,7 +9,7 @@ one-row `store_identity`, and what a refused migration leaves behind.
 
 import sqlite3
 import unittest
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,7 +24,7 @@ from tests.bronze.migration_resources import migrations_through, patched_resourc
 
 
 @contextmanager
-def _connected(path: Path) -> Iterator[sqlite3.Connection]:
+def _connected(path: Path) -> Generator[sqlite3.Connection]:
     """Open the store file directly and close it, so Windows can clean up."""
     connection = sqlite3.connect(path)
     try:

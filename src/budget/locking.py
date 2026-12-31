@@ -9,7 +9,7 @@ releases when the process ends, however it ends.
 
 import errno
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
@@ -107,7 +107,7 @@ else:
 
 
 @contextmanager
-def writer_lock(profile: Profile) -> Iterator[WriterLock]:
+def writer_lock(profile: Profile) -> Generator[WriterLock]:
     """Hold the profile's writer lock for the length of a `with` block.
 
     Raises `WriterLockHeldError` at once when another command holds it, and

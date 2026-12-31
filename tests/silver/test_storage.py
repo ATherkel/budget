@@ -15,7 +15,7 @@ the same refusals, reached through `migrate_silver` and the Silver schema.
 
 import sqlite3
 import unittest
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -56,7 +56,7 @@ STORE_TABLES = {
 
 
 @contextmanager
-def _connected(path: Path) -> Iterator[sqlite3.Connection]:
+def _connected(path: Path) -> Generator[sqlite3.Connection]:
     """Open the store file directly and close it, so Windows can clean up."""
     connection = sqlite3.connect(path)
     try:

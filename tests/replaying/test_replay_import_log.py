@@ -11,7 +11,7 @@ from a household the real import wrote, so the writer and replay must agree.
 import json
 import shutil
 import unittest
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from hashlib import sha256
@@ -650,7 +650,7 @@ class InjectedCrashError(Exception):
 
 
 @contextmanager
-def crash_at(step: int) -> Iterator[None]:
+def crash_at(step: int) -> Generator[None]:
     """Fail the `step`-th read of a file or serialisation of a source record.
 
     Reads happen between runs, and serialisation inside a run's write, so

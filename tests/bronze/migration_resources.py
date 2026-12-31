@@ -1,7 +1,7 @@
 # Copyright 2026 Therkel
 """Altered packaged migrations, for tests of what a broken migration does."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
@@ -10,7 +10,7 @@ from budget.bronze import storage
 
 
 @contextmanager
-def patched_resources(suffix: str) -> Iterator[None]:
+def patched_resources(suffix: str) -> Generator[None]:
     """Patch the stdlib read boundary so the real resource gains a suffix.
 
     Discovery, the loader, the runner, the transaction and the foreign-key check
@@ -38,7 +38,7 @@ MIGRATIONS = Path(storage.__file__).resolve().parent.parent / "migrations" / "br
 
 
 @contextmanager
-def added_migration(sql: str, *, folder: Path = MIGRATIONS) -> Iterator[None]:
+def added_migration(sql: str, *, folder: Path = MIGRATIONS) -> Generator[None]:
     """Package one more migration after a stage's real ones, holding `sql`.
 
     `folder` is the stage's packaged migrations folder, Bronze's by default.
@@ -48,7 +48,7 @@ def added_migration(sql: str, *, folder: Path = MIGRATIONS) -> Iterator[None]:
 
 
 @contextmanager
-def added_migrations(sql_by_folder: Mapping[Path, str]) -> Iterator[None]:
+def added_migrations(sql_by_folder: Mapping[Path, str]) -> Generator[None]:
     """Package one more migration in each of several stages' folders.
 
     Only the stdlib boundaries are replaced: `pathlib.Path.glob` lists each
@@ -89,7 +89,7 @@ def added_migrations(sql_by_folder: Mapping[Path, str]) -> Iterator[None]:
 
 
 @contextmanager
-def migrations_through(version: int, *, folder: Path = MIGRATIONS) -> Iterator[None]:
+def migrations_through(version: int, *, folder: Path = MIGRATIONS) -> Generator[None]:
     """List only a stage's first `version` packaged migrations.
 
     A store migrated inside the block is left at that older schema version,

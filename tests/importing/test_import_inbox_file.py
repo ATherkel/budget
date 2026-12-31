@@ -10,7 +10,7 @@ import json
 import os
 import sqlite3
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from datetime import date
 from hashlib import sha256
@@ -942,7 +942,7 @@ class InjectedCrashError(Exception):
 
 
 @contextmanager
-def crash_at(step: int) -> Iterator[None]:
+def crash_at(step: int) -> Generator[None]:
     """Fail the `step`-th file step: an fsync, a rename or an unlink.
 
     These are the system calls that make an import's file work durable or

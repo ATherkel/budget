@@ -12,7 +12,7 @@ holds, so these are pins, not claimed reds. Each test is synthetic, passes
 import json
 import sqlite3
 import unittest
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
@@ -97,7 +97,7 @@ def _finished(status: str) -> mock.Mock:
 
 
 @contextmanager
-def _git(status: str = "", *, error: OSError | None = None) -> Iterator[None]:
+def _git(status: str = "", *, error: OSError | None = None) -> Generator[None]:
     """Replace only the Git system boundary, discovery included.
 
     `shutil.which` is replaced as well, so the check never depends on a Git
