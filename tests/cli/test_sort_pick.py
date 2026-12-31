@@ -5,6 +5,7 @@ Every category has a number, its place in `taxonomy.toml` counted from 001,
 so one number always means one category, in the list and in a search.
 """
 
+import tomllib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -129,3 +130,30 @@ class TransferAnswerTests(unittest.TestCase):
 
         assert status == EXIT_OK
         assert stdout == "\nNo groups are left to sort.\n"
+
+
+class NewCategoryTests(unittest.TestCase):
+    def test_n_adds_a_category_and_files_the_group_under_it(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Baresso", -45)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="n\nCoffee\nfood\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Group for it (food, home): food" in lines
+        assert 'Draft: text contains "Baresso" -> coffee' in lines
+        taxonomy = tomllib.loads(
+            profile.input_file("taxonomy.toml").read_text(encoding="utf-8")
+        )
+        assert taxonomy["category"]["coffee"] == {"name": "Coffee", "group": "food"}
+        assert rules_in(profile) == [
+            {
+                "id": "r-sort-baresso",
+                "when": {"description_contains": "Baresso"},
+                "then": {"category": "coffee"},
+            }
+        ]
