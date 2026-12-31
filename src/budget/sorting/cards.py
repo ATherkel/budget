@@ -4,7 +4,8 @@
 from collections.abc import Collection
 
 from budget.gold.models import GoldTransaction
-from budget.sorting.impact import WAITING, Change, Impact, Outcome, kind
+from budget.sorting.grouping import UNPAIRED
+from budget.sorting.impact import Change, Impact, Outcome, kind
 from budget.sorting.reports import INDENT
 from budget.suggesting import toml_string
 
@@ -96,7 +97,7 @@ def _indirectly(change: Change) -> str:
 
 def _plainly(outcome: Outcome, impact: Impact) -> str:
     """Name a classification as a person would: its type and category, no rules."""
-    if outcome.review_kind in WAITING:
+    if outcome.review_kind in UNPAIRED:
         return "Transfer claim: waiting for the other leg"
     if outcome.transaction_type == "unknown":
         conflict = outcome.review_kind == "rule-conflict"
