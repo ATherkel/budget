@@ -446,3 +446,18 @@ class SaveTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Saved. 79% of money out is sorted." in stdout.splitlines()
+
+    def test_answers_ignore_case(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="Groceries\n1\nS\nQ\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert [rule["then"] for rule in rules_in(profile)] == [
+            {"category": "groceries"}
+        ]
+        assert stdout.endswith("No groups are left to sort.\n")
