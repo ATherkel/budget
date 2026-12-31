@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
-from tests.cli.commands import check, sort
+from tests.cli.commands import check, sort, status
 from tests.cli.test_sort_command import (
     current_publication,
     export,
@@ -123,3 +123,19 @@ class UnsureListTests(unittest.TestCase):
             }
         ]
         assert current_publication(profile) == publication + 1
+
+    def test_status_counts_unsure_as_sorted_and_shows_its_share_apart(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -50)),
+            rules=NETTO_UNSURE,
+        )
+
+        status_code, stdout, _ = status(profile_file)
+
+        assert status_code == EXIT_OK
+        assert "Sorting: 80% of money out is sorted, 100% of it unsure." in (
+            stdout.splitlines()
+        )
