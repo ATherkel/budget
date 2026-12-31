@@ -17,7 +17,7 @@ from typing import Final, Literal
 
 from budget.analytics import NothingPublishedError
 from budget.decision_log import read_decision_log
-from budget.gold.classification import classify
+from budget.gold.classification import classify, matches
 from budget.gold.decisions import GoldDecision
 from budget.gold.models import GoldTransaction
 from budget.gold.store import GoldStore
@@ -110,6 +110,8 @@ class Impact:
     after: Mapping[str, Outcome]
     # Each rule's priority by ID, as the answered rules give it.
     priorities: Mapping[str, int]
+    # The transactions an added rule matches, whether or not it decides them.
+    matched: frozenset[str]
 
     def answers(self, transaction_ids: Collection[str]) -> bool:
         """Say whether it classifies any of them otherwise, not only by more rules.
@@ -165,6 +167,7 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
     }:
         raise UnpublishedInputsError
     _, new = _outcomes(silver, after, decisions)
+    added = tuple(r for i, r in after.rules.items() if i not in before.rules)
     return Impact(
         changes=tuple(
             Change(
@@ -176,10 +179,15 @@ def assess(profile: Profile, writes: Replacements) -> Impact | None:
             for t in transactions
             if old[t.transaction_id] != new[t.transaction_id]
         ),
-        added=tuple(r for i, r in after.rules.items() if i not in before.rules),
+        added=added,
         names={i: c.name for i, c in after.taxonomy.categories.items()},
         after=new,
         priorities={i: r.priority for i, r in after.rules.items()},
+        matched=frozenset(
+            t.transaction_id
+            for t in silver.transactions
+            if t.transaction_id in new and any(matches(r.when, t) for r in added)
+        ),
     )
 
 
