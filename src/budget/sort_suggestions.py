@@ -56,7 +56,8 @@ def suggestions(profile: Profile) -> tuple[Suggested, ...]:
     for transaction_id, description, category_id in _sorted(profile):
         for word in _words(description):
             by_word[word][category_id] += 1
-        by_labels[labels[transaction_id]][category_id] += 1
+        if labels[transaction_id] != _UNLABELLED:
+            by_labels[labels[transaction_id]][category_id] += 1
     return tuple(
         Suggested(
             t,
@@ -68,6 +69,7 @@ def suggestions(profile: Profile) -> tuple[Suggested, ...]:
 
 
 type _Labels = tuple[str | None, str | None]
+_UNLABELLED: _Labels = (None, None)
 
 
 def _bank_labels(profile: Profile) -> Mapping[str, _Labels]:
