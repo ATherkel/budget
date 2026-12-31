@@ -51,7 +51,9 @@ Rules for every store:
   reach Gold only through the pointer, so a crash between stages leaves the
   previous publication current.
 - **One writing command at a time.** A writing command holds `budget.lock` in
-  the stores folder for its whole run, its backup set included. A second one
+  the stores folder for its whole run, its backup set included. For
+  [sorting](#sorting-unknowns) each snapshot and each save or undo takes
+  its own lock, released before the next question. A second writer
   exits 4 at once with "another command is running". `status`, `review`,
   `check`, `serve` and `suggest-rules` only read and take no lock.
 
@@ -378,6 +380,7 @@ then.adjustment = "Bank's interest correction"
 
 `when` keys: `account`, `description_contains`, `description_starts_with`,
 `description_regex` (all case-insensitive; a list means any of them),
+`description_normalized` (one string),
 `amount_sign` (`"negative"` or `"positive"`), `amount_min`, `amount_max`,
 `date_from`, `date_to` (inclusive), `bank_category`, `bank_subcategory`.
 `priority` defaults to 0. How rules apply is in
@@ -509,6 +512,7 @@ application layer; the dashboard has no route to it.
 | `import [--ranges <file>]` | Imports each inbox file on its own, then rebuilds and publishes what was stored. A refused file stays in the inbox. Asks each file's declared range, or reads a ranges file ([W1](#w1-the-monthly-import)). A payload the inbox holds under several accounts is refused ([Failure and Retry](#failure-and-retry)). | Bronze, the import log, Silver, Gold | Yes, if the build succeeds |
 | `rebuild [--from bronze\|silver\|gold]` | Rebuilds from a stage; `gold` by default. Never creates an import run or log entry. | Stages from `--from` on | Yes, if the recipe changed |
 | `review [--kind <kind>] [--account <id>]` | Lists open review items, Silver's and Gold's, then quarantined import runs no item shows. | Nothing | No |
+| `sort` | [Classifies unknowns interactively](#sorting-unknowns). | Rules, any new taxonomy, Gold and production backups | Once per save or session undo |
 | `suggest-rules [--out <folder>]` | Lists Silver's bank category pairs with count, sum and any rule covering it. `--out` also writes `taxonomy-draft.toml` and `rules-draft.toml` to edit and copy into `inputs`. | The two drafts, none when Silver has no pair | No |
 | `decide <kind> <targets…> [options] --reason <text>` | Proposes a manual decision to the boundary, then rebuilds from the stage it affects. | The decision log, then stores | Yes |
 | `status` | Shows [completeness](#completeness-outputs). | Nothing | No |
@@ -544,6 +548,37 @@ category after its handle, or takes `--adjustment`. Other fields are options:
 `--supersedes <decision_id>`, repeated per replaced decision. `decide` never
 fills in `supersedes` itself.
 
+### Sorting unknowns
+
+Run `budget sort` after publication. Start with `format = 1` in each of
+`rules.toml` and `taxonomy.toml` for an empty setup, or review and install
+the drafts from `suggest-rules --out` first. Check and rebuild after hand edits.
+
+- Inspect examples with `i` and monthly totals with `m`. Look for likely
+  transfers first, then the largest remaining amounts. Use `s` to skip,
+  `b` to go back and `u` to reverse this session's saves in order, newest first.
+- Enter accepts a suggestion **as a draft**. Use `?`, a category ID,
+  a number or a search term. Use `n` to create a category and, if needed,
+  a group. Use `t` to claim a transfer. In `p`, toggle pair numbers and
+  press Enter to preview all selected texts. A shared text can affect
+  deselected pairs. [Gold's evidence rules](classification.md#transfer-matching)
+  still decide which legs pair.
+- Check future coverage and current impact. Edit text, account, direction,
+  outcome or priority with `1`–`5`. Inspect the full list with `6`.
+  Save with `7`, then confirm with `y` if sorted rows would change.
+  Quit with `q` or EOF. Ctrl+C also keeps completed saves.
+
+**Manual check.** In a synthetic profile, cancel a draft and verify
+`budget find` is unchanged. Save it, check `m`, undo it and run `budget check`.
+Repeat with two matching transfer legs and verify both change together.
+
+**Recovery.** Retry after a concurrent writer finishes. If inputs disagree
+with Gold, inspect both TOML files, run `budget check`, then `budget rebuild`
+(`--from silver` for stale Silver). After an interrupted file replacement,
+restore the affected files from a known good copy if needed. If publication
+succeeded but backup failed, fix the destination and run `budget backup`
+without repeating the answer.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -554,6 +589,7 @@ fills in `supersedes` itself.
 | 3 | Refused input: a configuration error, including a consumed account missing from `accounts.toml`; a rejected decision; a misfiled export; an import run Bronze refused; a retained payload that `rebuild --from bronze` finds declared as more than one source format or in a format this code cannot parse; an inbox file a cross-account duplicate refused; or a refused `suggest-rules --out` folder. `import` still publishes the files it stored. |
 | 4 | Refused environment: no profile, a store from another profile or stage, a missing or newer migration, SQLite below the version floor, uncommitted code in production, running code other than the version a replayed recipe names (ADR-014), Silver that is unbuilt or has unknown, incompatible, or stale provenance (ADR-020), another writing command running, a store locked past its busy timeout, or `restore` into a profile that has stores. |
 | 5 | Verification failed: a fingerprint mismatch, a failed integrity check, a backup set whose checksums do not match its manifest, or an import log that disagrees with Bronze. |
+| 130 | Interrupted with Ctrl+C. Set `BUDGET_DEBUG=1` for a traceback. |
 
 ### Error reporting
 

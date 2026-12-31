@@ -62,6 +62,7 @@ _PATTERNS = FieldRule(
 _WHEN_FIELDS: Mapping[str, FieldRule] = MappingProxyType(
     {
         "account": optional(TEXT),
+        "description_normalized": optional(TEXT),
         "description_contains": _PATTERNS,
         "description_starts_with": _PATTERNS,
         "description_regex": FieldRule(

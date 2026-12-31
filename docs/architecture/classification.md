@@ -75,6 +75,11 @@ transactions.
 - description text: contains or starts with, compared after Unicode case
   folding (`budget.inputs.fold`, so "ß" matches "SS"), or a regular expression
   with `re.IGNORECASE` (where "ß" is not "SS")
+- normalized description equality. Both sides use Unicode case folding,
+  remove digits and numeric dates separated by dots, slashes or hyphens,
+  and collapse whitespace. If no letters remain, compare the original
+  descriptions exactly. This is also how [sorting](operations.md#sorting-unknowns)
+  groups transactions.
 - amount: sign, or an inclusive range
 - transaction date: an inclusive range
 - the bank's category labels, where supplied, case-folded the same way

@@ -78,12 +78,12 @@ def _group_problems(groups: Mapping[str, object]) -> list[str]:
 
 # The transaction types that carry no category, so no category may take their
 # names. Gold's `TransactionType` declares every type.
-_UNCATEGORISED_TYPES = frozenset({"transfer", "adjustment", "unknown"})
+UNCATEGORISED_TYPES = frozenset({"transfer", "adjustment", "unknown"})
 
 
 def _uncategorised_type(category_id: str) -> list[str]:
     """Refuse a category ID that names a type carrying no category."""
-    if category_id not in _UNCATEGORISED_TYPES:
+    if category_id not in UNCATEGORISED_TYPES:
         return []
     return ["the ID is a transaction type that carries no category"]
 

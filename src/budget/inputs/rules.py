@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -22,6 +23,12 @@ from budget.inputs.document import (
 )
 from budget.inputs.rule_checks import KnownIds, rules_problems
 from budget.profiles import RULES_FILE_NAME, Profile
+
+
+def normalized(text: str) -> str:
+    """Discard dates and digits, keeping numeric-only descriptions distinct."""
+    clean = re.sub(r"\d+(?:[./-]\d+){0,2}", "", text.casefold())
+    return " ".join(clean.split()) if any(c.isalpha() for c in clean) else text
 
 
 def fold(text: str) -> str:
@@ -52,28 +59,29 @@ class RuleConditions:
     date_to: date | None = None
     bank_category: str | None = None
     bank_subcategory: str | None = None
+    description_normalized: str | None = None
 
-    @property
+    @cached_property
     def folded_contains(self) -> tuple[str, ...]:
         """The `description_contains` patterns, folded."""
         return tuple(map(fold, self.description_contains))
 
-    @property
+    @cached_property
     def folded_starts_with(self) -> tuple[str, ...]:
         """The `description_starts_with` patterns, folded."""
         return tuple(map(fold, self.description_starts_with))
 
-    @property
+    @cached_property
     def folded_bank_category(self) -> str | None:
         """The `bank_category` label, folded, or `None` when it is unset."""
         return None if self.bank_category is None else fold(self.bank_category)
 
-    @property
+    @cached_property
     def folded_bank_subcategory(self) -> str | None:
         """The `bank_subcategory` label, folded, or `None` when it is unset."""
         return None if self.bank_subcategory is None else fold(self.bank_subcategory)
 
-    @property
+    @cached_property
     def sets_a_condition(self) -> bool:
         """Say whether the rule sets any condition at all.
 
@@ -90,6 +98,10 @@ class RuleConditions:
         fingerprint assumes (`classification.md`); a regex is searched as
         written, ignoring case, since folding it could change its meaning.
         """
+        if self.description_normalized is not None and normalized(
+            description
+        ) != normalized(self.description_normalized):
+            return False
         text = fold(description)
 
         contains = not self.folded_contains or any(
@@ -154,6 +166,7 @@ def _amount(value: str | None) -> Decimal | None:
 def _conditions(when: Mapping[str, Any]) -> RuleConditions:
     """Build a rule's conditions from its `when` table."""
     return RuleConditions(
+        description_normalized=when.get("description_normalized"),
         account=when.get("account"),
         description_contains=_patterns(when.get("description_contains")),
         description_starts_with=_patterns(when.get("description_starts_with")),
