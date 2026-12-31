@@ -46,6 +46,7 @@ from budget.dashboard.features.explanation import EXPLANATION
 from budget.dashboard.features.login import LOGIN
 from budget.dashboard.features.overview import overview_feature
 from budget.dashboard.features.report import REPORT, render_report
+from budget.dashboard.features.sorting import SORTING
 from budget.dashboard.features.view_state import VIEW_STATE
 from budget.dashboard.passphrase import (
     CredentialSnapshot,
@@ -194,6 +195,7 @@ FEATURES: tuple[Feature, ...] = (
     CATEGORY,
     EXPLANATION,
     CHECKS,
+    SORTING,
 )
 
 
