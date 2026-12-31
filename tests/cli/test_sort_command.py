@@ -39,12 +39,17 @@ def export(*rows: tuple[str, str, int]) -> bytes:
     return "\r\n".join(lines).encode("cp1252")
 
 
-def published_household(folder: Path, content: bytes) -> Path:
+def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
     """Import one export into a fresh household and publish its Gold.
 
-    Returns the profile file to run `budget sort` with.
+    `rules` holds `[[rule]]` blocks for `rules.toml`. Returns the profile file
+    to run `budget sort` with.
     """
     built = prepared(folder)
+    if rules:
+        built.profile.input_file("rules.toml").write_text(
+            f"format = 1\n\n{rules}", encoding="utf-8"
+        )
     source = drop(built.profile, "joint-current", "danske-20260305.csv", content)
     with writer_lock(built.profile) as lock:
         import_inbox_file(
@@ -77,3 +82,27 @@ class ShowGroupsTests(unittest.TestCase):
         assert "Group 1 of 2: Netto" in lines
         assert "  2 transactions, 200.00 DKK out, 0.00 DKK in" in lines
         assert "Café" not in stdout
+
+    def test_a_classified_transaction_is_neither_shown_nor_counted(self) -> None:
+        # Netto is classified by a rule, so its big outflow is not asked about.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -500),
+                ("02.03.2026", "Café", -45),
+                ("03.03.2026", "Kiosk", -30),
+                ("04.03.2026", "Café", -45),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-netto"\n'
+                'when.description_contains = "Netto"\nthen.category = "groceries"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Group 1 of 2: Café" in lines
+        assert "  2 transactions, 90.00 DKK out, 0.00 DKK in" in lines
+        assert "Netto" not in stdout
