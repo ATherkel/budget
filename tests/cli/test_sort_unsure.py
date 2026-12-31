@@ -139,3 +139,29 @@ class UnsureListTests(unittest.TestCase):
         assert "Sorting: 80% of money out is sorted, 100% of it unsure." in (
             stdout.splitlines()
         )
+
+
+class UnsureSuggestionTests(unittest.TestCase):
+    def test_suggestions_learn_nothing_from_unsure_answers(self) -> None:
+        # Both "Netto Aarhus" are sorted by an unsure rule, so "Netto
+        # Vesterbro" gets no suggestion from them.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto Aarhus", -100),
+                ("02.03.2026", "Netto Aarhus", -50),
+                ("03.03.2026", "Netto Vesterbro", -80),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-aarhus"\nunsure = true\n'
+                'when.description_contains = "Netto Aarhus"\n'
+                'then.category = "groceries"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[-1] == (
+            "  No suggestion: 1 transaction, 80.00 DKK out, 0.00 DKK in"
+        )
