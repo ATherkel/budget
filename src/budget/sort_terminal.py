@@ -4,6 +4,7 @@
 import sys
 
 from budget.profiles import Profile
+from budget.prompting import a_terminal_is_available
 from budget.sorting import Group, groups
 
 # How many of a group's transactions it shows before the question.
@@ -30,8 +31,18 @@ def examples(group: Group) -> str:
     )
 
 
+class SortNeedsTerminalError(RuntimeError):
+    """`budget sort` was started with nobody at a terminal to answer it."""
+
+    def __init__(self) -> None:
+        """Say where to run it."""
+        super().__init__("budget sort asks questions, so run it at a terminal")
+
+
 def run(profile: Profile) -> None:
     """Show the groups one at a time until the person quits."""
+    if not a_terminal_is_available():
+        raise SortNeedsTerminalError
     found = groups(profile)
     for number, group in enumerate(found, start=1):
         sys.stdout.write("\n" + heading(group, number, len(found)) + examples(group))
