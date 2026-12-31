@@ -5,7 +5,7 @@ import sys
 
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
-from budget.sort_answers import category_draft, measure, rule_ids, save
+from budget.sort_answers import UnknownCategoryError, category_draft, measure, save
 from budget.sorting import Group, groups
 
 # How many of a group's transactions it shows before the question.
@@ -42,7 +42,11 @@ class SortNeedsTerminalError(RuntimeError):
 
 def _answer_with_category(profile: Profile, group: Group, category_id: str) -> None:
     """Show the draft a category answer makes, and save it if asked."""
-    draft = category_draft(group, category_id, rule_ids(profile))
+    try:
+        draft = category_draft(profile, group, category_id)
+    except UnknownCategoryError as error:
+        sys.stdout.write(f"{error}\n")
+        return
     impact = measure(profile, draft)
     sys.stdout.write(
         f'\nDraft: text contains "{group.name}" -> {category_id}\n'

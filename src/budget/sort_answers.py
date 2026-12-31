@@ -67,11 +67,28 @@ class Impact:
     group_size: int
 
 
-def category_draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
+class UnknownCategoryError(ValueError):
+    """An answer named a category `taxonomy.toml` does not declare."""
+
+    def __init__(self, category_id: str) -> None:
+        """Name the category the answer asked for."""
+        super().__init__(f'taxonomy.toml has no category "{category_id}"')
+
+
+def category_draft(profile: Profile, group: Group, category_id: str) -> Draft:
     """Draft the rule that files every text holding the group's shop name.
 
-    Its ID is `r-sort-` and the shop name's slug, suffixed past any `taken`.
+    Its ID is `r-sort-` and the shop name's slug, suffixed past the rule IDs
+    `rules.toml` already holds. A category the taxonomy lacks is refused.
     """
+    configuration = read_household_inputs(profile).configuration
+    if category_id not in configuration.taxonomy.categories:
+        raise UnknownCategoryError(category_id)
+    return _draft(group, category_id, configuration.rules)
+
+
+def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
+    """Draft the group's rule under an ID that none of `taken` holds."""
     wanted = f"r-sort-{slug(group.name)}"
     rule_id, number = wanted, 2
     while rule_id in taken:
@@ -102,11 +119,6 @@ def measure(profile: Profile, draft: Draft) -> Impact:
         sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
         group_size=len(in_group),
     )
-
-
-def rule_ids(profile: Profile) -> frozenset[str]:
-    """Every rule ID `rules.toml` holds now."""
-    return frozenset(read_household_inputs(profile).configuration.rules)
 
 
 def save(profile: Profile, draft: Draft) -> GoldRebuild:
