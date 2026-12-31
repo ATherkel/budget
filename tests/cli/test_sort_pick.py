@@ -86,3 +86,28 @@ class CategoryNumberTests(unittest.TestCase):
             "[002] Household (household)",
             f"{PROMPT}q",
         ]
+
+
+class TransferAnswerTests(unittest.TestCase):
+    def test_t_saves_a_transfer_claim_even_with_no_pair_yet(self) -> None:
+        # One account, so the claim has nothing to pair with: it stays
+        # unknown, and is saved all the same, to pair once the other side
+        # is imported.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Overfoersel til opsparing", -500)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="t\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert 'Draft: text contains "Overfoersel til opsparing" -> a transfer' in (
+            stdout.splitlines()
+        )
+        assert rules_in(load_profile_file(profile_file)) == [
+            {
+                "id": "r-sort-overfoersel-til-opsparing",
+                "when": {"description_contains": "Overfoersel til opsparing"},
+                "then": {"transfer_claim": True},
+            }
+        ]
