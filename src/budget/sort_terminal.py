@@ -17,7 +17,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sort_categories import category_for, numbered
+from budget.sort_categories import NoSuchNumberError, category_for, numbered
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -179,16 +179,24 @@ def _sort(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.name.casefold())
         else:
-            _answer_with_category(profile, group, category_for(profile, answer))
+            _answer_with_category(profile, group, answer)
 
 
 def _answer(profile: Profile) -> str:
-    """Ask about the group shown; `?` lists the categories and asks again."""
+    """Ask about the group shown until the answer is one to act on.
+
+    `?` lists the categories, and a number no category has is refused; both
+    ask again. A category number comes back as its ID.
+    """
     while True:
         answer = _ask("[s] skip  [q] quit, or a category ID: ")
-        if answer != "?":
-            return answer
-        sys.stdout.write("".join(f"{n.line}\n" for n in numbered(profile)))
+        if answer == "?":
+            sys.stdout.write("".join(f"{n.line}\n" for n in numbered(profile)))
+            continue
+        try:
+            return category_for(profile, answer)
+        except NoSuchNumberError as error:
+            sys.stdout.write(f"{error}\n")
 
 
 def run_unsure(profile: Profile) -> None:

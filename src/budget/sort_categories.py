@@ -31,14 +31,24 @@ def numbered(profile: Profile) -> tuple[Numbered, ...]:
     return tuple(Numbered(n, c) for n, c in enumerate(categories, start=1))
 
 
-def category_for(profile: Profile, answer: str) -> str:
-    """Return the category ID an answer names: an ID, or else a number.
+class NoSuchNumberError(LookupError):
+    """An all-digit answer that no category's number is."""
 
-    An exact ID wins first, so an all-digit ID still picks itself.
+    def __init__(self, number: int) -> None:
+        """Say so, and where the numbers are."""
+        super().__init__(f"No category has number {number}; ? lists them.")
+
+
+def category_for(profile: Profile, answer: str) -> str:
+    """Return the category ID an answer names when it is a number.
+
+    Any other answer comes back as it is. An exact ID wins first, so an
+    all-digit ID still picks itself.
     """
     listed = numbered(profile)
     if any(n.category.category_id == answer for n in listed) or not answer.isdigit():
         return answer
-    return next(
-        (n.category.category_id for n in listed if n.number == int(answer)), answer
-    )
+    for n in listed:
+        if n.number == int(answer):
+            return n.category.category_id
+    raise NoSuchNumberError(int(answer))
