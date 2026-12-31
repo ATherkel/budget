@@ -2,6 +2,7 @@
 """How a rule's text patterns and a description are folded and normalised."""
 
 import re
+from functools import lru_cache
 
 
 def fold(text: str) -> str:
@@ -18,10 +19,13 @@ def fold(text: str) -> str:
 _NUMBERS = re.compile(r"\d+(?:[./:-]\d+)*")
 
 
+@lru_cache(maxsize=16384)
 def normalise(description: str) -> str:
     """Normalise a description: case folded, numbers and dates gone, spaces single.
 
     Descriptions that differ only in a date, an amount or a reference number
-    normalise to one text, which `description_normalised` tests.
+    normalise to one text, which `description_normalised` tests. A
+    classification normalises each description once for every rule, so the
+    recent ones are kept.
     """
     return " ".join(_NUMBERS.sub(" ", fold(description)).split())
