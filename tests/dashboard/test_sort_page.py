@@ -192,3 +192,18 @@ class SortPageTests(unittest.TestCase):
             "Fjern fluebenet, eller sortér med budget sort på pc'en."
         )
         assert rules_in(signed_in.profile) == rules_before
+
+    def test_a_save_without_a_login_writes_nothing(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = read(signed_in.client.get("/sortering").text).hidden("publication")
+        rules_before = rules_in(signed_in.profile)
+        stranger = TestClient(signed_in.client.app, follow_redirects=False)
+
+        saved = stranger.post(
+            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+        )
+
+        assert (saved.status_code, saved.headers.get("location")) == (303, "/login")
+        assert rules_in(signed_in.profile) == rules_before
