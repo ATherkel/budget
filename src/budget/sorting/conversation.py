@@ -7,7 +7,7 @@ import sys
 import tempfile
 from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
@@ -38,10 +38,19 @@ from budget.sorting.suggestion import (
     Suggestion,
     bank_labels,
     categories,
+    numbers,
     suggest,
     suggest_transfer,
     taxonomy,
 )
+
+
+class Offered(NamedTuple):
+    """The categories an answer can name: by group, and each one's number."""
+
+    listed: Listed
+    numbered: Mapping[str, int]
+
 
 _EXAMPLES: Final = 3
 _ASK: Final = (
@@ -98,8 +107,6 @@ def _converse(profile: Profile) -> None:
     skipped: set[str] = set()
     # Silver never changes while sorting: only rules and Gold do.
     labels = bank_labels(profile)
-    # The category IDs of the last search, which a number picks from.
-    picks: list[str] = []
     # The group last answered: what a narrowed rule left of it is asked next.
     answered: UnknownGroup | None = None
     while True:
@@ -107,10 +114,12 @@ def _converse(profile: Profile) -> None:
         if group is None:
             say("No group is left to sort.")
             return
-        listed = categories(taxonomy(profile))
+        document = taxonomy(profile)
+        listed = categories(document)
+        offered = Offered(listed, numbers(document))
         _show(group, conflicts(profile))
         suggestion = suggest_transfer(group) or suggest(group, labels, listed)
-        answer = _ask(suggestion, listed, picks)
+        answer = _ask(suggestion, offered)
         if answer is None:
             say("")
             continue
@@ -119,7 +128,13 @@ def _converse(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.key)
         else:
-            _answer(profile, group, answer, listed, remainder=_rest(group, answered))
+            _answer(
+                profile,
+                group,
+                answer,
+                offered,
+                remainder=_rest(group, answered),
+            )
             answered = group
 
 
@@ -181,7 +196,10 @@ def _show(group: UnknownGroup, conflicts: Mapping[str, tuple[str, ...]]) -> None
         )
 
 
-def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str | None:
+def _ask(
+    suggestion: Suggestion | None,
+    offered: Offered,
+) -> str | None:
     """Offer the suggestion, if any, ask once, and return what the answer names.
 
     An empty answer takes the suggestion; with none, it asks again.
@@ -196,14 +214,14 @@ def _ask(suggestion: Suggestion | None, listed: Listed, picks: list[str]) -> str
     typed = input(asked).strip()
     if not typed and suggestion is not None:
         return suggestion.category_id
-    return _resolve(typed, listed, picks)
+    return _resolve(typed, offered)
 
 
 def _answer(
     profile: Profile,
     group: UnknownGroup,
     answer: str,
-    listed: Listed,
+    offered: Offered,
     *,
     remainder: bool,
 ) -> None:
@@ -212,7 +230,7 @@ def _answer(
     `remainder` says the group is what a saved rule left of it.
     """
     if answer == "?":
-        _open_category_list(listed)
+        _open_category_list(offered)
     elif answer == "i":
         cards = [
             "\n".join(transaction_card(t, group.currencies[t.account_id]))
@@ -230,38 +248,71 @@ def _answer(
     say("")
 
 
-def _open_category_list(listed: Listed) -> None:
+def _open_category_list(offered: Offered) -> None:
     """Write the categories to a temporary file and open it, or say there are none.
 
-    Each group's name heads its categories, each with its name and ID, so the
-    list is read beside the terminal instead of filling it.
+    Each group's name heads its categories, each with its number, name and
+    ID, so the list is read beside the terminal instead of filling it.
     """
-    if not listed:
+    if not offered.listed:
         say("No categories yet: type n to add one")
         return
     lines = ["# Categories"]
-    for group_name, members in listed:
+    for group_name, members in offered.listed:
         lines += ["", f"## {group_name}", ""]
-        lines += [f"- {name} ({category_id})" for category_id, name in members]
+        lines += [
+            f"- [{offered.numbered[category_id]:03}] {name} ({category_id})"
+            for category_id, name in members
+        ]
     path = Path(tempfile.gettempdir()) / CATEGORY_LIST_NAME
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     open_in_default_app(path)
-    say("Opened the category list in your editor. Type a word to search, or an id.")
+    say(
+        "Opened the category list in your editor. "
+        "Type a number from it, a word to search, or an id."
+    )
 
 
-def _resolve(answer: str, listed: Listed, picks: list[str]) -> str | None:
-    """Return the command or category ID an answer names, or `None` after a search.
+def _resolve(answer: str, offered: Offered) -> str | None:
+    """Return the command or category ID an answer names, or `None` to ask again.
 
-    A number picks from the last search; any other text that is no command
-    and no category ID searches, and its matches become what a number picks.
+    A number picks the category with that number in the list, which a search
+    shows too; any other text that is no command and no category ID searches.
     """
+    listed, numbered = offered
     ids = {category_id for _, members in listed for category_id, _ in members}
     if answer in _COMMANDS or answer in ids:
         return answer
     if not answer:
         return None
-    if answer.isdecimal() and 1 <= int(answer) <= len(picks):
-        return picks[int(answer) - 1]
+    if answer.isascii() and answer.isdecimal():
+        return _numbered(answer, numbered, ids)
+    _search(answer, listed, numbered)
+    return None
+
+
+def _numbered(
+    answer: str, numbered: Mapping[str, int], ids: Collection[str]
+) -> str | None:
+    """Return the ID of the listed category with the number typed, or say none has it.
+
+    A category the list leaves out keeps its number, so the others' stay
+    put, but cannot be picked by it.
+    """
+    # Compared as text: int() refuses a few thousand digits.
+    by_number = {
+        str(number): category_id
+        for category_id, number in numbered.items()
+        if category_id in ids
+    }
+    if answer.lstrip("0") in by_number:
+        return by_number[answer.lstrip("0")]
+    say(f"No category has number {answer}. Type ? for the list.")
+    return None
+
+
+def _search(answer: str, listed: Listed, numbered: Mapping[str, int]) -> None:
+    """Show the categories whose ID or name holds the word, with their numbers."""
     matches = [
         (category_id, name)
         for _, members in listed
@@ -270,13 +321,11 @@ def _resolve(answer: str, listed: Listed, picks: list[str]) -> str | None:
     ]
     more = len(matches) - _MATCHES
     matches = matches[:_MATCHES]
-    picks[:] = [category_id for category_id, _ in matches]
     if not matches:
         say(f'No category matches "{answer}".')
-        return None
+        return
     say(f'Matches for "{answer}":')
-    for number, (category_id, name) in enumerate(matches, start=1):
-        say(f"{INDENT}{number} {name} ({category_id})")
+    for category_id, name in matches:
+        say(f"{INDENT}[{numbered[category_id]:03}] {name} ({category_id})")
     if more > 0:
         say(f"{INDENT}and {more} more: type more of the word")
-    return None

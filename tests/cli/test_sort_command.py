@@ -1075,15 +1075,120 @@ class CategoryListTests(unittest.TestCase):
             ):
                 _, stdout, _ = sort(profile_file, "?\nq\n")
 
+            # Numbered in taxonomy.toml's order, so rent, declared second, is 002.
             listed = (
                 "# Categories\n"
-                "\n## Food\n\n- Groceries (groceries)\n- Eating out (eating-out)\n"
-                "\n## Home\n\n- Rent (rent)\n"
+                "\n## Food\n\n"
+                "- [001] Groceries (groceries)\n- [003] Eating out (eating-out)\n"
+                "\n## Home\n\n- [002] Rent (rent)\n"
             )
             assert opened == [listed]
             assert stdout.split("\n\n")[1].splitlines() == [
                 _ASKED + "Opened the category list in your editor. "
-                "Type a word to search, or an id."
+                "Type a number from it, a word to search, or an id."
+            ]
+
+    def test_a_number_from_the_list_picks_its_category_with_or_without_zeros(
+        self,
+    ) -> None:
+        for typed in ("2", "002"):
+            with self.subTest(typed=typed), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+
+                # Rent is [002] in the list: declared second in taxonomy.toml.
+                status, _, stderr = sort(profile_file, f"{typed}\n7\nq\n")
+
+                assert (status, stderr) == (EXIT_OK, "")
+                rules = tomllib.loads(
+                    load_profile_file(profile_file)
+                    .input_file("rules.toml")
+                    .read_text(encoding="utf-8")
+                )
+                assert [rule["then"] for rule in rules.get("rule", [])] == [
+                    {"category": "rent"}
+                ]
+
+    def test_a_number_no_category_has_says_so_and_writes_nothing(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            before = rules.read_bytes()
+
+            # The list numbers three categories: 004 is none of them.
+            _, stdout, _ = sort(profile_file, "004\nq\n")
+
+            assert rules.read_bytes() == before
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "No category has number 004. Type ? for the list."
+            ]
+
+    def test_only_ascii_digits_are_a_number_and_a_huge_one_is_just_unknown(
+        self,
+    ) -> None:
+        huge = "9" * 5000
+        answers = {
+            # Arabic-Indic three: a search, not category 003.
+            "٣": 'No category matches "٣".',
+            # Too long for int() by default: still only an unknown number.
+            huge: f"No category has number {huge}. Type ? for the list.",
+        }
+        for typed, said in answers.items():
+            with self.subTest(typed=typed[:5]), TemporaryDirectory() as directory:
+                profile_file = _sortable(Path(directory))
+                _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
+
+                status, stdout, stderr = sort(profile_file, f"{typed}\nq\n")
+
+                assert (status, stderr) == (EXIT_OK, "")
+                assert stdout.split("\n\n")[1].splitlines() == [_ASKED + said]
+
+    def test_a_category_whose_id_is_a_number_is_picked_by_its_id_first(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            # Its ID is "1", but groceries holds number 001.
+            _write_input(
+                profile_file,
+                "taxonomy.toml",
+                TWO_GROUPS + '\n[category.1]\nname = "One"\ngroup = "home"\n',
+            )
+
+            status, _, stderr = sort(profile_file, "1\n7\nq\n")
+
+            assert (status, stderr) == (EXIT_OK, "")
+            rules = tomllib.loads(
+                load_profile_file(profile_file)
+                .input_file("rules.toml")
+                .read_text(encoding="utf-8")
+            )
+            assert [rule["then"] for rule in rules.get("rule", [])] == [
+                {"category": "1"}
+            ]
+
+    def test_a_category_the_list_leaves_out_has_no_number_to_pick(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            # Its group is missing, so the list leaves it out, yet it is first.
+            _write_input(
+                profile_file,
+                "taxonomy.toml",
+                TWO_GROUPS.replace(
+                    "[group.food]",
+                    '[category.orphan]\nname = "Orphan"\ngroup = "gone"\n\n'
+                    "[group.food]",
+                ),
+            )
+            rules = load_profile_file(profile_file).input_file("rules.toml")
+            before = rules.read_bytes()
+
+            _, stdout, _ = sort(profile_file, "1\nq\n")
+
+            assert rules.read_bytes() == before
+            assert stdout.split("\n\n")[1].splitlines() == [
+                _ASKED + "No category has number 1. Type ? for the list."
             ]
 
     def test_with_no_category_yet_a_question_mark_says_to_add_one(self) -> None:
@@ -1095,21 +1200,22 @@ class CategoryListTests(unittest.TestCase):
             listed = stdout.split("\n\n")[1].splitlines()
             assert listed == [_ASKED + "No categories yet: type n to add one"]
 
-    def test_a_word_lists_the_matching_categories_and_a_number_picks_one(
+    def test_a_word_lists_the_matches_by_their_list_numbers_which_still_pick(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
             profile_file = _sortable(Path(directory))
             _write_input(profile_file, "taxonomy.toml", TWO_GROUPS)
 
-            # "r" is in groceries and rent, not in eating out.
-            status, stdout, stderr = sort(profile_file, "r\n2\n7\nq\n")
+            # "o" is in groceries and eating out, not in rent. After the
+            # search, 2 is still rent's number, not the second match.
+            status, stdout, stderr = sort(profile_file, "o\n2\n7\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
             assert stdout.split("\n\n")[1].splitlines() == [
-                _ASKED + 'Matches for "r":',
-                "  1 Groceries (groceries)",
-                "  2 Rent (rent)",
+                _ASKED + 'Matches for "o":',
+                "  [001] Groceries (groceries)",
+                "  [003] Eating out (eating-out)",
             ]
             rules = tomllib.loads(
                 load_profile_file(profile_file)
@@ -1136,7 +1242,7 @@ class CategoryListTests(unittest.TestCase):
 
             listed = stdout.split("\n\n")[1].splitlines()
             assert listed[1:] == [
-                *(f"  {n} Kind {n} (kind-{n})" for n in range(1, 9)),
+                *(f"  [{n:03}] Kind {n} (kind-{n})" for n in range(1, 9)),
                 "  and 2 more: type more of the word",
             ]
 
