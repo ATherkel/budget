@@ -1,0 +1,117 @@
+# Copyright 2026 Therkel
+"""Group the unknown transactions of the current publication for sorting.
+
+This module knows nothing of a terminal: the command line and any other front
+end ask it for the groups and show them their own way.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from budget.analytics import NothingPublishedError
+from budget.gold.store import GoldStore
+from budget.profiles import Profile
+
+# Words a bank adds around a shop's name to say how it was paid, folded.
+PAYMENT_WORDS = frozenset({"dankort-nota", "dankort", "visa", "mobilepay", "nota"})
+
+
+@dataclass(frozen=True)
+class SortTransaction:
+    """One unknown transaction as a group shows it."""
+
+    transaction_id: str
+    account_id: str
+    transaction_date: date
+    amount: Decimal
+    currency: str
+    description: str
+
+
+@dataclass(frozen=True)
+class Group:
+    """The unknown transactions of one shop."""
+
+    name: str
+    transactions: tuple[SortTransaction, ...]
+
+    @property
+    def money_out(self) -> Decimal:
+        """The group's outflows, as a positive amount."""
+        return -sum((t.amount for t in self.transactions if t.amount < 0), Decimal(0))
+
+    @property
+    def money_in(self) -> Decimal:
+        """The group's inflows."""
+        return sum((t.amount for t in self.transactions if t.amount > 0), Decimal(0))
+
+    @property
+    def currency(self) -> str:
+        """The currency the group's sums are in."""
+        return self.transactions[0].currency
+
+
+def unknown_transactions(profile: Profile) -> tuple[SortTransaction, ...]:
+    """Every transaction the current publication leaves unknown."""
+    if not profile.gold_store.exists():
+        raise NothingPublishedError
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        gold = store.open(publication.publication_id)
+        currencies = {
+            account.account_id: account.currency for account in gold.accounts()
+        }
+        published = gold.transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    return tuple(
+        SortTransaction(
+            transaction_id=t.transaction_id,
+            account_id=t.account_id,
+            transaction_date=t.transaction_date,
+            amount=t.amount,
+            currency=currencies[t.account_id],
+            description=t.description,
+        )
+        for t in published
+        if t.transaction_type == "unknown"
+    )
+
+
+def shop_name(description: str) -> str:
+    """Return the shop a description names, without payment words or numbers.
+
+    A word holding a digit is a terminal number, a card number or a date, so
+    it is dropped too. A description with nothing else left keeps its text.
+    """
+    kept = [
+        word
+        for word in description.split()
+        if not any(character.isdigit() for character in word)
+        and word.casefold().strip(".,:;") not in PAYMENT_WORDS
+    ]
+    return " ".join(kept) or description.strip()
+
+
+def groups(profile: Profile) -> tuple[Group, ...]:
+    """Group the unknown transactions by shop, the most money out first.
+
+    A group is named by its newest transaction's shop name.
+    """
+    by_shop: dict[str, list[SortTransaction]] = {}
+    for transaction in unknown_transactions(profile):
+        key = shop_name(transaction.description).casefold()
+        by_shop.setdefault(key, []).append(transaction)
+    found = [
+        Group(
+            shop_name(max(members, key=lambda t: t.transaction_date).description),
+            tuple(members),
+        )
+        for members in by_shop.values()
+    ]
+    return tuple(
+        sorted(found, key=lambda g: (-g.money_out, -len(g.transactions), g.name))
+    )

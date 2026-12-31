@@ -84,6 +84,26 @@ def import_(
     return status, stdout.getvalue(), stderr.getvalue()
 
 
+def sort(
+    profile_file: Path, *options: str, typed: str = "", terminal: bool = True
+) -> tuple[int, str, str]:
+    """Run `budget sort` with one profile file; return status and output.
+
+    `typed` is what the person types at the prompts, one answer per line, and
+    `terminal` says whether a terminal is there to type them at.
+    """
+    answers: io.StringIO = _ScriptedTerminal(typed) if terminal else io.StringIO(typed)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with (
+        redirect_stdout(stdout),
+        redirect_stderr(stderr),
+        mock.patch("sys.stdin", answers),
+    ):
+        status = main(["--profile", str(profile_file), "sort", *options], environ={})
+    return status, stdout.getvalue(), stderr.getvalue()
+
+
 def set_passphrase(profile_file: Path, typed: str) -> tuple[int, str, str]:
     """Run `budget set-passphrase`; `typed` is the passphrase lines piped in."""
     stdout = io.StringIO()
