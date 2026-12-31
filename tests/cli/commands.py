@@ -2,6 +2,7 @@
 """Run `budget` commands in-process, with an explicit, empty environment."""
 
 import io
+from collections.abc import Callable, Mapping
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,39 +85,69 @@ def import_(
     return status, stdout.getvalue(), stderr.getvalue()
 
 
+# A typed line that stands for pressing Ctrl+C at that prompt.
+CTRL_C = "^C\n"
+
+
 class _EchoingTerminal(_ScriptedTerminal):
     """Scripted answers that a terminal echoes into the output as typed."""
 
-    def __init__(self, typed: str, output: io.StringIO) -> None:
+    def __init__(
+        self,
+        typed: str,
+        output: io.StringIO,
+        meanwhile: Mapping[int, Callable[[], None]],
+    ) -> None:
         super().__init__(typed)
         self._output = output
+        self._meanwhile = meanwhile
+        self._read = 0
 
     @override
     def readline(self, size: int = -1, /) -> str:
         line = super().readline(size)
+        if line == CTRL_C:
+            raise KeyboardInterrupt
         self._output.write(line)
+        self._meanwhile.get(self._read, lambda: None)()
+        self._read += 1
         return line
 
 
 def sort(
-    profile_file: Path, *options: str, typed: str = "", terminal: bool = True
+    profile_file: Path,
+    *options: str,
+    typed: str = "",
+    terminal: bool = True,
+    meanwhile: Mapping[int, Callable[[], None]] | None = None,
 ) -> tuple[int, str, str]:
     """Run `budget sort` with one profile file; return status and output.
 
     `typed` is what the person types at the prompts, one answer per line, and
     `terminal` says whether a terminal is there to type them at. At a
     terminal each answer shows in the output after its prompt, as it does
-    on screen.
+    on screen. `meanwhile` maps an answer's position, from 0, to what
+    another command does right after that answer is typed.
     """
     stdout = io.StringIO()
-    answers = _EchoingTerminal(typed, stdout) if terminal else io.StringIO(typed)
+    answers = (
+        _EchoingTerminal(typed, stdout, meanwhile or {})
+        if terminal
+        else io.StringIO(typed)
+    )
     stderr = io.StringIO()
+    argv = ["--profile", str(profile_file), "sort", *options]
     with (
         redirect_stdout(stdout),
         redirect_stderr(stderr),
         mock.patch("sys.stdin", answers),
     ):
-        status = main(["--profile", str(profile_file), "sort", *options], environ={})
+        try:
+            status = main(argv, environ={})
+        except KeyboardInterrupt:
+            # Escaping, it would stop the whole test run instead of failing.
+            message = "Ctrl+C escaped `budget sort` instead of ending it"
+            raise AssertionError(message) from None
     return status, stdout.getvalue(), stderr.getvalue()
 
 

@@ -13,17 +13,21 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
+from unittest import mock
 
+from budget.backups import BackupWriteError, complete_backup_sets
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
-from tests.cli.commands import check, rebuild, sort
+from tests.cli.commands import CTRL_C, check, rebuild, sort
+from tests.cli.imports import clean_checkout
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
 EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
+EXIT_INTERRUPTED = 130
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 OPENING_BALANCE = 1000
 TAXONOMY = """\
@@ -63,13 +67,15 @@ def export(*rows: tuple[str, str, int]) -> bytes:
     return "\r\n".join(lines).encode("cp1252")
 
 
-def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
+def published_household(
+    folder: Path, content: bytes, rules: str = "", *, name: str = "development"
+) -> Path:
     """Import one export into a fresh household and publish its Gold.
 
-    `rules` holds `[[rule]]` blocks for `rules.toml`. Returns the profile file
-    to run `budget sort` with.
+    `rules` holds `[[rule]]` blocks for `rules.toml`, and `name` names the
+    profile. Returns the profile file to run `budget sort` with.
     """
-    built = prepared(folder)
+    built = prepared(folder, name=name)
     built.profile.input_file("taxonomy.toml").write_text(TAXONOMY, encoding="utf-8")
     if rules:
         built.profile.input_file("rules.toml").write_text(
@@ -82,7 +88,8 @@ def published_household(folder: Path, content: bytes, rules: str = "") -> Path:
             source,
             Coverage(covers_from=date(2026, 3, 1), covers_through=date(2026, 3, 4)),
         )
-    assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
+    with mock.patch("subprocess.run", side_effect=clean_checkout):
+        assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
     return built.profile_file
 
 
@@ -486,3 +493,159 @@ class SaveTests(unittest.TestCase):
         assert "Saved. 100% of money out is sorted." in stdout.splitlines()
         assert stdout.endswith("No groups are left to sort.\n")
         assert check(profile_file)[0] == EXIT_OK
+
+
+class InterruptTests(unittest.TestCase):
+    def test_ctrl_c_at_a_prompt_stops_with_one_line_and_keeps_saved_answers(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, _, stderr = sort(profile_file, typed=f"groceries\n1\n{CTRL_C}")
+
+        assert (status, stderr) == (
+            EXIT_INTERRUPTED,
+            "budget: sorting stopped; every answer saved so far is kept\n",
+        )
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
+
+    def test_the_end_of_input_ends_sorting_as_quitting_does(self) -> None:
+        # Ctrl+Z then Enter on Windows, or Ctrl+D elsewhere, ends the input.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 1: Netto" in stdout.splitlines()
+
+    def test_ctrl_c_during_a_save_leaves_the_inputs_and_gold_as_before(
+        self,
+    ) -> None:
+        # Ctrl+C lands while Gold is being published, after rules.toml has
+        # its new rule: the only moment the two could disagree.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        with mock.patch(
+            "budget.sort_answers.rebuild_from_gold", side_effect=KeyboardInterrupt
+        ):
+            status, _, _ = sort(profile_file, typed="groceries\n1\n")
+
+        assert status == EXIT_INTERRUPTED
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before
+
+
+def sort_in_production(profile_file: Path, typed: str) -> tuple[int, str, str]:
+    """Run `budget sort` from a clean checkout, as production requires.
+
+    The Git check is the system boundary, so `subprocess.run` is replaced.
+    """
+    with mock.patch("subprocess.run", side_effect=clean_checkout):
+        return sort(profile_file, typed=typed)
+
+
+class ProductionTests(unittest.TestCase):
+    def test_sort_refuses_before_the_first_question_when_no_backup_is_allowed(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        # Gold's legacy extracts, which no backup set covers yet.
+        (profile.stores / "gold").mkdir()
+
+        status, stdout, stderr = sort_in_production(profile_file, "q\n")
+
+        assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+        assert "holds gold," in stderr
+
+    def test_a_production_save_is_backed_up(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        sets_before = len(complete_backup_sets(profile))
+
+        status, stdout, stderr = sort_in_production(profile_file, "groceries\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert len(complete_backup_sets(profile)) == sets_before + 1
+        assert any(line.startswith("Backup set ") for line in stdout.splitlines())
+
+    def test_a_backup_that_fails_after_a_save_says_the_answer_is_published(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        failure = BackupWriteError("the disk is full")
+
+        with mock.patch("budget.sort_answers.back_up", side_effect=failure):
+            status, _, stderr = sort_in_production(profile_file, "groceries\n1\n")
+
+        assert status == EXIT_REFUSED_ENVIRONMENT
+        assert stderr.startswith(
+            "budget: the answer is saved and published, but no backup set could "
+            "be written after it: "
+        )
+        assert "the disk is full" in stderr
+        assert stderr.endswith("Put that right, then run `budget backup`\n")
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
+
+
+class ChangedMeanwhileTests(unittest.TestCase):
+    def test_a_draft_whose_effect_changed_before_saving_writes_nothing(
+        self,
+    ) -> None:
+        # Between the draft and Save, another command sorts Netto as household,
+        # so the draft would now move a sorted transaction the person was
+        # never shown.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        meanwhile_rule = (
+            '[[rule]]\nid = "r-household"\n'
+            'when.description_contains = "Netto"\nthen.category = "household"\n'
+        )
+
+        def sort_netto_as_household() -> None:
+            rules = profile.input_file("rules.toml")
+            text = rules.read_text(encoding="utf-8")
+            rules.write_text(f"{text}\n{meanwhile_rule}", encoding="utf-8")
+            rebuilt = rebuild(profile_file)
+            assert rebuilt[0] == EXIT_OK, rebuilt
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="groceries\n1\nq\nq\n",
+            meanwhile={1: sort_netto_as_household},
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "What it does changed before it was saved, so nothing was." in lines
+        assert lines.count('Draft: text contains "Netto" -> groceries') == 2
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-household"]

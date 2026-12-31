@@ -10,9 +10,16 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
+from budget.backups import (
+    BACKUP_FAILURES,
+    BackupSet,
+    back_up,
+    require_backup_allowed,
+)
 from budget.codeversion import require_committed_code
 from budget.gold import (
     ClassificationReviewItem,
@@ -23,8 +30,8 @@ from budget.gold.classification import classify
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
-from budget.locking import writer_lock
-from budget.profiles import RULES_FILE_NAME, Profile
+from budget.locking import WriterLock, writer_lock
+from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
 from budget.rebuilding import (
     GoldRebuild,
     read_household_inputs,
@@ -233,14 +240,84 @@ def _shown(
     )
 
 
-def save(profile: Profile, draft: Draft) -> GoldRebuild:
-    """Append the draft's rule to `rules.toml` and publish Gold from it."""
+def require_saving_allowed(profile: Profile) -> None:
+    """Refuse now what would stop the first save after its publish.
+
+    Production backs up after every save, so a backup that is not allowed is
+    refused before the first question, not after an answer is published.
+    """
+    if profile.name == PRODUCTION_PROFILE_NAME:
+        require_backup_allowed(profile)
+
+
+class SavedWithoutBackupError(Exception):
+    """The answer is published, but no backup set followed it."""
+
+    def __init__(self, reason: Exception) -> None:
+        """Say what was done, what was not, and what to run."""
+        super().__init__(
+            "the answer is saved and published, but no backup set could be "
+            f"written after it: {reason}. Put that right, then run `budget backup`"
+        )
+
+
+@dataclass(frozen=True)
+class Saved:
+    """What one save published, and the backup set production wrote after it."""
+
+    rebuild: GoldRebuild
+    backup: BackupSet | None
+
+
+class ImpactChangedError(Exception):
+    """Another command changed what the draft would do since it was shown."""
+
+    def __init__(self) -> None:
+        """Say that nothing was written."""
+        super().__init__("What it does changed before it was saved, so nothing was.")
+
+
+def save(profile: Profile, draft: Draft, *, shown: Impact) -> Saved:
+    """Append the draft's rule to `rules.toml` and publish Gold from it.
+
+    `shown` is what the person saw the draft do. It is measured again under
+    the writer lock, and a draft that would now do something else is not
+    written. If anything stops the publish, Ctrl+C included, `rules.toml`
+    gets its old text back, so the file and Gold never disagree about the
+    answer. Production then writes a backup set; one that fails leaves the
+    answer published and says so.
+    """
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
-        path = lock.profile.input_file(RULES_FILE_NAME)
-        text = path.read_text(encoding="utf-8")
-        separator = "\n" if text.endswith("\n") else "\n\n"
-        path.write_text(f"{text}{separator}{draft.text}", encoding="utf-8")
+        if measure(lock.profile, draft) != shown:
+            raise ImpactChangedError
+        rebuilt = _publish_with(lock, draft)
+        if lock.profile.name != PRODUCTION_PROFILE_NAME:
+            return Saved(rebuilt, None)
+        try:
+            return Saved(rebuilt, back_up(lock, now=datetime.now(UTC)))
+        except BACKUP_FAILURES as error:
+            raise SavedWithoutBackupError(error) from None
+
+
+def _publish_with(lock: WriterLock, draft: Draft) -> GoldRebuild:
+    """Append the draft's rule and publish, or put `rules.toml` back."""
+    path = lock.profile.input_file(RULES_FILE_NAME)
+    before = path.read_bytes()
+    text = before.decode("utf-8")
+    separator = "\n" if text.endswith("\n") else "\n\n"
+    _replace(path, f"{text}{separator}{draft.text}".encode())
+    try:
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
+    except BaseException:
+        _replace(path, before)
+        raise
+
+
+def _replace(path: Path, content: bytes) -> None:
+    """Write `content` beside `path`, then put it in its place in one step."""
+    written = path.with_name(f"{path.name}.sorting")
+    written.write_bytes(content)
+    written.replace(path)

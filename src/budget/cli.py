@@ -144,6 +144,7 @@ from budget.reviewing import (
 )
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
+from budget.sort_answers import SavedWithoutBackupError
 from budget.sort_terminal import SortNeedsTerminalError
 from budget.sort_terminal import run as run_sort
 from budget.suggesting import (
@@ -164,6 +165,12 @@ EXIT_USAGE: Final = 2
 EXIT_REFUSED_INPUT: Final = 3
 EXIT_REFUSED_ENVIRONMENT: Final = 4
 EXIT_VERIFICATION_FAILED: Final = 5
+# What a shell gives a command ended by Ctrl+C: 128 plus SIGINT's 2.
+EXIT_INTERRUPTED: Final = 130
+# What Ctrl+C says, where a command has more to say than that it stopped.
+_INTERRUPTED: Final[Mapping[str, str]] = {
+    "sort": "budget: sorting stopped; every answer saved so far is kept\n",
+}
 # The port in operations.md's example profile, for a profile that names none.
 DEFAULT_DASHBOARD_PORT: Final = 8750
 _REPORTING_MONTH: Final = re.compile(r"^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$")
@@ -1206,6 +1213,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportedWithoutBackupError,
         ImportedWithoutPublicationError,
         RebuiltWithoutBackupError,
+        SavedWithoutBackupError,
         UndoneWithoutBackupError,
         UndoUnavailableError,
         BackupWriteError,
@@ -1228,6 +1236,12 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportLogAheadOfBronzeError,
     ) as error:
         return _refuse(error, EXIT_VERIFICATION_FAILED)
+    except KeyboardInterrupt:
+        if environ.get("BUDGET_DEBUG") == "1":
+            raise
+        stopped = _INTERRUPTED.get(arguments.command, "budget: stopped by Ctrl+C\n")
+        sys.stderr.write(stopped)
+        return EXIT_INTERRUPTED
 
 
 def run() -> NoReturn:
