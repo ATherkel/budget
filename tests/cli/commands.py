@@ -84,6 +84,10 @@ def import_(
     return status, stdout.getvalue(), stderr.getvalue()
 
 
+# A typed line that stands for pressing Ctrl+C at that prompt.
+CTRL_C = "^C\n"
+
+
 class _EchoingTerminal(_ScriptedTerminal):
     """Scripted answers that a terminal echoes into the output as typed."""
 
@@ -94,6 +98,8 @@ class _EchoingTerminal(_ScriptedTerminal):
     @override
     def readline(self, size: int = -1, /) -> str:
         line = super().readline(size)
+        if line == CTRL_C:
+            raise KeyboardInterrupt
         self._output.write(line)
         return line
 
@@ -111,12 +117,18 @@ def sort(
     stdout = io.StringIO()
     answers = _EchoingTerminal(typed, stdout) if terminal else io.StringIO(typed)
     stderr = io.StringIO()
+    argv = ["--profile", str(profile_file), "sort", *options]
     with (
         redirect_stdout(stdout),
         redirect_stderr(stderr),
         mock.patch("sys.stdin", answers),
     ):
-        status = main(["--profile", str(profile_file), "sort", *options], environ={})
+        try:
+            status = main(argv, environ={})
+        except KeyboardInterrupt:
+            # Escaping, it would stop the whole test run instead of failing.
+            message = "Ctrl+C escaped `budget sort` instead of ending it"
+            raise AssertionError(message) from None
     return status, stdout.getvalue(), stderr.getvalue()
 
 

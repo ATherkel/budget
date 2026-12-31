@@ -18,12 +18,13 @@ from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
-from tests.cli.commands import check, rebuild, sort
+from tests.cli.commands import CTRL_C, check, rebuild, sort
 from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
 EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
+EXIT_INTERRUPTED = 130
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 OPENING_BALANCE = 1000
 TAXONOMY = """\
@@ -486,3 +487,22 @@ class SaveTests(unittest.TestCase):
         assert "Saved. 100% of money out is sorted." in stdout.splitlines()
         assert stdout.endswith("No groups are left to sort.\n")
         assert check(profile_file)[0] == EXIT_OK
+
+
+class InterruptTests(unittest.TestCase):
+    def test_ctrl_c_at_a_prompt_stops_with_one_line_and_keeps_saved_answers(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, _, stderr = sort(profile_file, typed=f"groceries\n1\n{CTRL_C}")
+
+        assert (status, stderr) == (
+            EXIT_INTERRUPTED,
+            "budget: sorting stopped; every answer saved so far is kept\n",
+        )
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
