@@ -16,7 +16,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sorting import Group, groups, money_out_sorted
+from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -75,9 +75,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         except ImpactChangedError as error:
             sys.stdout.write(f"{error}\n")
             continue
-        sys.stdout.write(
-            f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n"
-        )
+        sys.stdout.write(f"Saved. {progress(profile)}\n")
         if saved.backup is not None:
             sys.stdout.write(f"Backup set {saved.backup.name} written\n")
         return

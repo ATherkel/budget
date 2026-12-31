@@ -12,6 +12,7 @@ from decimal import Decimal
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
 from budget.profiles import Profile
+from budget.rebuilding import read_household_inputs
 
 # Words a bank adds around a shop's name to say how it was paid, folded.
 PAYMENT_WORDS = frozenset({"dankort-nota", "dankort", "visa", "mobilepay", "nota"})
@@ -102,6 +103,41 @@ def money_out_sorted(profile: Profile) -> int:
         (t.amount for t in out if t.transaction_type == "unknown"), Decimal(0)
     )
     return int((total - unsorted) * 100 // total)
+
+
+def unsure_share(profile: Profile) -> int:
+    """Return the whole percent of sorted money out that unsure rules sort.
+
+    The mark is read from `rules.toml`, so confirming a rule shows at once.
+    """
+    unsure = {
+        rule.rule_id
+        for rule in read_household_inputs(profile).configuration.rules.values()
+        if rule.unsure
+    }
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        published = store.open(publication.publication_id).transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    out = [t for t in published if t.amount < 0 and t.transaction_type != "unknown"]
+    total = -sum((t.amount for t in out), Decimal(0))
+    if not total:
+        return 0
+    marked = -sum(
+        (t.amount for t in out if unsure.intersection(t.classification.rule_ids)),
+        Decimal(0),
+    )
+    return int(marked * 100 // total)
+
+
+def progress(profile: Profile) -> str:
+    """Say how much money out is sorted, and how much of that is unsure."""
+    unsure = unsure_share(profile)
+    apart = f", {unsure}% of it unsure" if unsure else ""
+    return f"{money_out_sorted(profile)}% of money out is sorted{apart}."
 
 
 def shop_name(description: str) -> str:
