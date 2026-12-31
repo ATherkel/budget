@@ -14,7 +14,7 @@ from typing import Final, Literal
 from budget.profiles import Profile
 from budget.sorting.cards import detail_card, sorted_cards
 from budget.sorting.colour import heading, key
-from budget.sorting.disclosure import impact_lines, ineffective_reason
+from budget.sorting.disclosure import impact_lines, ineffective_lines
 from budget.sorting.grouping import UnknownGroup
 from budget.sorting.impact import Impact, assess
 from budget.sorting.menus import BACK, browse, choose, paged
@@ -281,15 +281,21 @@ def _shown(impact: Impact | None, group: UnknownGroup, draft: _Draft) -> bool:
     if not impact.matched & members:
         say(_unmatched(draft))
         return False
-    first = group.transactions[0].transaction_id
+    ids = [t.transaction_id for t in group.transactions]
     # A tie at one priority is broken by ranking the draft above it.
     way_out = (
         "Rank the draft above them with [5] Change priority, or cancel the draft."
-        if impact.after[first].review_kind == "rule-conflict"
+        if any(impact.after[t].review_kind == "rule-conflict" for t in ids)
         else "Cancel the draft, then skip the group with s or change those rules "
         "in rules.toml."
     )
-    say(f"CANNOT APPLY: {ineffective_reason(impact, first)} {way_out}")
+    first, *reasons = ineffective_lines(impact, ids)
+    if not reasons:
+        say(f"CANNOT APPLY: {first} {way_out}")
+        return False
+    say(f"CANNOT APPLY: {first}")
+    for line in (*reasons, way_out):
+        say(line)
     return False
 
 
