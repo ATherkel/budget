@@ -149,7 +149,8 @@ select {
 .timeline {
   position: relative;
   display: grid;
-  grid-template-rows: auto 1.5rem;
+  /* Months as tall as every other button (base.css), a press target of 44px. */
+  grid-template-rows: auto 2.75rem;
   column-gap: 2px;
   /* A sideways slide picks months; an upward one still scrolls the page. */
   touch-action: pan-y;
