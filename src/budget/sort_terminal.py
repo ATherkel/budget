@@ -17,6 +17,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
+from budget.sort_categories import numbered
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -172,13 +173,22 @@ def _sort(profile: Profile) -> None:
         group = found[0]
         number, total = len(skipped) + 1, len(skipped) + len(found)
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        answer = _answer(profile)
         if answer == "q":
             return
         if answer == "s":
             skipped.add(group.name.casefold())
         else:
             _answer_with_category(profile, group, answer)
+
+
+def _answer(profile: Profile) -> str:
+    """Ask about the group shown; `?` lists the categories and asks again."""
+    while True:
+        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        if answer != "?":
+            return answer
+        sys.stdout.write("".join(f"{n.line}\n" for n in numbered(profile)))
 
 
 def run_unsure(profile: Profile) -> None:
