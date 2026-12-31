@@ -7,16 +7,19 @@ are synthetic, imported and published through the real pipeline.
 """
 
 import unittest
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app, set_passphrase
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
+from budget.sort_answers import Draft, Impact, measure
 from tests.cli.commands import rebuild
 from tests.cli.test_sort_command import (
     Row,
@@ -218,3 +221,38 @@ class SortPageTests(unittest.TestCase):
 
         assert overview.attributes("sort-link").get("href") == "/sortering"
         assert sorting.attributes("overview-link").get("href") == "/"
+
+    def test_answers_whose_effect_changed_before_the_lock_write_nothing(
+        self,
+    ) -> None:
+        # Another command edits rules.toml right after the page measured the
+        # ticked answers, before the save takes the writer lock.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = read(signed_in.client.get("/sortering").text).hidden("publication")
+        rules = signed_in.profile.input_file("rules.toml")
+        edited = rules.read_text(encoding="utf-8") + (
+            '\n[[rule]]\nid = "r-vesterbro"\n'
+            'when.description_contains = "Vesterbro"\nthen.category = "household"\n'
+        )
+
+        def measured_then_edited(profile: Profile, drafts: Sequence[Draft]) -> Impact:
+            impact = measure(profile, drafts)
+            rules.write_text(edited, encoding="utf-8")
+            return impact
+
+        with mock.patch(
+            "budget.dashboard.features.sorting.measure", measured_then_edited
+        ):
+            saved = signed_in.client.post(
+                "/sortering",
+                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+            )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Listen er ændret, siden du åbnede den, så intet er gemt. "
+            "Her er den nye liste."
+        )
+        assert rules.read_text(encoding="utf-8") == edited
