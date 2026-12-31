@@ -406,7 +406,14 @@ def _parser() -> argparse.ArgumentParser:
     find.add_argument("text", help="case-insensitive text in the description")
     find.add_argument("--month", help="find transactions in YYYY-MM only")
     find.add_argument("--account", help="find transactions in one account only")
-    commands.add_parser("sort", help="answer the unknown transactions shop by shop")
+    sort = commands.add_parser(
+        "sort", help="answer the unknown transactions shop by shop"
+    )
+    sort.add_argument(
+        "--suggestions",
+        action="store_true",
+        help="only count the unknowns that past answers suggest a category for",
+    )
     suggest = commands.add_parser(
         "suggest-rules",
         help="summarize the bank's category labels and the transactions each covers",
