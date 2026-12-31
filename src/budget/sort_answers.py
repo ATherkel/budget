@@ -7,7 +7,7 @@ draft's rule to `rules.toml` under the writer lock and publishes Gold.
 """
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -125,10 +125,26 @@ def category_draft(profile: Profile, group: Group, category_id: str) -> Draft:
     Its ID is `r-sort-` and the shop name's slug, suffixed past the rule IDs
     `rules.toml` already holds. A category the taxonomy lacks is refused.
     """
+    return category_drafts(profile, [(group, category_id)])[0]
+
+
+def category_drafts(
+    profile: Profile, answers: Iterable[tuple[Group, str]]
+) -> tuple[Draft, ...]:
+    """Draft one rule for each group and the category it is answered with.
+
+    Each ID is suffixed past those `rules.toml` holds and those drafted before
+    it, so the drafts can be saved together.
+    """
     configuration = read_household_inputs(profile).configuration
-    if category_id not in configuration.taxonomy.categories:
-        raise UnknownCategoryError(category_id)
-    return _draft(group, category_id, configuration.rules)
+    taken = set(configuration.rules)
+    drafts: list[Draft] = []
+    for group, category_id in answers:
+        if category_id not in configuration.taxonomy.categories:
+            raise UnknownCategoryError(category_id)
+        drafts.append(_draft(group, category_id, taken))
+        taken.add(drafts[-1].rule_id)
+    return tuple(drafts)
 
 
 def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
@@ -178,15 +194,17 @@ def _published(profile: Profile) -> _Published:
     return _Published(transactions, currencies, _standing(transactions, allocations))
 
 
-def measure(profile: Profile, draft: Draft) -> Impact:
-    """Classify the current publication again with the draft's rule added.
+def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
+    """Classify the current publication again with the drafts' rules added.
 
-    A transaction outside the group whose standing would change is a change
-    to one already sorted.
+    The drafts' groups are measured as one. A transaction outside them whose
+    standing would change is a change to one already sorted.
     """
     household = read_household_inputs(profile)
     configuration = household.configuration
-    rules = MappingProxyType({**configuration.rules, draft.rule.rule_id: draft.rule})
+    rules = MappingProxyType(
+        {**configuration.rules, **{d.rule.rule_id: d.rule for d in drafts}}
+    )
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
     published = _published(profile)
@@ -197,7 +215,7 @@ def measure(profile: Profile, draft: Draft) -> Impact:
         household.log.gold,
     )
     after = _standing(classified.transactions, classified.allocations)
-    in_group = {t.transaction_id for t in draft.group.transactions}
+    in_group = {t.transaction_id for d in drafts for t in d.group.transactions}
     changed = tuple(
         Change(
             _shown(t, published.currencies),
@@ -277,11 +295,11 @@ class ImpactChangedError(Exception):
         super().__init__("What it does changed before it was saved, so nothing was.")
 
 
-def save(profile: Profile, draft: Draft, *, shown: Impact) -> Saved:
-    """Append the draft's rule to `rules.toml` and publish Gold from it.
+def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
+    """Append the drafts' rules to `rules.toml` and publish Gold from them.
 
-    `shown` is what the person saw the draft do. It is measured again under
-    the writer lock, and a draft that would now do something else is not
+    `shown` is what the person saw the drafts do. It is measured again under
+    the writer lock, and drafts that would now do something else are not
     written. If anything stops the publish, Ctrl+C included, `rules.toml`
     gets its old text back, so the file and Gold never disagree about the
     answer. Production then writes a backup set; one that fails leaves the
@@ -290,9 +308,9 @@ def save(profile: Profile, draft: Draft, *, shown: Impact) -> Saved:
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
-        if measure(lock.profile, draft) != shown:
+        if measure(lock.profile, drafts) != shown:
             raise ImpactChangedError
-        rebuilt = _publish_with(lock, draft)
+        rebuilt = _publish_with(lock, drafts)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
             return Saved(rebuilt, None)
         try:
@@ -301,13 +319,14 @@ def save(profile: Profile, draft: Draft, *, shown: Impact) -> Saved:
             raise SavedWithoutBackupError(error) from None
 
 
-def _publish_with(lock: WriterLock, draft: Draft) -> GoldRebuild:
-    """Append the draft's rule and publish, or put `rules.toml` back."""
+def _publish_with(lock: WriterLock, drafts: Sequence[Draft]) -> GoldRebuild:
+    """Append the drafts' rules and publish, or put `rules.toml` back."""
     path = lock.profile.input_file(RULES_FILE_NAME)
     before = path.read_bytes()
     text = before.decode("utf-8")
     separator = "\n" if text.endswith("\n") else "\n\n"
-    _replace(path, f"{text}{separator}{draft.text}".encode())
+    added = "\n".join(draft.text for draft in drafts)
+    _replace(path, f"{text}{separator}{added}".encode())
     try:
         inputs = read_household_inputs(lock.profile)
         return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)

@@ -57,7 +57,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         sys.stdout.write(f"{error}\n")
         return
     while True:
-        impact = measure(profile, draft)
+        impact = measure(profile, (draft,))
         _show(draft, impact)
         refusal = _refusal(impact)
         if refusal:
@@ -68,7 +68,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
             return
         try:
-            saved = save(profile, draft, shown=impact)
+            saved = save(profile, (draft,), shown=impact)
         except ImpactChangedError as error:
             sys.stdout.write(f"{error}\n")
             continue
