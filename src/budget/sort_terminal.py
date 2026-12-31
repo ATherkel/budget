@@ -17,7 +17,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
 )
-from budget.sort_categories import numbered
+from budget.sort_categories import category_for, numbered
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -179,7 +179,7 @@ def _sort(profile: Profile) -> None:
         if answer == "s":
             skipped.add(group.name.casefold())
         else:
-            _answer_with_category(profile, group, answer)
+            _answer_with_category(profile, group, category_for(profile, answer))
 
 
 def _answer(profile: Profile) -> str:
