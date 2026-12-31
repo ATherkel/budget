@@ -21,6 +21,7 @@ from tests.cli.pipelines import prepared
 from tests.importing.households import drop
 
 EXIT_OK = 0
+EXIT_REFUSED_ENVIRONMENT = 4
 _HEADER = '"Dato","Kategori","Underkategori","Tekst","Beløb","Saldo","Status","Afstemt"'
 OPENING_BALANCE = 1000
 
@@ -197,3 +198,16 @@ class ShowGroupsTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert snapshot(profile.inputs) == inputs_before
         assert current_publication(profile) == publication_before
+
+
+class RefusalTests(unittest.TestCase):
+    def test_sort_refuses_without_a_terminal_to_ask_at(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n", terminal=False)
+
+        assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+        assert stderr == "budget: budget sort asks questions, so run it at a terminal\n"
