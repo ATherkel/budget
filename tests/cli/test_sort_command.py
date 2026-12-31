@@ -141,3 +141,25 @@ class ShowGroupsTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 2 of 2: Café" in stdout.splitlines()
         assert stdout.endswith("No groups are left to sort.\n")
+
+    def test_one_shop_is_one_group_whatever_its_payment_words_and_numbers(
+        self,
+    ) -> None:
+        # Case, a terminal number, a date and the payment words differ per row.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Dankort-nota Netto 0412 28.02", -50),
+                ("02.03.2026", "NETTO 0412", -50),
+                ("03.03.2026", "Café", -45),
+                ("03.03.2026", "MobilePay Netto", -50),
+                ("04.03.2026", "Visa Netto", -50),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Group 1 of 2: Netto" in lines
+        assert "  4 transactions, 200.00 DKK out, 0.00 DKK in" in lines
