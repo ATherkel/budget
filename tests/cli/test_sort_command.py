@@ -612,3 +612,40 @@ class ProductionTests(unittest.TestCase):
         assert "the disk is full" in stderr
         assert stderr.endswith("Put that right, then run `budget backup`\n")
         assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
+
+
+class ChangedMeanwhileTests(unittest.TestCase):
+    def test_a_draft_whose_effect_changed_before_saving_writes_nothing(
+        self,
+    ) -> None:
+        # Between the draft and Save, another command sorts Netto as household,
+        # so the draft would now move a sorted transaction the person was
+        # never shown.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        meanwhile_rule = (
+            '[[rule]]\nid = "r-household"\n'
+            'when.description_contains = "Netto"\nthen.category = "household"\n'
+        )
+
+        def sort_netto_as_household() -> None:
+            rules = profile.input_file("rules.toml")
+            text = rules.read_text(encoding="utf-8")
+            rules.write_text(f"{text}\n{meanwhile_rule}", encoding="utf-8")
+            rebuilt = rebuild(profile_file)
+            assert rebuilt[0] == EXIT_OK, rebuilt
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="groceries\n1\nq\nq\n",
+            meanwhile={1: sort_netto_as_household},
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "What it does changed before it was saved, so nothing was." in lines
+        assert lines.count('Draft: text contains "Netto" -> groceries') == 2
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-household"]
