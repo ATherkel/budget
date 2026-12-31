@@ -260,3 +260,19 @@ class SaveTests(unittest.TestCase):
         ]
         assert current_publication(profile) == publication_before + 1
         assert check(profile_file)[0] == EXIT_OK
+
+    def test_cancelling_a_draft_writes_nothing_and_asks_the_group_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines().count("Group 1 of 2: Netto") == 2
+        assert snapshot(profile.inputs) == inputs_before
