@@ -98,6 +98,22 @@ CHANGED = (
 BUSY = "Budget gemmer noget andet lige nu, så intet er gemt. Prøv igen om lidt."
 
 
+class WouldMoveSortedError(Exception):
+    """The ticked answers would also move transactions that are sorted already.
+
+    The terminal asks about such a change; the page has no room to, so it
+    saves nothing.
+    """
+
+    def __init__(self, count: int) -> None:
+        """Say how many would move, and what to do instead."""
+        noun = "sorteret postering" if count == 1 else "sorterede posteringer"
+        super().__init__(
+            f"Svarene ville også ændre {count} {noun}, så intet er gemt. "
+            "Fjern fluebenet, eller sortér med budget sort på pc'en."
+        )
+
+
 def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
     """Save the suggested category of each ticked group, in one publish."""
     answers = [
@@ -106,7 +122,10 @@ def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
         if item.group.name in ticked and (suggestion := item.suggestion) is not None
     ]
     drafts = category_drafts(profile, answers)
-    save(profile, drafts, shown=measure(profile, drafts))
+    impact = measure(profile, drafts)
+    if impact.changed:
+        raise WouldMoveSortedError(len(impact.changed))
+    save(profile, drafts, shown=impact)
 
 
 def _register(dashboard: Dashboard) -> None:
@@ -140,6 +159,8 @@ def _register(dashboard: Dashboard) -> None:
                 save_ticked(dashboard.profile, answer or [])
             except WriterLockHeldError:
                 return refused(BUSY)
+            except WouldMoveSortedError as error:
+                return refused(str(error))
             return RedirectResponse("/sortering", status_code=303)
 
         return dashboard.for_reader(request, saved)
