@@ -369,3 +369,32 @@ class SaveTests(unittest.TestCase):
             "r-sort-netto",
         ]
         assert stdout.endswith("No groups are left to sort.\n")
+
+    def test_a_draft_that_would_unsort_a_transaction_cannot_be_saved(self) -> None:
+        # The new rule ties at priority 0 with a rule that files the big Netto
+        # elsewhere, and a tie leaves a transaction unknown.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -500), ("02.03.2026", "Netto", -100)),
+            rules=(
+                '[[rule]]\nid = "r-big-netto"\n'
+                'when.description_contains = "Netto"\n'
+                'when.amount_max = "-300.00"\nthen.category = "household"\n'
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert (
+            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> unknown"
+            in lines
+        )
+        assert (
+            "It would leave 1 sorted transaction unknown, so it can't be saved."
+            in lines
+        )
+        assert snapshot(profile.inputs) == inputs_before
