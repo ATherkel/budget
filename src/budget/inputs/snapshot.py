@@ -111,6 +111,7 @@ def _canonical_when(when: RuleConditions) -> dict[str, object]:
     return _set(
         {
             "account": when.account,
+            "description_normalized": when.description_normalized,
             "description_contains": _any_of(when.folded_contains),
             "description_starts_with": _any_of(when.folded_starts_with),
             "description_regex": _any_of(when.description_regex),

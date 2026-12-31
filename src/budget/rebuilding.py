@@ -361,7 +361,7 @@ class PipelineRebuild:
     silver_reviews: SilverReviews = SilverReviews()
 
 
-def _recipe(
+def gold_recipe(
     profile: Profile, provenance: SilverProvenance, household: HouseholdInputs
 ) -> Recipe:
     """Name every input a build from Silver and the household's files reads.
@@ -415,7 +415,7 @@ def _plan_gold(
         silver.provenance.currencies,
         household.configuration.accounts,
     )
-    recipe = _recipe(profile, silver.provenance, household)
+    recipe = gold_recipe(profile, silver.provenance, household)
     with GoldStore(profile) as gold:
         current = gold.current()
         if current is not None and gold.recipe(current.publication_id) == recipe:

@@ -144,6 +144,9 @@ from budget.reviewing import (
 )
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
+from budget.sorting import sort
+from budget.sorting.saving import BackupInterrupted
+from budget.sorting.state import SortRefusedError
 from budget.suggesting import (
     RULES_DRAFT_NAME,
     TAXONOMY_DRAFT_NAME,
@@ -397,6 +400,7 @@ def _parser() -> argparse.ArgumentParser:
     find.add_argument("text", help="case-insensitive text in the description")
     find.add_argument("--month", help="find transactions in YYYY-MM only")
     find.add_argument("--account", help="find transactions in one account only")
+    commands.add_parser("sort", help="classify unknown transactions in current Gold")
     suggest = commands.add_parser(
         "suggest-rules",
         help="summarize the bank's category labels and the transactions each covers",
@@ -1107,7 +1111,10 @@ def _run(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
         return _status(profile)
     if arguments.command == "check":
         return _check(profile)
-    _dispatch(profile, arguments)
+    if arguments.command == "sort":
+        sort(profile, environ)
+    else:
+        _dispatch(profile, arguments)
     return EXIT_OK
 
 
@@ -1138,6 +1145,20 @@ def _refuse(error: Exception, status: int) -> int:
 
 
 def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
+    """Keep terminal interruptions out of the traceback unless debugging."""
+    try:
+        return _main(argv, environ=environ)
+    except KeyboardInterrupt as error:
+        if environ.get("BUDGET_DEBUG") == "1":
+            raise
+        note = " Previously saved answers remain." if "sort" in argv else ""
+        if isinstance(error, BackupInterrupted):
+            note += " Answer published. Backup unconfirmed. Run budget backup."
+        sys.stderr.write(f"budget: interrupted.{note}\n")
+        return 130
+
+
+def _main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
     """Run one command and return its exit status.
 
     A refusal is reported on stderr with its exit status. Anything else
@@ -1172,6 +1193,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         return _refuse(error, EXIT_REFUSED_INPUT)
     except (
         NoProfileSelectedError,
+        SortRefusedError,
         UncommittedCodeError,
         CatchUpCodeRefusedError,
         IncompatibleSilverProvenanceError,
