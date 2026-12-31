@@ -10,6 +10,7 @@ from budget.sort_answers import (
     UnknownCategoryError,
     category_draft,
     measure,
+    require_saving_allowed,
     save,
 )
 from budget.sorting import Group, groups, money_out_sorted
@@ -126,6 +127,7 @@ def run(profile: Profile) -> None:
     """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
+    require_saving_allowed(profile)
     try:
         _sort(profile)
     except _EndOfInputError:

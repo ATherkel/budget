@@ -14,6 +14,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
+from budget.backups import require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.gold import (
     ClassificationReviewItem,
@@ -25,7 +26,7 @@ from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs.rules import AssignCategory, Rule, RuleConditions
 from budget.locking import writer_lock
-from budget.profiles import RULES_FILE_NAME, Profile
+from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
 from budget.rebuilding import (
     GoldRebuild,
     read_household_inputs,
@@ -232,6 +233,16 @@ def _shown(
         currency=currencies[transaction.account_id],
         description=transaction.description,
     )
+
+
+def require_saving_allowed(profile: Profile) -> None:
+    """Refuse now what would stop the first save after its publish.
+
+    Production backs up after every save, so a backup that is not allowed is
+    refused before the first question, not after an answer is published.
+    """
+    if profile.name == PRODUCTION_PROFILE_NAME:
+        require_backup_allowed(profile)
 
 
 def save(profile: Profile, draft: Draft) -> GoldRebuild:
