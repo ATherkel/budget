@@ -9,12 +9,20 @@ import tomllib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from budget.profiles import load_profile_file
 from tests.cli.commands import sort
-from tests.cli.test_sort_command import export, published_household, rules_in
+from tests.cli.test_sort_command import (
+    current_publication,
+    export,
+    published_household,
+    rules_in,
+    snapshot,
+)
 
 EXIT_OK = 0
+EXIT_INTERRUPTED = 130
 PROMPT = "[s] skip  [q] quit, or a category ID: "
 
 
@@ -157,3 +165,25 @@ class NewCategoryTests(unittest.TestCase):
                 "then": {"category": "coffee"},
             }
         ]
+
+    def test_ctrl_c_while_saving_a_new_category_puts_both_files_back(
+        self,
+    ) -> None:
+        # Ctrl+C lands while Gold is being published, after taxonomy.toml
+        # and rules.toml have both been written.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Baresso", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        with mock.patch(
+            "budget.sort_answers.rebuild_from_gold", side_effect=KeyboardInterrupt
+        ):
+            status, _, _ = sort(profile_file, typed="n\nCoffee\nfood\n1\n")
+
+        assert status == EXIT_INTERRUPTED
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before
