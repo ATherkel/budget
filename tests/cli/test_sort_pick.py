@@ -67,3 +67,22 @@ class CategoryNumberTests(unittest.TestCase):
             "No category has number 3; ? lists them.",
             f"{PROMPT}q",
         ]
+
+    def test_a_search_shows_the_matching_categories_by_their_list_numbers(
+        self,
+    ) -> None:
+        # "/hold" matches Household alone; its number is its place in the
+        # whole list, 002, not 1 for the first match.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="/hold\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{PROMPT}/hold") + 1 :][:2] == [
+            "[002] Household (household)",
+            f"{PROMPT}q",
+        ]
