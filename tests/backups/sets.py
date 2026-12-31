@@ -8,7 +8,7 @@ a WAL or shared-memory file into the set.
 import json
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from hashlib import sha256
@@ -76,7 +76,7 @@ def checksum(path: Path) -> dict[str, object]:
 
 
 @contextmanager
-def damaged_rereads(folder: Path, name: str) -> Iterator[None]:
+def damaged_rereads(folder: Path, name: str) -> Generator[None]:
     """Make every read of a file after its first return one changed byte.
 
     It stands for a copy the disk got wrong: the first read is the one a

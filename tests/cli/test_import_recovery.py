@@ -12,7 +12,7 @@ explicit environment, and every account, date and amount is synthetic.
 import json
 import sqlite3
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
@@ -76,7 +76,7 @@ def _nothing_stored(profile: Profile, source: Path) -> None:
 
 
 @contextmanager
-def _gold_refuses_after_the_files_are_stored() -> Iterator[None]:
+def _gold_refuses_after_the_files_are_stored() -> Generator[None]:
     """Make the rebuild after the Bronze writes refuse, as a Gold refusal would.
 
     The household's files are read once, before the first write, so nothing a
@@ -108,7 +108,7 @@ def _sqlite_error(message: str, code: int) -> sqlite3.OperationalError:
 
 
 @contextmanager
-def _fail_first_gold_open_after(source: Path, failure: Exception) -> Iterator[None]:
+def _fail_first_gold_open_after(source: Path, failure: Exception) -> Generator[None]:
     """Fail the rebuild at SQLite's connection boundary after Bronze consumes a file."""
     real_connect = cast("Callable[..., sqlite3.Connection]", sqlite3.connect)
     injected = False
