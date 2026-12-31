@@ -68,7 +68,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     if refusal:
         sys.stdout.write(f"{refusal}, so it can't be saved.\n")
         return
-    if input("[1] Save  [2] Cancel: ").strip() != "1":
+    if _ask("[1] Save  [2] Cancel: ") != "1":
         return
     if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
         return
@@ -103,7 +103,19 @@ def _changes(impact: Impact) -> str:
 
 def _yes(prompt: str) -> bool:
     """Ask a yes-or-no question whose answer is no unless `y` is typed."""
-    return input(prompt).strip().casefold() in {"y", "yes"}
+    return _ask(prompt) in {"y", "yes"}
+
+
+class _EndOfInputError(Exception):
+    """The person ended the input, which quits as `q` does."""
+
+
+def _ask(prompt: str) -> str:
+    """Read one answer, stripped and folded; the end of input quits."""
+    try:
+        return input(prompt).strip().casefold()
+    except EOFError:
+        raise _EndOfInputError from None
 
 
 def run(profile: Profile) -> None:
@@ -114,6 +126,14 @@ def run(profile: Profile) -> None:
     """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
+    try:
+        _sort(profile)
+    except _EndOfInputError:
+        sys.stdout.write("\n")
+
+
+def _sort(profile: Profile) -> None:
+    """Ask about each group in turn until none is left or the person quits."""
     skipped: set[str] = set()
     while True:
         found = [g for g in groups(profile) if g.name.casefold() not in skipped]
@@ -123,7 +143,7 @@ def run(profile: Profile) -> None:
         group = found[0]
         number, total = len(skipped) + 1, len(skipped) + len(found)
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = input("[s] skip  [q] quit, or a category ID: ").strip().casefold()
+        answer = _ask("[s] skip  [q] quit, or a category ID: ")
         if answer == "q":
             return
         if answer == "s":
