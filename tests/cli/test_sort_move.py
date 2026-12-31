@@ -14,7 +14,7 @@ from tests.cli.commands import sort
 from tests.cli.test_sort_command import export, published_household, snapshot
 
 EXIT_OK = 0
-GROUP_PROMPT = "[s] skip  [q] quit, or a category ID: "
+GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
 SAVE_MENU = "[1] Save  [2] Cancel  [3] Not sure  [b] back: "
 
 
@@ -63,3 +63,19 @@ class BackTests(unittest.TestCase):
         assert question in lines
         assert lines[lines.index(question) + 1 :].count(f"{SAVE_MENU}2") == 1
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_b_at_the_group_question_shows_the_skipped_group_again(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="s\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        headings = [line for line in stdout.splitlines() if line.startswith("Group ")]
+        assert headings == [
+            "Group 1 of 2: Netto",
+            "Group 2 of 2: Café",
+            "Group 1 of 2: Netto",
+        ]
