@@ -4,6 +4,9 @@
 <section class="sort-layout" aria-labelledby="sort-heading">
   <p class="eyebrow">Ukendte posteringer</p>
   <h1 id="sort-heading">Sortér</h1>
+  {% for notice in notices %}
+  <p id="sort-notice" class="notice notice--error" role="alert">{{ notice }}</p>
+  {% endfor %}
   <p id="sort-progress" class="lede">{{ sort.progress }}</p>
   <form method="post" action="/sortering" class="stack">
     <input type="hidden" name="publication" value="{{ sort.publication_id }}">

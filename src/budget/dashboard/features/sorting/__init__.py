@@ -89,6 +89,11 @@ def _unsuggested(count: int) -> str:
     return f"{count} grupper uden forslag. Sortér dem med budget sort på pc'en."
 
 
+CHANGED = (
+    "Listen er ændret, siden du åbnede den, så intet er gemt. Her er den nye liste."
+)
+
+
 def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
     """Save the suggested category of each ticked group, in one publish."""
     answers = [
@@ -108,14 +113,25 @@ def _register(dashboard: Dashboard) -> None:
     def sorting(request: Request) -> Response:
         return dashboard.for_reader(
             request,
-            lambda: HTMLResponse(page.render(sort=sort_page(dashboard.profile))),
+            lambda: HTMLResponse(
+                page.render(sort=sort_page(dashboard.profile), notices=())
+            ),
         )
+
+    def refused(notice: str) -> Response:
+        """Show the list again as it stands now, with why nothing was saved."""
+        shown = page.render(sort=sort_page(dashboard.profile), notices=(notice,))
+        return HTMLResponse(shown, status_code=409)
 
     @dashboard.app.post("/sortering")
     def save_sorting(
-        request: Request, answer: Annotated[list[str] | None, Form()] = None
+        request: Request,
+        publication: Annotated[int, Form()],
+        answer: Annotated[list[str] | None, Form()] = None,
     ) -> Response:
         def saved() -> Response:
+            if publication != sort_page(dashboard.profile).publication_id:
+                return refused(CHANGED)
             save_ticked(dashboard.profile, answer or [])
             return RedirectResponse("/sortering", status_code=303)
 
