@@ -150,6 +150,12 @@ It never says a month adds up.
 | “Går ikke op (±N kr.)” | a residual is nonzero |
 | “Ingen fundne forskelle” | otherwise |
 
+Under “Transaktionstyper”, “Kontrol” shows Ukategoriseret, Reguleringer and
+Overførsler on the selected accounts, each with “Ind” and “Ud” apart and its
+observed count as “Antal”, then the Transfer pairing: paired versus one-sided
+legs. A missing amount or count reads “Ukendt”. The page says a Transfer
+counts twice when both its accounts are selected.
+
 Both modes retain access to the basic trust explanation.
 
 ## Data Trust Display
