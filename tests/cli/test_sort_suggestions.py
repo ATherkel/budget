@@ -66,3 +66,33 @@ class SuggestionCountTests(unittest.TestCase):
             "  Suggested, 90% or more agree: 1 transaction, 80.00 DKK out, 0.00 DKK in",
             "  No suggestion: 1 transaction, 45.00 DKK out, 0.00 DKK in",
         ]
+
+    def test_the_share_of_past_matches_that_agree_sets_the_tier(self) -> None:
+        # "Netto" was sorted three times as groceries and once as household:
+        # 3 of 4 agree, 75%.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto Aarhus", -100),
+                ("01.03.2026", "Netto Aarhus", -50),
+                ("02.03.2026", "Netto Aarhus", -60),
+                ("02.03.2026", "Netto Køge", -30),
+                ("03.03.2026", "Netto Vesterbro", -80),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-aarhus"\n'
+                'when.description_contains = "Netto Aarhus"\n'
+                'then.category = "groceries"\n\n'
+                '[[rule]]\nid = "r-koge"\n'
+                'when.description_contains = "Netto Køge"\n'
+                'then.category = "household"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[1:3] == [
+            "  Suggested, 90% or more agree: 0 transactions, 0.00 DKK out, 0.00 DKK in",
+            "  Suggested, 70% to 89% agree: 1 transaction, 80.00 DKK out, 0.00 DKK in",
+        ]
