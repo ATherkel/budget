@@ -106,3 +106,26 @@ class ShowGroupsTests(unittest.TestCase):
         assert "Group 1 of 2: Café" in lines
         assert "  2 transactions, 90.00 DKK out, 0.00 DKK in" in lines
         assert "Netto" not in stdout
+
+    def test_a_group_shows_its_three_newest_transactions_as_examples(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -10),
+                ("02.03.2026", "Netto", -20),
+                ("03.03.2026", "Netto", -30),
+                ("04.03.2026", "Netto", -40),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        heading = lines.index("Group 1 of 1: Netto")
+        assert lines[heading + 2 : heading + 5] == [
+            "    04-03-2026  joint-current  -40.00 DKK  Netto",
+            "    03-03-2026  joint-current  -30.00 DKK  Netto",
+            "    02-03-2026  joint-current  -20.00 DKK  Netto",
+        ]
+        assert "01-03-2026" not in stdout
