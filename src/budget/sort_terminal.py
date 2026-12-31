@@ -6,7 +6,9 @@ import sys
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
+    Draft,
     Impact,
+    ImpactChangedError,
     UnknownCategoryError,
     category_draft,
     measure,
@@ -54,7 +56,33 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     except UnknownCategoryError as error:
         sys.stdout.write(f"{error}\n")
         return
-    impact = measure(profile, draft)
+    while True:
+        impact = measure(profile, draft)
+        _show(draft, impact)
+        refusal = _refusal(impact)
+        if refusal:
+            sys.stdout.write(f"{refusal}, so it can't be saved.\n")
+            return
+        if _ask("[1] Save  [2] Cancel: ") != "1":
+            return
+        if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
+            return
+        try:
+            saved = save(profile, draft, shown=impact)
+        except ImpactChangedError as error:
+            sys.stdout.write(f"{error}\n")
+            continue
+        sys.stdout.write(
+            f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n"
+        )
+        if saved.backup is not None:
+            sys.stdout.write(f"Backup set {saved.backup.name} written\n")
+        return
+
+
+def _show(draft: Draft, impact: Impact) -> None:
+    """Write the draft and what it would do."""
+    group, category_id = draft.group, draft.category_id
     sys.stdout.write(
         f'\nDraft: text contains "{group.name}" -> {category_id}\n'
         f"  Sorts {impact.sorted_in_group} of the group's "
@@ -65,18 +93,6 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         )
         + _changes(impact)
     )
-    refusal = _refusal(impact)
-    if refusal:
-        sys.stdout.write(f"{refusal}, so it can't be saved.\n")
-        return
-    if _ask("[1] Save  [2] Cancel: ") != "1":
-        return
-    if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
-        return
-    saved = save(profile, draft)
-    sys.stdout.write(f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n")
-    if saved.backup is not None:
-        sys.stdout.write(f"Backup set {saved.backup.name} written\n")
 
 
 def _refusal(impact: Impact) -> str:

@@ -269,17 +269,29 @@ class Saved:
     backup: BackupSet | None
 
 
-def save(profile: Profile, draft: Draft) -> Saved:
+class ImpactChangedError(Exception):
+    """Another command changed what the draft would do since it was shown."""
+
+    def __init__(self) -> None:
+        """Say that nothing was written."""
+        super().__init__("What it does changed before it was saved, so nothing was.")
+
+
+def save(profile: Profile, draft: Draft, *, shown: Impact) -> Saved:
     """Append the draft's rule to `rules.toml` and publish Gold from it.
 
-    If anything stops the publish, Ctrl+C included, `rules.toml` gets its
-    old text back, so the file and Gold never disagree about the answer.
-    Production then writes a backup set; one that fails leaves the answer
-    published and says so.
+    `shown` is what the person saw the draft do. It is measured again under
+    the writer lock, and a draft that would now do something else is not
+    written. If anything stops the publish, Ctrl+C included, `rules.toml`
+    gets its old text back, so the file and Gold never disagree about the
+    answer. Production then writes a backup set; one that fails leaves the
+    answer published and says so.
     """
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
+        if measure(lock.profile, draft) != shown:
+            raise ImpactChangedError
         rebuilt = _publish_with(lock, draft)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
             return Saved(rebuilt, None)
