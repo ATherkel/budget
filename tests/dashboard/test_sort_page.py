@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from budget.dashboard import create_app, set_passphrase
 from budget.profiles import Profile, load_profile_file
+from tests.cli.commands import rebuild
 from tests.cli.test_sort_command import (
     Row,
     current_publication,
@@ -38,6 +39,7 @@ class Phone:
 
     client: TestClient
     profile: Profile
+    profile_file: Path
 
 
 def phone(folder: Path, *rows: Row, rules: str = AARHUS_IS_GROCERIES) -> Phone:
@@ -52,7 +54,7 @@ def phone(folder: Path, *rows: Row, rules: str = AARHUS_IS_GROCERIES) -> Phone:
         create_app(profile, clock=lambda: datetime.now(UTC)), follow_redirects=False
     )
     assert client.post("/login", data={"passphrase": PHRASE}).status_code == 303
-    return Phone(client, profile)
+    return Phone(client, profile, profile_file)
 
 
 # Two sorted Netto Aarhus rows point "Netto" to groceries; the café shares no
@@ -113,3 +115,31 @@ class SortPageTests(unittest.TestCase):
         page = read(signed_in.client.get("/sortering").text)
         assert page.text_of("sort-progress") == "66 % af pengene ud er sorteret."
         assert page.choices("answer") == {"Føtex"}
+
+    def test_a_list_from_an_older_publication_writes_nothing(self) -> None:
+        # Between opening the page and saving it, another command publishes.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = read(signed_in.client.get("/sortering").text).hidden("publication")
+        rules = signed_in.profile.input_file("rules.toml")
+        rules.write_text(
+            rules.read_text(encoding="utf-8") + '\n[[rule]]\nid = "r-cafe"\n'
+            'when.description_contains = "Café"\nthen.category = "household"\n',
+            encoding="utf-8",
+        )
+        assert rebuild(signed_in.profile_file)[0] == 0
+        rules_before = rules_in(signed_in.profile)
+
+        saved = signed_in.client.post(
+            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+        )
+
+        assert saved.status_code == 409
+        page = read(saved.text)
+        assert page.text_of("sort-notice") == (
+            "Listen er ændret, siden du åbnede den, så intet er gemt. "
+            "Her er den nye liste."
+        )
+        assert page.hidden("publication") == str(current_publication(signed_in.profile))
+        assert rules_in(signed_in.profile) == rules_before
