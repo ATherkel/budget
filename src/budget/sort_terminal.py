@@ -12,7 +12,7 @@ from budget.sort_answers import (
     measure,
     save,
 )
-from budget.sorting import Group, groups
+from budget.sorting import Group, groups, money_out_sorted
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -73,6 +73,7 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
         return
     save(profile, draft)
+    sys.stdout.write(f"Saved. {money_out_sorted(profile)}% of money out is sorted.\n")
 
 
 def _refusal(impact: Impact) -> str:

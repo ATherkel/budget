@@ -81,6 +81,29 @@ def unknown_transactions(profile: Profile) -> tuple[SortTransaction, ...]:
     )
 
 
+def money_out_sorted(profile: Profile) -> int:
+    """Return the whole percent of money out the publication sorts, rounded down.
+
+    Rounding down keeps 100% for when nothing is left: one unknown krone in
+    a thousand still shows 99%.
+    """
+    with GoldStore(profile, read_only=True) as store:
+        publication = store.current()
+        if publication is None:
+            raise NothingPublishedError
+        published = store.open(publication.publication_id).transactions(
+            start_date=date.min, end_date=date.max, account_ids=None
+        )
+    out = [t for t in published if t.amount < 0]
+    total = -sum((t.amount for t in out), Decimal(0))
+    if not total:
+        return 100
+    unsorted = -sum(
+        (t.amount for t in out if t.transaction_type == "unknown"), Decimal(0)
+    )
+    return int((total - unsorted) * 100 // total)
+
+
 def shop_name(description: str) -> str:
     """Return the shop a description names, without payment words or numbers.
 
