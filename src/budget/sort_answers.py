@@ -139,6 +139,15 @@ def category_draft(profile: Profile, group: Group, category_id: str) -> Draft:
     return category_drafts(profile, [(group, category_id)])[0]
 
 
+def transfer_draft(profile: Profile, group: Group) -> Draft:
+    """Draft the rule that claims the group's texts as one side of a transfer.
+
+    A claim sorts nothing until its other side is imported and paired.
+    """
+    taken = read_household_inputs(profile).configuration.rules
+    return _draft(group, ClaimTransfer(), taken)
+
+
 def category_drafts(
     profile: Profile, answers: Iterable[tuple[Group, str]]
 ) -> tuple[Draft, ...]:
@@ -153,18 +162,20 @@ def category_drafts(
     for group, category_id in answers:
         if category_id not in configuration.taxonomy.categories:
             raise UnknownCategoryError(category_id)
-        drafts.append(_draft(group, category_id, taken))
+        drafts.append(_draft(group, AssignCategory(category_id), taken))
         taken.add(drafts[-1].rule_id)
     return tuple(drafts)
 
 
-def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
+def _draft(
+    group: Group, then: AssignCategory | ClaimTransfer, taken: Collection[str]
+) -> Draft:
     """Draft the group's rule under an ID that none of `taken` holds."""
     wanted = f"r-sort-{slug(group.name)}"
     rule_id, number = wanted, 2
     while rule_id in taken:
         rule_id, number = f"{wanted}-{number}", number + 1
-    return Draft(group, rule_id, group.name, AssignCategory(category_id))
+    return Draft(group, rule_id, group.name, then)
 
 
 @dataclass(frozen=True)

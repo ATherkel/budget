@@ -16,6 +16,7 @@ from budget.sort_answers import (
     measure,
     require_saving_allowed,
     save,
+    transfer_draft,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
 from budget.sort_unsure import (
@@ -66,10 +67,15 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
     except UnknownCategoryError as error:
         sys.stdout.write(f"{error}\n")
         return
+    _answer_with(profile, draft)
+
+
+def _answer_with(profile: Profile, draft: Draft) -> None:
+    """Show what the draft would do, and save it if asked."""
     while True:
         impact = measure(profile, (draft,))
         _show(draft, impact)
-        refusal = _refusal(impact)
+        refusal = _refusal(draft, impact)
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return
@@ -105,13 +111,16 @@ def _show(draft: Draft, impact: Impact) -> None:
     )
 
 
-def _refusal(impact: Impact) -> str:
-    """Say why a draft cannot be saved, or return nothing when it can."""
+def _refusal(draft: Draft, impact: Impact) -> str:
+    """Say why a draft cannot be saved, or return nothing when it can.
+
+    A transfer claim may sort none of its group: it waits for its pair.
+    """
     unsorted = sum(change.after == "unknown" for change in impact.changed)
     if unsorted:
         noun = "transaction" if unsorted == 1 else "transactions"
         return f"It would leave {unsorted} sorted {noun} unknown"
-    if not impact.sorted_in_group:
+    if not impact.sorted_in_group and not isinstance(draft.then, ClaimTransfer):
         return "It sorts none of the group"
     return ""
 
@@ -178,6 +187,8 @@ def _sort(profile: Profile) -> None:
             return
         if answer == "s":
             skipped.add(group.name.casefold())
+        elif answer == "t":
+            _answer_with(profile, transfer_draft(profile, group))
         else:
             _answer_with_category(profile, group, answer)
 
