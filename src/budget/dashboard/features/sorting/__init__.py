@@ -18,7 +18,12 @@ from budget.dashboard.features import Dashboard, Feature
 from budget.gold.store import GoldStore
 from budget.locking import WriterLockHeldError
 from budget.profiles import Profile
-from budget.sort_answers import category_drafts, measure, save
+from budget.sort_answers import (
+    ImpactChangedError,
+    category_drafts,
+    measure,
+    save,
+)
 from budget.sort_suggestions import Suggestion, group_suggestions
 from budget.sorting import Group, money_out_sorted
 
@@ -157,6 +162,8 @@ def _register(dashboard: Dashboard) -> None:
                 return refused(CHANGED)
             try:
                 save_ticked(dashboard.profile, answer or [])
+            except ImpactChangedError:
+                return refused(CHANGED)
             except WriterLockHeldError:
                 return refused(BUSY)
             except WouldMoveSortedError as error:
