@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
@@ -234,13 +235,29 @@ def _shown(
 
 
 def save(profile: Profile, draft: Draft) -> GoldRebuild:
-    """Append the draft's rule to `rules.toml` and publish Gold from it."""
+    """Append the draft's rule to `rules.toml` and publish Gold from it.
+
+    If anything stops the publish, Ctrl+C included, `rules.toml` gets its
+    old text back, so the file and Gold never disagree about the answer.
+    """
     with writer_lock(profile) as lock:
         require_committed_code(lock.profile)
         require_stores(lock.profile)
         path = lock.profile.input_file(RULES_FILE_NAME)
-        text = path.read_text(encoding="utf-8")
+        before = path.read_bytes()
+        text = before.decode("utf-8")
         separator = "\n" if text.endswith("\n") else "\n\n"
-        path.write_text(f"{text}{separator}{draft.text}", encoding="utf-8")
-        inputs = read_household_inputs(lock.profile)
-        return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
+        _replace(path, f"{text}{separator}{draft.text}".encode())
+        try:
+            inputs = read_household_inputs(lock.profile)
+            return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
+        except BaseException:
+            _replace(path, before)
+            raise
+
+
+def _replace(path: Path, content: bytes) -> None:
+    """Write `content` beside `path`, then put it in its place in one step."""
+    written = path.with_name(f"{path.name}.sorting")
+    written.write_bytes(content)
+    written.replace(path)
