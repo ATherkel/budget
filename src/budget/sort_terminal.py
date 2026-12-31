@@ -59,6 +59,13 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n" + _changes(impact)
     )
+    unsorted = sum(change.after == "unknown" for change in impact.changed)
+    if unsorted:
+        noun = "transaction" if unsorted == 1 else "transactions"
+        sys.stdout.write(
+            f"It would leave {unsorted} sorted {noun} unknown, so it can't be saved.\n"
+        )
+        return
     if input("[1] Save  [2] Cancel: ").strip() != "1":
         return
     if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
