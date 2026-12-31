@@ -2,6 +2,7 @@
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
 import sys
+from dataclasses import replace
 
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
@@ -63,8 +64,10 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return
-        if _ask("[1] Save  [2] Cancel: ") != "1":
+        choice = _ask("[1] Save  [2] Cancel  [3] Not sure: ")
+        if choice not in {"1", "3"}:
             return
+        draft = replace(draft, unsure=choice == "3")
         if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
             return
         try:

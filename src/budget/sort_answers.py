@@ -51,6 +51,8 @@ class Draft:
     rule_id: str
     contains: str
     category_id: str
+    # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
+    unsure: bool = False
 
     @property
     def rule(self) -> Rule:
@@ -60,6 +62,7 @@ class Draft:
             priority=0,
             when=RuleConditions(description_contains=(self.contains,)),
             then=AssignCategory(self.category_id),
+            unsure=self.unsure,
         )
 
     @property
@@ -68,7 +71,8 @@ class Draft:
         return (
             "[[rule]]\n"
             f"id = {toml_string(self.rule_id)}\n"
-            f"when.description_contains = {toml_string(self.contains)}\n"
+            + ("unsure = true\n" if self.unsure else "")
+            + f"when.description_contains = {toml_string(self.contains)}\n"
             f"then.category = {toml_string(self.category_id)}\n"
         )
 
