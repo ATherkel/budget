@@ -122,3 +122,26 @@ class SuggestionCountTests(unittest.TestCase):
             "  Suggested, 90% or more agree: 1 transaction, 70.00 DKK out, 0.00 DKK in",
             "  No suggestion: 1 transaction, 45.00 DKK out, 0.00 DKK in",
         ]
+
+    def test_transactions_without_bank_labels_suggest_nothing_to_each_other(
+        self,
+    ) -> None:
+        # Neither row has a bank label, so having none is not a likeness.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Irma", -100, "", ""),
+                ("02.03.2026", "Føtex", -70, "", ""),
+            ),
+            rules=(
+                '[[rule]]\nid = "r-irma"\n'
+                'when.description_contains = "Irma"\nthen.category = "groceries"\n'
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, "--suggestions", terminal=False)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert stdout.splitlines()[4:] == [
+            "  No suggestion: 1 transaction, 70.00 DKK out, 0.00 DKK in",
+        ]
