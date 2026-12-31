@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
+from unittest import mock
 
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
@@ -518,3 +519,25 @@ class InterruptTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Netto" in stdout.splitlines()
+
+    def test_ctrl_c_during_a_save_leaves_the_inputs_and_gold_as_before(
+        self,
+    ) -> None:
+        # Ctrl+C lands while Gold is being published, after rules.toml has
+        # its new rule: the only moment the two could disagree.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        with mock.patch(
+            "budget.sort_answers.rebuild_from_gold", side_effect=KeyboardInterrupt
+        ):
+            status, _, _ = sort(profile_file, typed="groceries\n1\n")
+
+        assert status == EXIT_INTERRUPTED
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before
