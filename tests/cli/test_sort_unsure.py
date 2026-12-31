@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from budget.profiles import load_profile_file
 from tests.cli.commands import check, sort
-from tests.cli.test_sort_command import export, published_household
+from tests.cli.test_sort_command import export, published_household, rules_in
 
 EXIT_OK = 0
 NETTO_UNSURE = (
@@ -31,3 +32,23 @@ class UnsureRuleTests(unittest.TestCase):
 
         assert (status, check(profile_file)[0]) == (EXIT_OK, EXIT_OK)
         assert stdout == "\nNo groups are left to sort.\n"
+
+    def test_an_answer_saved_as_not_sure_writes_an_unsure_rule(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+        profile = load_profile_file(profile_file)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n3\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "[1] Save  [2] Cancel  [3] Not sure: 3" in stdout.splitlines()
+        assert rules_in(profile) == [
+            {
+                "id": "r-sort-netto",
+                "unsure": True,
+                "when": {"description_contains": "Netto"},
+                "then": {"category": "groceries"},
+            }
+        ]
