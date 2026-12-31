@@ -172,6 +172,12 @@ EXIT_USAGE: Final = 2
 EXIT_REFUSED_INPUT: Final = 3
 EXIT_REFUSED_ENVIRONMENT: Final = 4
 EXIT_VERIFICATION_FAILED: Final = 5
+# The shell's status for a command stopped by Ctrl+C: 128 + SIGINT.
+EXIT_INTERRUPTED: Final = 130
+# Set to any non-empty value, it lets Ctrl+C show its traceback.
+DEBUG_VARIABLE: Final = "BUDGET_DEBUG"
+# What Ctrl+C says of a command with more to say than that it stopped.
+_STOPPED: Final = {"sort": "sorting stopped; every answer saved so far is kept."}
 # The port in operations.md's example profile, for a profile that names none.
 DEFAULT_DASHBOARD_PORT: Final = 8750
 _REPORTING_MONTH: Final = re.compile(r"^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$")
@@ -1246,6 +1252,12 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportLogAheadOfBronzeError,
     ) as error:
         return _refuse(error, EXIT_VERIFICATION_FAILED)
+    except KeyboardInterrupt:
+        if environ.get(DEBUG_VARIABLE):
+            raise
+        stopped = _STOPPED.get(arguments.command, "stopped.")
+        sys.stderr.write(f"budget: {stopped}\n")
+        return EXIT_INTERRUPTED
 
 
 def run() -> NoReturn:

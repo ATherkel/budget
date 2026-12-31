@@ -30,6 +30,8 @@ from tests.importing.households import ACCOUNTS, drop
 
 EXIT_OK = 0
 EXIT_REFUSED_ENVIRONMENT = 4
+# The shell's own status for a command stopped by Ctrl+C: 128 + SIGINT.
+EXIT_INTERRUPTED = 130
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
 # The question after each group, which stdout holds without the answer typed.
 _ASKED = (
@@ -1016,6 +1018,44 @@ class QuittingTests(unittest.TestCase):
             assert (status, stderr) == (EXIT_OK, "")
             assert _types(profile_file)["NETTO 2 KBH"] == "expense"
 
+    def test_ctrl_c_at_the_question_stops_in_one_line_keeping_every_rule_saved(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+
+            status, _, stderr = _sort_until_ctrl_c(profile_file, "groceries\n7\n")
+
+            assert (status, stderr) == (
+                EXIT_INTERRUPTED,
+                "budget: sorting stopped; every answer saved so far is kept.\n",
+            )
+            assert _types(profile_file)["NETTO 2 KBH"] == "expense"
+
+
+def _sort_until_ctrl_c(
+    profile_file: Path, typed: str, *, environ: dict[str, str] | None = None
+) -> tuple[int, str, str]:
+    """Run `budget sort` on `typed`, then press Ctrl+C at the next question.
+
+    A Ctrl+C that escapes `budget` fails the test instead of stopping the run.
+    """
+    answers = typed.count("\n")
+    asked = 0
+
+    def press() -> None:
+        nonlocal asked
+        asked += 1
+        if asked > answers:
+            raise KeyboardInterrupt
+
+    try:
+        return sort(profile_file, typed, each_line=press, environ=environ)
+    except KeyboardInterrupt:
+        escaped = "Ctrl+C escaped budget sort as a traceback"
+        raise AssertionError(escaped) from None
+
 
 TWO_GROUPS = """\
 format = 1
@@ -1546,6 +1586,22 @@ class SafeSavingTests(unittest.TestCase):
             ), stderr
             assert _saved(profile_file)[2] == publication + 1
             assert _types(profile_file)["NETTO 1234 KBH"] == "expense"
+
+    def test_an_interrupt_before_gold_published_puts_the_files_back(self) -> None:
+        with TemporaryDirectory() as directory:
+            profile_file = _sortable(Path(directory))
+            _write_input(profile_file, "taxonomy.toml", TAXONOMY)
+            before = _saved(profile_file)
+
+            # Ctrl-C lands after the files are written, while they are checked.
+            with mock.patch("budget.checking.check", side_effect=KeyboardInterrupt):
+                status, _, stderr = sort(profile_file, "groceries\n7\nq\n")
+
+            assert (status, stderr) == (
+                EXIT_INTERRUPTED,
+                "budget: sorting stopped; every answer saved so far is kept.\n",
+            )
+            assert _saved(profile_file) == before
 
     def test_a_rules_file_that_cannot_be_written_leaves_the_taxonomy_as_it_was(
         self,
