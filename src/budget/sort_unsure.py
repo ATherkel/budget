@@ -14,10 +14,10 @@ from decimal import Decimal
 
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.inputs.rules import Rule
 from budget.locking import writer_lock
 from budget.profiles import RULES_FILE_NAME, Profile
-from budget.rebuilding import read_household_inputs
 from budget.sort_answers import (
     Saved,
     UnknownCategoryError,
@@ -40,11 +40,7 @@ class UnsureRule:
 
 def unsure_rules(profile: Profile) -> tuple[UnsureRule, ...]:
     """Return the unsure rules, the most money out first, then the most rows."""
-    rules = [
-        r
-        for r in read_household_inputs(profile).configuration.rules.values()
-        if r.unsure
-    ]
+    rules = [r for r in load_configuration(profile).rules.values() if r.unsure]
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -84,7 +80,7 @@ def change(profile: Profile, rule_id: str, category_id: str) -> Saved:
 
     The rule's category changes and its mark goes, then Gold is published.
     """
-    taxonomy = read_household_inputs(profile).configuration.taxonomy
+    taxonomy = load_configuration(profile).taxonomy
     if category_id not in taxonomy.categories:
         raise UnknownCategoryError(category_id)
 

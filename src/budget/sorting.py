@@ -11,8 +11,8 @@ from decimal import Decimal
 
 from budget.analytics import NothingPublishedError
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.profiles import Profile
-from budget.rebuilding import read_household_inputs
 
 # Words a bank adds around a shop's name to say how it was paid, folded.
 PAYMENT_WORDS = frozenset({"dankort-nota", "dankort", "visa", "mobilepay", "nota"})
@@ -112,7 +112,7 @@ def unsure_share(profile: Profile) -> int:
     """
     unsure = {
         rule.rule_id
-        for rule in read_household_inputs(profile).configuration.rules.values()
+        for rule in load_configuration(profile).rules.values()
         if rule.unsure
     }
     with GoldStore(profile, read_only=True) as store:
@@ -138,6 +138,15 @@ def progress(profile: Profile) -> str:
     unsure = unsure_share(profile)
     apart = f", {unsure}% of it unsure" if unsure else ""
     return f"{money_out_sorted(profile)}% of money out is sorted{apart}."
+
+
+def unsure_progress(profile: Profile) -> str | None:
+    """Return the progress line when any answer is unsure, else `None`.
+
+    A household that never saves "not sure" sees no new line.
+    """
+    rules = load_configuration(profile).rules.values()
+    return progress(profile) if any(rule.unsure for rule in rules) else None
 
 
 def shop_name(description: str) -> str:
