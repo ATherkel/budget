@@ -92,9 +92,9 @@ def _answer_with_category(profile: Profile, group: Group, category_id: str) -> N
 
 def _show(draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
-    group, category_id = draft.group, draft.category_id
+    group, outcome = draft.group, _outcome(draft.rule)
     sys.stdout.write(
-        f'\nDraft: text contains "{group.name}" -> {category_id}\n'
+        f'\nDraft: text contains "{group.name}" -> {outcome}\n'
         f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
         + "".join(

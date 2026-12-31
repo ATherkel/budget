@@ -29,7 +29,7 @@ from budget.gold import (
 from budget.gold.classification import classify
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
-from budget.inputs.rules import AssignCategory, Rule, RuleConditions
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import PRODUCTION_PROFILE_NAME, RULES_FILE_NAME, Profile
 from budget.rebuilding import (
@@ -50,7 +50,7 @@ class Draft:
     group: Group
     rule_id: str
     contains: str
-    category_id: str
+    then: AssignCategory | ClaimTransfer
     # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
     unsure: bool = False
 
@@ -61,7 +61,7 @@ class Draft:
             rule_id=self.rule_id,
             priority=0,
             when=RuleConditions(description_contains=(self.contains,)),
-            then=AssignCategory(self.category_id),
+            then=self.then,
             unsure=self.unsure,
         )
 
@@ -73,8 +73,15 @@ class Draft:
             f"id = {toml_string(self.rule_id)}\n"
             + ("unsure = true\n" if self.unsure else "")
             + f"when.description_contains = {toml_string(self.contains)}\n"
-            f"then.category = {toml_string(self.category_id)}\n"
+            + _then_text(self.then)
         )
+
+
+def _then_text(then: AssignCategory | ClaimTransfer) -> str:
+    """Spell the rule's outcome as `rules.toml` does."""
+    if isinstance(then, ClaimTransfer):
+        return "then.transfer_claim = true\n"
+    return f"then.category = {toml_string(then.category_id)}\n"
 
 
 @dataclass(frozen=True)
@@ -157,7 +164,7 @@ def _draft(group: Group, category_id: str, taken: Collection[str]) -> Draft:
     rule_id, number = wanted, 2
     while rule_id in taken:
         rule_id, number = f"{wanted}-{number}", number + 1
-    return Draft(group, rule_id, group.name, category_id)
+    return Draft(group, rule_id, group.name, AssignCategory(category_id))
 
 
 @dataclass(frozen=True)
