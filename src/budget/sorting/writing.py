@@ -1,5 +1,5 @@
 # Copyright 2026 Therkel
-"""Turn an answer into rules and categories: the files' new text, then saved.
+"""Turn an answer into rules and categories: the files' new text.
 
 The person is asked everything first, with no lock held; the files are read
 and their new text made only once `saving` holds the writer lock.
@@ -10,25 +10,15 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
 from budget.inputs.rules import fold
 from budget.profiles import RULES_FILE_NAME, TAXONOMY_FILE_NAME, Profile
-from budget.sorting.disclosure import (
-    change_line,
-    impact_lines,
-    ineffective_lines,
-    sorted_lines,
-)
 from budget.sorting.grouping import UnknownGroup
-from budget.sorting.impact import Impact, assess
-from budget.sorting.reports import INDENT, say
-from budget.sorting.saving import Replacements, save
+from budget.sorting.reports import INDENT
+from budget.sorting.saving import Replacements
 from budget.sorting.suggestion import table_name
 from budget.suggesting import slug, toml_string, unique_id
-
-# The question an answer that changes sorted transactions asks before saving.
-_CONFIRM: Final = "[y] save  [l] list every change  [n] cancel: "
 
 
 @dataclass(frozen=True)
@@ -43,65 +33,7 @@ class NewCategory:
     direction: str | None
 
 
-def classify(profile: Profile, group: UnknownGroup, answer: str) -> None:
-    """Ask what `n` needs, then save a category, `t` or `n` as the files' new text."""
-    new = _ask_new_category(profile, group) if answer == "n" else None
-    impact = assess(profile, _replacements(profile, group, answer, new))
-    members = {t.transaction_id for t in group.transactions}
-    if impact is not None and not impact.answers(members):
-        for line in ineffective_lines(impact, group.transactions[0].transaction_id):
-            say(line)
-        say("")
-        return
-    if impact is not None and not _confirmed(impact, _matched(group)):
-        say("Nothing was written.")
-        say("")
-        return
-
-    def confirmed() -> Replacements | None:
-        """Make the files' new text under the lock, if its impact is the one shown."""
-        writes = _replacements(profile, group, answer, new)
-        # Compared even with no impact shown: files that did not load then
-        # may load now, with an impact nobody saw.
-        if assess(profile, writes) != impact:
-            say(
-                "What this answer changes has changed since it was shown: nothing "
-                "was written, and it is asked again."
-            )
-            say("")
-            return None
-        return writes
-
-    save(profile, confirmed)
-
-
-def _matched(group: UnknownGroup) -> str:
-    """Say which descriptions the group's rule matches, from the group's own text."""
-    if group.exact:
-        return f'description is exactly "{group.key}"'
-    return f'normalised description is "{group.key}"'
-
-
-def _confirmed(impact: Impact, matched: str) -> bool:
-    """Show the impact; ask only when it changes transactions already sorted.
-
-    `l` lists every change and asks again; anything but `y` or `l` declines,
-    so an answer never re-sorts by default.
-    """
-    for line in impact_lines(impact, matched):
-        say(line)
-    if not impact.of_sorted:
-        return True
-    for line in sorted_lines(impact):
-        say(line)
-    while (typed := input(_CONFIRM).strip().lower()) == "l":
-        say("Every change:")
-        for change in impact.changes:
-            say(change_line(change, impact))
-    return typed == "y"
-
-
-def _replacements(
+def replacements(
     profile: Profile, group: UnknownGroup, answer: str, new: NewCategory | None
 ) -> Replacements:
     """Read the files and return their new text, taxonomy first."""
@@ -147,7 +79,7 @@ def _offered(group: UnknownGroup) -> str:
     return "income" if all(s > 0 for s in group.sums.values()) else "expense"
 
 
-def _ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory:
+def ask_new_category(profile: Profile, group: UnknownGroup) -> NewCategory:
     """Ask a new category's name and group, and a new group's direction.
 
     The taxonomy is read only to know whether the group is new; the answer is
