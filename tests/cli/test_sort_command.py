@@ -2794,7 +2794,12 @@ class IneffectiveAnswerTests(unittest.TestCase):
             status, stdout, stderr = sort(profile_file, "s\ngroceries\n8\nq\n")
 
             assert (status, stderr) == (EXIT_OK, "")
-            assert "This answer sorts none of them" in stdout
+            assert (
+                "CANNOT APPLY: This answer sorts none of them: they have a zero "
+                "amount, which has no direction, so no category sorts them. "
+                "Cancel the draft, then skip the group with s or change those "
+                "rules in rules.toml."
+            ) in stdout.splitlines()
             assert _saved(profile_file) == before
 
     def test_each_reason_a_group_stays_unknown_is_said_in_plain_words(
