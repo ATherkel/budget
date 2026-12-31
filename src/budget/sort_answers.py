@@ -14,7 +14,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from budget.analytics import NothingPublishedError
-from budget.backups import require_backup_allowed
+from budget.backups import back_up, require_backup_allowed
 from budget.codeversion import require_committed_code
 from budget.gold import (
     ClassificationReviewItem,

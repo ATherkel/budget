@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from typing import cast
 from unittest import mock
 
+from budget.backups import BackupWriteError, complete_backup_sets
 from budget.gold.store import GoldStore
 from budget.importing import Coverage, import_inbox_file
 from budget.locking import writer_lock
@@ -573,3 +574,41 @@ class ProductionTests(unittest.TestCase):
 
         assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
         assert "holds gold," in stderr
+
+    def test_a_production_save_is_backed_up(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        sets_before = len(complete_backup_sets(profile))
+
+        status, stdout, stderr = sort_in_production(profile_file, "groceries\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert len(complete_backup_sets(profile)) == sets_before + 1
+        assert any(line.startswith("Backup set ") for line in stdout.splitlines())
+
+    def test_a_backup_that_fails_after_a_save_says_the_answer_is_published(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        failure = BackupWriteError("the disk is full")
+
+        with mock.patch("budget.sort_answers.back_up", side_effect=failure):
+            status, _, stderr = sort_in_production(profile_file, "groceries\n1\n")
+
+        assert status == EXIT_REFUSED_ENVIRONMENT
+        assert stderr.startswith(
+            "budget: the answer is saved and published, but no backup set could "
+            "be written after it: "
+        )
+        assert "the disk is full" in stderr
+        assert stderr.endswith("Put that right, then run `budget backup`\n")
+        assert [rule["id"] for rule in rules_in(profile)] == ["r-sort-netto"]
