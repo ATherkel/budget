@@ -12,7 +12,12 @@ from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
 from tests.cli.commands import sort
-from tests.cli.test_sort_command import export, published_household, rules_in
+from tests.cli.test_sort_command import (
+    export,
+    published_household,
+    rules_in,
+    snapshot,
+)
 
 EXIT_OK = 0
 
@@ -91,3 +96,21 @@ class RefusedDraftTests(unittest.TestCase):
         )
         saved = rules_in(load_profile_file(profile_file))[2]
         assert (saved["id"], saved["priority"]) == ("r-sort-netto", 1)
+
+
+class ListSaveTests(unittest.TestCase):
+    def test_an_accepted_list_waits_for_save_and_b_writes_nothing(self) -> None:
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        profile_file = published_household(
+            folder,
+            export(("01.03.2026", "Netto City", -50), ("02.03.2026", "Netto", -200)),
+            '[[rule]]\nid = "r-netto-city"\n'
+            'when.description_contains = "Netto City"\nthen.category = "groceries"\n',
+        )
+        before = snapshot(folder)
+
+        status, stdout, stderr = sort(profile_file, typed="l\na\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "[1] Save  [b] back: b" in stdout.splitlines()
+        assert snapshot(folder) == before
