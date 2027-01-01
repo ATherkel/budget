@@ -182,6 +182,14 @@ def _edit_text(draft: Draft) -> Draft:
     text = _ask_text("Text, or b back: ")
     if not text or text.casefold() == "b":
         return draft
+    if how == "4":
+        try:
+            re.compile(text, re.IGNORECASE)
+        except re.error as error:
+            sys.stdout.write(
+                f"That regex is not valid ({error}), so the draft keeps its text.\n"
+            )
+            return draft
     return replace(draft, when=replace(draft.when, **MATCHES[how](text)))
 
 
