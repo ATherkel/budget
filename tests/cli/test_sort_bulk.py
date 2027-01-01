@@ -104,3 +104,43 @@ class SuggestionListTests(unittest.TestCase):
         back = lines.index("Number to tick or untick, [a] accept  [b] back: b")
         assert lines[back + 1 : back + 3] == ["", "Group 1 of 2: Netto"]
         assert snapshot(folder) == before
+
+
+class TransferPairTests(unittest.TestCase):
+    def test_accepting_the_pairs_claims_both_sides_of_each_as_a_transfer(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("02.03.2026", "Til opsparing", -500)),
+            savings=export(("02.03.2026", "Fra budgetkonto", 500)),
+        )
+        before = current_publication(load_profile_file(profile_file))
+
+        status, stdout, stderr = sort(profile_file, typed="p\na\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        listed = lines.index(f"{GROUP_PROMPT}p")
+        assert lines[listed + 1 : listed + 3] == [
+            "Transfer pairs, same day and amount:",
+            (
+                '  [x] 1  02-03-2026  500.00 DKK  Joint current "Til opsparing" -> '
+                'Joint savings "Fra budgetkonto"'
+            ),
+        ]
+        assert "No groups are left to sort." in lines
+        profile = load_profile_file(profile_file)
+        assert rules_in(profile) == [
+            {
+                "id": "r-sort-til-opsparing",
+                "when": {"description_contains": "Til opsparing"},
+                "then": {"transfer_claim": True},
+            },
+            {
+                "id": "r-sort-fra-budgetkonto",
+                "when": {"description_contains": "Fra budgetkonto"},
+                "then": {"transfer_claim": True},
+            },
+        ]
+        assert current_publication(profile) == before + 1
