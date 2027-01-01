@@ -151,7 +151,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
             return None
         choice = _ask(SAVE_MENU)
         if choice in EDITS:
-            draft = EDITS[choice](draft)
+            draft = EDITS[choice](profile, draft)
             continue
         if choice not in {"1", "3"}:
             return None
@@ -172,7 +172,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
         return saved
 
 
-def _edit_text(draft: Draft) -> Draft:
+def _edit_text(_: Profile, draft: Draft) -> Draft:
     """Ask how the draft's text matches, and the text; `b` keeps it as it is."""
     how = _ask(
         "Match how? [1] contains  [2] starts with  [3] exactly  [4] regex, or b back: "
@@ -217,8 +217,23 @@ MATCHES: Mapping[str, Callable[[str], dict[str, tuple[str, ...]]]] = {
     },
 }
 
+
+def _edit_account(profile: Profile, draft: Draft) -> Draft:
+    """Ask which account the rule covers; `any` covers them all."""
+    accounts = list(load_configuration(profile).accounts)
+    answer = _ask(f"Account ({', '.join(accounts)}, or any), or b back: ")
+    if answer == "any":
+        return replace(draft, when=replace(draft.when, account=None))
+    if answer not in accounts:
+        return draft
+    return replace(draft, when=replace(draft.when, account=answer))
+
+
 # The draft menu's edits, by the number that picks each.
-EDITS: Mapping[str, Callable[[Draft], Draft]] = {"4": _edit_text}
+EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
+    "4": _edit_text,
+    "5": _edit_account,
+}
 
 SAVE_MENU = (
     "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
@@ -253,9 +268,11 @@ def _fields(draft: Draft) -> str:
     default = _text_match(RuleConditions(description_contains=(draft.group.name,)))
     text = _text_match(draft.when)
     marker = "[default]" if text == default else f"[changed; was {default}]"
+    account = draft.when.account
+    account_line = f"{account}  [chosen]" if account else "any  [default]"
     return (
         f"  Text: {text}  {marker}\n"
-        "  Account: any  [default]\n"
+        f"  Account: {account_line}\n"
         "  Money: in and out  [default]\n"
     )
 
