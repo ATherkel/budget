@@ -26,9 +26,10 @@ from budget.gold import (
     GoldCategoryAllocation,
     GoldTransaction,
 )
-from budget.gold.classification import classify
+from budget.gold.classification import classify, matches
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.inputs.taxonomy import Category
 from budget.locking import WriterLock, writer_lock
@@ -61,13 +62,15 @@ class Draft:
     unsure: bool = False
     # A category the answer adds to `taxonomy.toml`, saved with the rule.
     new_category: Category | None = None
+    # Left at 0 unless the owner picks one: sort never raises it by itself.
+    priority: int = 0
 
     @property
     def rule(self) -> Rule:
         """The rule as Gold's classifier reads it."""
         return Rule(
             rule_id=self.rule_id,
-            priority=0,
+            priority=self.priority,
             when=self.when,
             then=self.then,
             unsure=self.unsure,
@@ -79,6 +82,7 @@ class Draft:
         return (
             "[[rule]]\n"
             f"id = {toml_string(self.rule_id)}\n"
+            + (f"priority = {self.priority}\n" if self.priority else "")
             + ("unsure = true\n" if self.unsure else "")
             + _when_text(self.when)
             + _then_text(self.then)
@@ -124,6 +128,9 @@ class Change:
     transaction: SortTransaction
     now: str
     after: str
+    # The rules that sort it now and would after: the winner, or the ties.
+    now_rules: tuple[str, ...] = ()
+    after_rules: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -307,12 +314,17 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
         household.log.gold,
     )
     after = _standing(classified.transactions, classified.allocations)
+    after_rules = {
+        t.transaction_id: t.classification.rule_ids for t in classified.transactions
+    }
     in_group = {t.transaction_id for d in drafts for t in d.group.transactions}
     changed = tuple(
         Change(
             _shown(t, published.currencies),
             published.standing[t.transaction_id],
             after[t.transaction_id],
+            t.classification.rule_ids,
+            after_rules[t.transaction_id],
         )
         for t in published.transactions
         if t.transaction_id not in in_group
@@ -379,6 +391,24 @@ class Saved:
     backup: BackupSet | None
     # Each input file it wrote: its bytes before, and after.
     written: Mapping[str, tuple[bytes, bytes]] = MappingProxyType({})
+
+
+def matching_rules(profile: Profile, draft: Draft) -> tuple[Rule, ...]:
+    """Return the rules that match any transaction the draft matches.
+
+    Highest priority first, so the owner sees what the draft would have to
+    go above, or stay below.
+    """
+    rules = load_configuration(profile).rules
+    with SilverStore(profile, read_only=True) as silver:
+        facts = silver.read().transactions
+    covered = [t for t in facts if matches(draft.when, t)]
+    found = [
+        rule
+        for rule in rules.values()
+        if rule.rule_id != draft.rule_id and any(matches(rule.when, t) for t in covered)
+    ]
+    return tuple(sorted(found, key=lambda rule: -rule.priority))
 
 
 class ImpactChangedError(Exception):

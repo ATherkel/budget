@@ -4,7 +4,7 @@
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
@@ -22,6 +22,7 @@ from budget.sort_answers import (
     UnknownCategoryError,
     UnknownGroupError,
     category_draft,
+    matching_rules,
     measure,
     new_category_draft,
     require_saving_allowed,
@@ -81,7 +82,11 @@ def _months(group: Group) -> str:
 
 def _page(group: Group) -> None:
     """Show every transaction of the group, a page at a time; `b` stops."""
-    lines = _lines(group)
+    _paged(_lines(group))
+
+
+def _paged(lines: Sequence[str]) -> None:
+    """Write the lines a page at a time; `b` stops."""
     for start in range(0, len(lines), PAGE):
         sys.stdout.write("".join(lines[start : start + PAGE]))
         left = len(lines) - start - PAGE
@@ -145,7 +150,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
     """Show what the draft would do, and save it if asked."""
     while True:
         impact = measure(profile, (draft,))
-        _show(draft, impact)
+        _show(profile, draft, impact)
         refusal = _refusal(draft, impact)
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
@@ -248,16 +253,77 @@ SIGNS: Mapping[str, Literal["negative", "positive"] | None] = {
 MONEY = {None: "in and out", "negative": "out only", "positive": "in only"}
 
 
+def _edit_priority(profile: Profile, draft: Draft) -> Draft:
+    """Ask for the rule's priority: the highest priority a transaction matches wins.
+
+    The rules the draft's transactions already match are listed first, so it
+    can go above, the same as, or below one of them.
+    """
+    rules = {rule.rule_id: rule for rule in matching_rules(profile, draft)}
+    if rules:
+        sys.stdout.write(
+            "Rules these transactions match:\n"
+            + "".join(
+                f"  {rule.rule_id}  priority {rule.priority}  {_summary(rule)}\n"
+                for rule in rules.values()
+            )
+        )
+    answer = _ask(
+        "Priority (a whole number, or above, same or below and a rule ID), or b back: "
+    )
+    where, _, rule_id = answer.partition(" ")
+    if where in RELATIVE and rule_id in rules:
+        return replace(draft, priority=rules[rule_id].priority + RELATIVE[where])
+    try:
+        return replace(draft, priority=int(answer))
+    except ValueError:
+        return draft
+
+
+def _list_changes(profile: Profile, draft: Draft) -> Draft:
+    """List every sorted transaction the draft would move, with its rules.
+
+    Twenty at a time; the draft itself stays as it was.
+    """
+    changed = measure(profile, [draft]).changed
+    if not changed:
+        sys.stdout.write("It changes no sorted transaction.\n")
+    _paged(
+        [
+            f"  {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
+            f"{c.transaction.amount:.2f} {c.transaction.currency}  "
+            f"{c.transaction.description}  {c.now} ({', '.join(c.now_rules)}) -> "
+            f"{c.after} ({', '.join(c.after_rules)})\n"
+            for c in changed
+        ]
+    )
+    return draft
+
+
+# How far from a listed rule's priority each relative answer puts the draft.
+RELATIVE: Mapping[str, int] = {"above": 1, "same": 0, "below": -1}
+
+
+def _summary(rule: Rule) -> str:
+    """Say what a rule matches and does: `text contains "Netto" -> groceries`."""
+    account = f", account {rule.when.account}" if rule.when.account else ""
+    sign = rule.when.amount_sign
+    money = f", money {MONEY[sign]}" if sign else ""
+    return f"text {_text_match(rule.when)}{account}{money} -> {_outcome(rule)}"
+
+
 # The draft menu's edits, by the number that picks each.
 EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
     "4": _edit_text,
     "5": _edit_account,
     "6": _edit_money,
+    "7": _edit_priority,
+    "8": _list_changes,
 }
 
 SAVE_MENU = (
     "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
-    "[6] Money in/out  [b] back: "
+    "[6] Money in/out  [7] Priority  [8] Every change  [b] back: "
 )
 
 
@@ -292,8 +358,13 @@ def _fields(draft: Draft) -> str:
     account_line = f"{account}  [chosen]" if account else "any  [default]"
     sign = draft.when.amount_sign
     money_line = f"{MONEY[sign]}  {'[chosen]' if sign else '[default]'}"
+    priority = draft.priority
+    priority_line = f"{priority}  {'[chosen]' if priority else '[default]'}"
     return (
-        f"  Text: {text}  {marker}\n  Account: {account_line}\n  Money: {money_line}\n"
+        f"  Text: {text}  {marker}\n"
+        f"  Account: {account_line}\n"
+        f"  Money: {money_line}\n"
+        f"  Priority: {priority_line}\n"
     )
 
 
@@ -310,7 +381,7 @@ def _changes_allowed(impact: Impact) -> str:
     return "y" if answer in {"y", "yes"} else "n"
 
 
-def _show(draft: Draft, impact: Impact) -> None:
+def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
     text = _text_match(draft.when)
     sys.stdout.write(
@@ -322,7 +393,7 @@ def _show(draft: Draft, impact: Impact) -> None:
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
             for reason, count in impact.still_unknown.items()
         )
-        + _changes(impact)
+        + _changes(profile, impact)
     )
 
 
@@ -340,16 +411,29 @@ def _refusal(draft: Draft, impact: Impact) -> str:
     return ""
 
 
-def _changes(impact: Impact) -> str:
-    """List the sorted transactions a draft would move, if any."""
+def _changes(profile: Profile, impact: Impact) -> str:
+    """List the sorted transactions a draft would move as cards, if any.
+
+    A card names the account and the categories, never their IDs.
+    """
     if not impact.changed:
         return ""
+    configuration = load_configuration(profile)
+    accounts = configuration.accounts
+    categories = configuration.taxonomy.categories
+
+    def named(standing: str) -> str:
+        category = categories.get(standing)
+        return standing if category is None else category.name
+
     count = len(impact.changed)
     noun = "transaction" if count == 1 else "transactions"
     return f"  Also changes {count} sorted {noun}:\n" + "".join(
-        f"    {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
-        f"{c.transaction.amount:.2f} {c.transaction.currency}  "
-        f"{c.transaction.description}  {c.now} -> {c.after}\n"
+        f"    {c.transaction.transaction_date:%d-%m-%Y}  "
+        f"{accounts[c.transaction.account_id].display_name}  "
+        f"{c.transaction.amount:.2f} {c.transaction.currency}\n"
+        f"    {c.transaction.description}\n"
+        f"    Now: {named(c.now)}  After: {named(c.after)}\n"
         for c in impact.changed
     )
 

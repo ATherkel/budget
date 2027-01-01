@@ -50,7 +50,7 @@ class UnsureRuleTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert (
             "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
-            "[6] Money in/out  [b] back: 3"
+            "[6] Money in/out  [7] Priority  [8] Every change  [b] back: 3"
         ) in stdout.splitlines()
         assert rules_in(profile) == [
             {

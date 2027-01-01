@@ -22,7 +22,7 @@ EXIT_OK = 0
 GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
 SAVE_MENU = (
     "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
-    "[6] Money in/out  [b] back: "
+    "[6] Money in/out  [7] Priority  [8] Every change  [b] back: "
 )
 
 

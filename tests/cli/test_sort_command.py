@@ -356,10 +356,11 @@ class SaveTests(unittest.TestCase):
         lines = stdout.splitlines()
         assert "  Sorts 2 of the group's 2 transactions" in lines
         assert "  Also changes 1 sorted transaction:" in lines
-        assert (
-            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> groceries"
-            in lines
-        )
+        card = lines.index("    01-03-2026  Joint current  -500.00 DKK")
+        assert lines[card + 1 : card + 3] == [
+            "    Netto",
+            "    Now: Household  After: Groceries",
+        ]
         assert "Change sorted transactions too? [y/N, b back]: n" in lines
         assert snapshot(profile.inputs) == inputs_before
 
@@ -403,10 +404,11 @@ class SaveTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert (
-            "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> unknown"
-            in lines
-        )
+        card = lines.index("    01-03-2026  Joint current  -500.00 DKK")
+        assert lines[card + 1 : card + 3] == [
+            "    Netto",
+            "    Now: Household  After: unknown",
+        ]
         assert (
             "It would leave 1 sorted transaction unknown, so it can't be saved."
             in lines
