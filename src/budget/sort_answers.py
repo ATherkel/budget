@@ -260,11 +260,10 @@ def _draft(
 
 @dataclass(frozen=True)
 class _Published:
-    """The current publication's transactions and where each one stands."""
+    """The current publication's transactions and their accounts' currencies."""
 
     transactions: tuple[GoldTransaction, ...]
     currencies: Mapping[str, str]
-    standing: Mapping[str, str]
 
 
 def _standing(
@@ -280,7 +279,7 @@ def _standing(
 
 
 def _published(profile: Profile) -> _Published:
-    """Read the current publication's transactions and their standing."""
+    """Read the current publication's transactions and currencies."""
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -289,11 +288,8 @@ def _published(profile: Profile) -> _Published:
         transactions = tuple(
             gold.transactions(start_date=date.min, end_date=date.max, account_ids=None)
         )
-        allocations = gold.category_allocations(
-            start_date=date.min, end_date=date.max, account_ids=None
-        )
         currencies = {a.account_id: a.currency for a in gold.accounts()}
-    return _Published(transactions, currencies, _standing(transactions, allocations))
+    return _Published(transactions, currencies)
 
 
 def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
