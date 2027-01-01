@@ -53,3 +53,15 @@ class PlainTextTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Netto" in stdout.splitlines()
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_force_color_turns_colour_on_in_a_pipe(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(
+            profile_file, typed="q\n", shell=Shell(environ={"FORCE_COLOR": "1"})
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert f"{BOLD}Group 1 of 1: Netto{RESET}" in stdout.splitlines()
