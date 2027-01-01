@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 
+from budget.colours import BOLD, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
@@ -52,7 +53,7 @@ PAGE = 20
 def heading(group: Group, number: int, total: int) -> str:
     """Return the lines that open a group: its name, count and sums."""
     return (
-        f"Group {number} of {total}: {group.name}\n"
+        f"{paint(f'Group {number} of {total}: {group.name}', BOLD)}\n"
         f"  {len(group.transactions)} transactions, "
         f"{group.money_out:.2f} {group.currency} out, "
         f"{group.money_in:.2f} {group.currency} in\n"

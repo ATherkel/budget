@@ -1,0 +1,32 @@
+# Copyright 2026 Therkel
+"""Colour for terminal output, on only where a person reads it on a screen."""
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TextIO
+
+BOLD = "1"
+
+_ON: ContextVar[bool] = ContextVar("colour", default=False)
+
+
+def wanted(stream: TextIO, environ: Mapping[str, str]) -> bool:
+    """Say whether output to the stream should be in colour."""
+    del environ
+    return stream.isatty()
+
+
+@contextmanager
+def painting(*, on: bool) -> Iterator[None]:
+    """Paint what `paint` is given while the block runs, if `on`."""
+    token = _ON.set(on)
+    try:
+        yield
+    finally:
+        _ON.reset(token)
+
+
+def paint(text: str, style: str) -> str:
+    """Return the text in the style, or as it is while colour is off."""
+    return f"\x1b[{style}m{text}\x1b[0m" if _ON.get() else text
