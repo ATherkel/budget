@@ -41,3 +41,15 @@ class PlainTextTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "\x1b[" not in stdout
+
+    def test_a_dumb_terminal_gets_plain_text(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="q\n",
+            shell=Shell(screen=True, environ={"TERM": "dumb"}),
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 1: Netto" in stdout.splitlines()
