@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 
-from budget.colours import BOLD, paint
+from budget.colours import BOLD, GREEN, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
@@ -542,10 +542,8 @@ def _suggestion_line(profile: Profile, suggestion: Suggestion | None) -> str:
     if suggestion is None:
         return ""
     name = load_configuration(profile).taxonomy.categories[suggestion.category_id].name
-    return (
-        f"  Suggestion: {name} ({int(suggestion.confidence * 100)}% agree); "
-        "Enter takes it\n"
-    )
+    shown = paint(f"{name} ({int(suggestion.confidence * 100)}% agree)", GREEN)
+    return f"  Suggestion: {shown}; Enter takes it\n"
 
 
 def _ask_about(

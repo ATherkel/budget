@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from typing import TextIO
 
 BOLD = "1"
+GREEN = "32"
 
 _ON: ContextVar[bool] = ContextVar("colour", default=False)
 
