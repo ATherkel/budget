@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
-from tests.cli.commands import sort
+from tests.cli.commands import check, sort
 from tests.cli.test_sort_command import (
     current_publication,
     export,
@@ -160,3 +160,24 @@ class TransferPairTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 3: Til opsparing" in stdout.splitlines()
         assert rules_in(load_profile_file(profile_file)) == before
+
+
+class AcceptedListCheckTests(unittest.TestCase):
+    def test_accepting_the_list_leaves_only_unsuggested_groups_and_check_passes(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto City", -50),
+                ("02.03.2026", "Netto", -200),
+                ("03.03.2026", "Tandlaege Hansen", -700, "Sundhed", "Tandlaege"),
+            ),
+            SORTED_BEFORE,
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="l\na\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 1: Tandlaege Hansen" in stdout.splitlines()
+        assert check(profile_file)[0] == EXIT_OK
