@@ -716,7 +716,7 @@ def _accept(profile: Profile, drafts: Sequence[Draft]) -> Saved | None:
             "It would leave sorted transactions unknown, so nothing is saved.\n"
         )
         return None
-    if _changes_allowed(impact) != "y":
+    if _ask("[1] Save  [b] back: ") != "1" or _changes_allowed(impact) != "y":
         return None
     try:
         saved = save(profile, drafts, shown=impact)
