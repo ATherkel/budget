@@ -31,7 +31,7 @@ from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
-from budget.inputs.taxonomy import Category
+from budget.inputs.taxonomy import Category, CategoryGroup
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import (
     PRODUCTION_PROFILE_NAME,
@@ -62,6 +62,8 @@ class Draft:
     unsure: bool = False
     # A category the answer adds to `taxonomy.toml`, saved with the rule.
     new_category: Category | None = None
+    # A group the answer adds with its new category, when none fit.
+    new_group: CategoryGroup | None = None
     # Left at 0 unless the owner picks one: sort never raises it by itself.
     priority: int = 0
 
@@ -102,6 +104,15 @@ def _when_text(when: RuleConditions) -> str:
         f"when.{name} = {toml_string(value)}\n"
         for name, value in fields.items()
         if value is not None
+    )
+
+
+def _group_text(group: CategoryGroup) -> str:
+    """Spell the group as the `[group.<id>]` table `taxonomy.toml` gains."""
+    return (
+        f"[group.{group.group_id}]\n"
+        f"name = {toml_string(group.name)}\n"
+        f"direction = {toml_string(group.direction)}\n"
     )
 
 
@@ -197,23 +208,37 @@ class UnknownGroupError(ValueError):
 
 
 def new_category_draft(
-    profile: Profile, group: Group, name: str, group_id: str
+    profile: Profile,
+    group: Group,
+    name: str,
+    group_id: str,
+    new_group: CategoryGroup | None = None,
 ) -> Draft:
     """Draft a new category in `group_id` and the rule that files the group in it.
 
     The category's ID is the name's slug, suffixed past the IDs the taxonomy
-    already holds.
+    already holds. `new_group`, when given, is the group `group_id` names,
+    added with the category.
     """
     configuration = read_household_inputs(profile).configuration
     taxonomy = configuration.taxonomy
-    if group_id not in taxonomy.groups:
+    fits = (
+        group_id in taxonomy.groups
+        if new_group is None
+        else group_id not in taxonomy.groups and new_group.group_id == group_id
+    )
+    if not fits:
         raise UnknownGroupError(group_id)
     wanted = slug(name)
     category_id, number = wanted, 2
     while category_id in taxonomy.categories:
         category_id, number = f"{wanted}-{number}", number + 1
     draft = _draft(group, AssignCategory(category_id), configuration.rules)
-    return replace(draft, new_category=Category(category_id, name, group_id))
+    return replace(
+        draft,
+        new_category=Category(category_id, name, group_id),
+        new_group=new_group,
+    )
 
 
 def category_drafts(
@@ -309,8 +334,11 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     added = {
         d.new_category.category_id: d.new_category for d in drafts if d.new_category
     }
+    groups = {d.new_group.group_id: d.new_group for d in drafts if d.new_group}
     taxonomy = replace(
-        taxonomy, categories=MappingProxyType({**taxonomy.categories, **added})
+        taxonomy,
+        groups=MappingProxyType({**taxonomy.groups, **groups}),
+        categories=MappingProxyType({**taxonomy.categories, **added}),
     )
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
@@ -454,7 +482,11 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
         return f"{text}{separator}{added}"
 
     categories = "\n".join(
-        _category_text(d.new_category) for d in drafts if d.new_category
+        _group_text(d.new_group) + "\n" + _category_text(d.new_category)
+        if d.new_group
+        else _category_text(d.new_category)
+        for d in drafts
+        if d.new_category
     )
 
     def add_categories(text: str) -> str:

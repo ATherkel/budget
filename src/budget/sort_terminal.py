@@ -12,6 +12,7 @@ from typing import Literal
 from budget.colours import BOLD, GREEN, RED, keys, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
+from budget.inputs.taxonomy import CategoryDirection, CategoryGroup
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -43,6 +44,7 @@ from budget.sort_unsure import (
     unsure_rules,
 )
 from budget.sorting import Group, groups, progress, transfer_pairs
+from budget.suggesting import slug
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -140,20 +142,49 @@ def _answer_with_new_category(profile: Profile, group: Group) -> Saved | None:
     `b` at the group question asks the name again; at the name, it goes
     back to the group's question with nothing written.
     """
-    group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
+    groups = load_configuration(profile).taxonomy.groups
+    listed = (
+        f" ({', '.join(groups)}, or a new group's ID)"
+        if groups
+        else (": a new group's ID")
+    )
     while True:
         name = _ask_text("Name for the new category, or b back: ")
         if name.casefold() == "b":
             return None
-        group_id = _ask(f"Group for it ({group_ids}), or b back: ")
-        if group_id != "b":
+        group_id = _ask(f"Group for it{listed}, or b back: ")
+        if group_id in groups:
+            new_group = None
+            break
+        if group_id != "b" and (new_group := _new_group(group_id)) is not None:
             break
     try:
-        draft = new_category_draft(profile, group, name, group_id)
+        draft = new_category_draft(profile, group, name, group_id, new_group)
     except UnknownGroupError as error:
         sys.stdout.write(f"{error}\n")
         return None
     return _answer_with(profile, draft)
+
+
+# How the owner answers which way a new group's money goes.
+DIRECTIONS: dict[str, CategoryDirection] = {"1": "expense", "2": "income"}
+
+
+def _new_group(group_id: str) -> CategoryGroup | None:
+    """Ask for a new group's name and direction; `None` on `b` or a bad ID."""
+    if group_id != slug(group_id):
+        sys.stdout.write(
+            f"{group_id} can't be a group ID: use lowercase letters, digits "
+            "and dashes.\n"
+        )
+        return None
+    name = _ask_text(f"A new group, {group_id}. Its name, or b back: ")
+    if name.casefold() == "b":
+        return None
+    direction = _ask("Money [1] out  [2] in, or b back: ")
+    if direction not in DIRECTIONS:
+        return None
+    return CategoryGroup(group_id, name, DIRECTIONS[direction])
 
 
 def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
