@@ -162,3 +162,21 @@ class FilterTests(unittest.TestCase):
             "description_contains": "Netto",
             "amount_sign": "negative",
         }
+
+    def test_what_a_narrowed_rule_leaves_of_its_group_is_asked_next(self) -> None:
+        # Bilka has more money out than Netto's refund, so biggest first
+        # would ask Bilka next; the refund left of Netto comes first.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -200),
+                ("02.03.2026", "Netto", 5),
+                ("03.03.2026", "Bilka", -100),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n6\n2\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        headings = [line for line in stdout.splitlines() if line.startswith("Group ")]
+        assert headings[1] == "Group 1 of 2: Netto"
