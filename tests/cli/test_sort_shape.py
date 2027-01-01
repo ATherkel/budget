@@ -272,3 +272,25 @@ when.description_contains = "Netto"
 when.amount_sign = "positive"
 then.category = "household"
 """
+
+
+class ChangeCardTests(unittest.TestCase):
+    def test_a_change_to_a_sorted_transaction_shows_as_a_card_without_ids(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 5)),
+            REFUND_RULE,
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n7\n3\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        shown = lines.index("  Also changes 1 sorted transaction:")
+        assert lines[shown + 1 : shown + 4] == [
+            "    02-03-2026  Joint current  5.00 DKK",
+            "    Netto",
+            "    Now: Household  After: Groceries",
+        ]
