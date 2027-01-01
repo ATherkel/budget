@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Literal
 
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
@@ -229,10 +230,29 @@ def _edit_account(profile: Profile, draft: Draft) -> Draft:
     return replace(draft, when=replace(draft.when, account=answer))
 
 
+def _edit_money(_: Profile, draft: Draft) -> Draft:
+    """Ask whether the rule covers money in, out, or both."""
+    answer = _ask("Money [1] in and out  [2] out only  [3] in only, or b back: ")
+    if answer not in SIGNS:
+        return draft
+    return replace(draft, when=replace(draft.when, amount_sign=SIGNS[answer]))
+
+
+# The money a rule can cover, by the number that picks it.
+SIGNS: Mapping[str, Literal["negative", "positive"] | None] = {
+    "1": None,
+    "2": "negative",
+    "3": "positive",
+}
+# How the draft shows each: money out is a negative amount.
+MONEY = {None: "in and out", "negative": "out only", "positive": "in only"}
+
+
 # The draft menu's edits, by the number that picks each.
 EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
     "4": _edit_text,
     "5": _edit_account,
+    "6": _edit_money,
 }
 
 SAVE_MENU = (
@@ -270,10 +290,10 @@ def _fields(draft: Draft) -> str:
     marker = "[default]" if text == default else f"[changed; was {default}]"
     account = draft.when.account
     account_line = f"{account}  [chosen]" if account else "any  [default]"
+    sign = draft.when.amount_sign
+    money_line = f"{MONEY[sign]}  {'[chosen]' if sign else '[default]'}"
     return (
-        f"  Text: {text}  {marker}\n"
-        f"  Account: {account_line}\n"
-        "  Money: in and out  [default]\n"
+        f"  Text: {text}  {marker}\n  Account: {account_line}\n  Money: {money_line}\n"
     )
 
 
