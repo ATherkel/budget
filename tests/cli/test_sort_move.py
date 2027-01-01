@@ -271,3 +271,17 @@ class LookCloserTests(unittest.TestCase):
             "    01-03-2026  joint-current  -22.00 DKK  Netto",
             f"{GROUP_PROMPT}q",
         ]
+
+    def test_b_at_the_more_question_stops_the_list(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(*(("01.03.2026", "Netto", -kroner) for kroner in range(1, 23))),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="i\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index("[Enter] 2 more  [b] back: b") + 1 :] == [
+            f"{GROUP_PROMPT}q"
+        ]
