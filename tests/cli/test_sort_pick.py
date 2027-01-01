@@ -23,7 +23,7 @@ from tests.cli.test_sort_command import (
 
 EXIT_OK = 0
 EXIT_INTERRUPTED = 130
-PROMPT = "[s] skip  [q] quit, or a category ID: "
+PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
 
 
 class CategoryNumberTests(unittest.TestCase):
@@ -152,7 +152,7 @@ class NewCategoryTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert "Group for it (food, home): food" in lines
+        assert "Group for it (food, home), or b back: food" in lines
         assert 'Draft: text contains "Baresso" -> coffee' in lines
         taxonomy = tomllib.loads(
             profile.input_file("taxonomy.toml").read_text(encoding="utf-8")

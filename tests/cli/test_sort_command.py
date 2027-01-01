@@ -360,7 +360,7 @@ class SaveTests(unittest.TestCase):
             "    01-03-2026  joint-current  -500.00 DKK  Netto  household -> groceries"
             in lines
         )
-        assert "Change sorted transactions too? [y/N]: n" in lines
+        assert "Change sorted transactions too? [y/N, b back]: n" in lines
         assert snapshot(profile.inputs) == inputs_before
 
     def test_a_yes_saves_a_draft_that_changes_sorted_transactions(self) -> None:

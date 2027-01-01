@@ -2,16 +2,20 @@
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
 import sys
-from dataclasses import replace
+from collections import defaultdict
+from dataclasses import dataclass, replace
+from decimal import Decimal
 
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
+    ChangedSinceSavedError,
     Draft,
     Impact,
     ImpactChangedError,
+    Saved,
     UnknownCategoryError,
     UnknownGroupError,
     category_draft,
@@ -20,6 +24,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
     transfer_draft,
+    undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
 from budget.sort_unsure import (
@@ -33,6 +38,8 @@ from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
+# How many of a group's transactions `i` shows before asking for more.
+PAGE = 20
 
 
 def heading(group: Group, number: int, total: int) -> str:
@@ -47,12 +54,46 @@ def heading(group: Group, number: int, total: int) -> str:
 
 def examples(group: Group) -> str:
     """Return a line for each of the group's three newest transactions."""
-    newest = sorted(group.transactions, key=lambda t: t.transaction_date, reverse=True)
+    return "".join(_lines(group)[:EXAMPLES])
+
+
+def _months(group: Group) -> str:
+    """Return a line for each month of the group: its money out and in."""
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    money_in: dict[str, Decimal] = defaultdict(Decimal)
+    oldest_first = sorted(group.transactions, key=lambda t: t.transaction_date)
+    months = list(dict.fromkeys(f"{t.transaction_date:%m-%Y}" for t in oldest_first))
+    for t in oldest_first:
+        month = f"{t.transaction_date:%m-%Y}"
+        if t.amount < 0:
+            out[month] -= t.amount
+        else:
+            money_in[month] += t.amount
     return "".join(
+        f"  {month}  {out[month]:.2f} {group.currency} out, "
+        f"{money_in[month]:.2f} {group.currency} in\n"
+        for month in months
+    )
+
+
+def _page(group: Group) -> None:
+    """Show every transaction of the group, a page at a time; `b` stops."""
+    lines = _lines(group)
+    for start in range(0, len(lines), PAGE):
+        sys.stdout.write("".join(lines[start : start + PAGE]))
+        left = len(lines) - start - PAGE
+        if left > 0 and _ask(f"[Enter] {left} more  [b] back: ") == "b":
+            return
+
+
+def _lines(group: Group) -> list[str]:
+    """Return a line for each of the group's transactions, newest first."""
+    newest = sorted(group.transactions, key=lambda t: t.transaction_date, reverse=True)
+    return [
         f"    {t.transaction_date:%d-%m-%Y}  {t.account_id}  "
         f"{t.amount:.2f} {t.currency}  {t.description}\n"
-        for t in newest[:EXAMPLES]
-    )
+        for t in newest
+    ]
 
 
 class SortNeedsTerminalError(RuntimeError):
@@ -63,30 +104,41 @@ class SortNeedsTerminalError(RuntimeError):
         super().__init__("budget sort asks questions, so run it at a terminal")
 
 
-def _answer_with_category(profile: Profile, group: Group, category_id: str) -> None:
+def _answer_with_category(
+    profile: Profile, group: Group, category_id: str
+) -> Saved | None:
     """Show the draft a category answer makes, and save it if asked."""
     try:
         draft = category_draft(profile, group, category_id)
     except UnknownCategoryError as error:
         sys.stdout.write(f"{error}\n")
-        return
-    _answer_with(profile, draft)
+        return None
+    return _answer_with(profile, draft)
 
 
-def _answer_with_new_category(profile: Profile, group: Group) -> None:
-    """Ask for the new category's name and group, then show its draft."""
-    name = _ask_text("Name for the new category: ")
+def _answer_with_new_category(profile: Profile, group: Group) -> Saved | None:
+    """Ask for the new category's name and group, then show its draft.
+
+    `b` at the group question asks the name again; at the name, it goes
+    back to the group's question with nothing written.
+    """
     group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
-    group_id = _ask(f"Group for it ({group_ids}): ")
+    while True:
+        name = _ask_text("Name for the new category, or b back: ")
+        if name.casefold() == "b":
+            return None
+        group_id = _ask(f"Group for it ({group_ids}), or b back: ")
+        if group_id != "b":
+            break
     try:
         draft = new_category_draft(profile, group, name, group_id)
     except UnknownGroupError as error:
         sys.stdout.write(f"{error}\n")
-        return
-    _answer_with(profile, draft)
+        return None
+    return _answer_with(profile, draft)
 
 
-def _answer_with(profile: Profile, draft: Draft) -> None:
+def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
     """Show what the draft would do, and save it if asked."""
     while True:
         impact = measure(profile, (draft,))
@@ -94,13 +146,16 @@ def _answer_with(profile: Profile, draft: Draft) -> None:
         refusal = _refusal(draft, impact)
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
-            return
-        choice = _ask("[1] Save  [2] Cancel  [3] Not sure: ")
+            return None
+        choice = _ask("[1] Save  [2] Cancel  [3] Not sure  [b] back: ")
         if choice not in {"1", "3"}:
-            return
+            return None
         draft = replace(draft, unsure=choice == "3")
-        if impact.changed and not _yes("Change sorted transactions too? [y/N]: "):
-            return
+        changes = _changes_allowed(impact)
+        if changes == "b":
+            continue
+        if changes == "n":
+            return None
         try:
             saved = save(profile, (draft,), shown=impact)
         except ImpactChangedError as error:
@@ -109,7 +164,20 @@ def _answer_with(profile: Profile, draft: Draft) -> None:
         sys.stdout.write(f"Saved. {progress(profile)}\n")
         if saved.backup is not None:
             sys.stdout.write(f"Backup set {saved.backup.name} written\n")
-        return
+        return saved
+
+
+def _changes_allowed(impact: Impact) -> str:
+    """Return `y` when the draft may save, `n` when not, `b` to go back.
+
+    A draft that moves no sorted transaction needs no question.
+    """
+    if not impact.changed:
+        return "y"
+    answer = _ask("Change sorted transactions too? [y/N, b back]: ")
+    if answer == "b":
+        return "b"
+    return "y" if answer in {"y", "yes"} else "n"
 
 
 def _show(draft: Draft, impact: Impact) -> None:
@@ -155,11 +223,6 @@ def _changes(impact: Impact) -> str:
     )
 
 
-def _yes(prompt: str) -> bool:
-    """Ask a yes-or-no question whose answer is no unless `y` is typed."""
-    return _ask(prompt) in {"y", "yes"}
-
-
 class _EndOfInputError(Exception):
     """The person ended the input, which quits as `q` does."""
 
@@ -192,38 +255,117 @@ def run(profile: Profile) -> None:
         sys.stdout.write("\n")
 
 
+@dataclass(frozen=True)
+class _Step:
+    """One answer in this session: a group skipped, or saved."""
+
+    group_name: str
+    saved: Saved | None = None
+
+
 def _sort(profile: Profile) -> None:
     """Ask about each group in turn until none is left or the person quits."""
-    skipped: set[str] = set()
+    steps: list[_Step] = []
     while True:
-        found = [g for g in groups(profile) if g.name.casefold() not in skipped]
-        if not found:
+        shown = _next_group(profile, steps)
+        if shown is None:
             sys.stdout.write("\nNo groups are left to sort.\n")
             return
-        group = found[0]
-        number, total = len(skipped) + 1, len(skipped) + len(found)
+        group, number, total = shown
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _answer(profile)
+        answer = _ask_about(profile, group, steps)
         if answer == "q":
             return
-        if answer == "s":
-            skipped.add(group.name.casefold())
-        elif answer == "t":
-            _answer_with(profile, transfer_draft(profile, group))
-        elif answer == "n":
-            _answer_with_new_category(profile, group)
-        else:
-            _answer_with_category(profile, group, answer)
+        if answer in {"b", "u"}:
+            continue
+        step = _answer_group(profile, group, answer)
+        if step is not None:
+            steps.append(step)
 
 
-def _answer(profile: Profile) -> str:
+def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] | None:
+    """Return the next group to ask about, its number and the total, if any."""
+    skipped = {s.group_name for s in steps if s.saved is None}
+    found = [g for g in groups(profile) if g.name.casefold() not in skipped]
+    if not found:
+        return None
+    return found[0], len(skipped) + 1, len(skipped) + len(found)
+
+
+def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
+    """Ask about the group shown; `b` or `u` that does nothing asks again here.
+
+    `b` comes back once it has stepped back to a skipped group, and `u` once
+    it has taken back a saved answer.
+    """
+    moves = {"b": lambda: _back(steps), "u": lambda: _undo(profile, steps)}
+    while True:
+        answer = _answer(profile, group)
+        if answer not in moves or moves[answer]():
+            return answer
+
+
+def _undo(profile: Profile, steps: list[_Step]) -> bool:
+    """Take back the session's last saved answer, and say whether it did.
+
+    Steps after it are dropped too, so its group is the next one asked.
+    """
+    for index in reversed(range(len(steps))):
+        step = steps[index]
+        if step.saved is not None:
+            try:
+                undo(profile, step.saved)
+            except ChangedSinceSavedError as error:
+                sys.stdout.write(f"{error}\n")
+                return False
+            del steps[index:]
+            sys.stdout.write(f"Took back {step.group_name}. {progress(profile)}\n")
+            return True
+    sys.stdout.write("No answer saved in this session is left to take back.\n")
+    return False
+
+
+def _answer_group(profile: Profile, group: Group, answer: str) -> _Step | None:
+    """Act on one answer about the group; return the step it made, if any."""
+    if answer == "s":
+        return _Step(group.name.casefold())
+    if answer == "t":
+        saved = _answer_with(profile, transfer_draft(profile, group))
+    elif answer == "n":
+        saved = _answer_with_new_category(profile, group)
+    else:
+        saved = _answer_with_category(profile, group, answer)
+    return None if saved is None else _Step(group.name, saved)
+
+
+def _back(steps: list[_Step]) -> bool:
+    """Step back to the last skipped group, and say whether it did.
+
+    A saved answer is not stepped over: undo takes it back.
+    """
+    if not steps:
+        return False
+    if steps[-1].saved is not None:
+        sys.stdout.write(f"{steps[-1].group_name} is saved; u takes it back.\n")
+        return False
+    steps.pop()
+    return True
+
+
+def _answer(profile: Profile, group: Group) -> str:
     """Ask about the group shown until the answer is one to act on.
 
     `?` lists the categories and `/text` searches them; a number no category
     has is refused. Each asks again. A category number comes back as its ID.
     """
     while True:
-        answer = _ask("[s] skip  [q] quit, or a category ID: ")
+        answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
+        if answer == "i":
+            _page(group)
+            continue
+        if answer == "m":
+            sys.stdout.write(_months(group))
+            continue
         if answer == "?" or answer.startswith("/"):
             found = search(profile, answer.removeprefix("/").removeprefix("?"))
             sys.stdout.write("".join(f"{n.line}\n" for n in found))

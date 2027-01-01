@@ -359,6 +359,8 @@ class Saved:
 
     rebuild: GoldRebuild
     backup: BackupSet | None
+    # Each input file it wrote: its bytes before, and after.
+    written: Mapping[str, tuple[bytes, bytes]] = MappingProxyType({})
 
 
 class ImpactChangedError(Exception):
@@ -420,30 +422,65 @@ def publish_inputs(
         require_committed_code(lock.profile)
         require_stores(lock.profile)
         check(lock.profile)
-        rebuilt = _publish_with(lock, edits)
+        rebuilt, written = _publish_with(lock, edits)
         if lock.profile.name != PRODUCTION_PROFILE_NAME:
-            return Saved(rebuilt, None)
+            return Saved(rebuilt, None, written)
         try:
-            return Saved(rebuilt, back_up(lock, now=datetime.now(UTC)))
+            return Saved(rebuilt, back_up(lock, now=datetime.now(UTC)), written)
         except BACKUP_FAILURES as error:
             raise SavedWithoutBackupError(error) from None
 
 
 def _publish_with(
     lock: WriterLock, edits: Mapping[str, Callable[[str], str]]
-) -> GoldRebuild:
-    """Write the edited files and publish, or put every file back."""
+) -> tuple[GoldRebuild, Mapping[str, tuple[bytes, bytes]]]:
+    """Write the edited files and publish, or put every file back.
+
+    Return the rebuild and each file's bytes before and after.
+    """
     before = {name: lock.profile.input_file(name).read_bytes() for name in edits}
+    after: dict[str, bytes] = {}
     try:
         for name, edit in edits.items():
-            text = edit(before[name].decode("utf-8"))
-            replace_file(lock.profile.input_file(name), text.encode())
+            after[name] = edit(before[name].decode("utf-8")).encode()
+            replace_file(lock.profile.input_file(name), after[name])
         inputs = read_household_inputs(lock.profile)
-        return rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
+        rebuilt = rebuild_from_gold(lock, now=datetime.now(UTC), inputs=inputs)
     except BaseException:
         for name, content in before.items():
             replace_file(lock.profile.input_file(name), content)
         raise
+    return rebuilt, MappingProxyType({n: (before[n], after[n]) for n in edits})
+
+
+class ChangedSinceSavedError(Exception):
+    """An input file changed after the answer was saved, so undo left it be."""
+
+    def __init__(self, name: str) -> None:
+        """Name the file, and say nothing was written."""
+        super().__init__(
+            f"{name} changed since that answer was saved, so it was not taken back"
+        )
+
+
+def undo(profile: Profile, saved: Saved) -> Saved:
+    """Give every file the save wrote its old text back, and publish Gold.
+
+    A file that changed since the save is refused, with nothing written.
+    """
+    restored = {name: _restore(before) for name, (before, _) in saved.written.items()}
+
+    def untouched(checked: Profile) -> None:
+        for name, (_, after) in saved.written.items():
+            if checked.input_file(name).read_bytes() != after:
+                raise ChangedSinceSavedError(name)
+
+    return publish_inputs(profile, restored, check=untouched)
+
+
+def _restore(before: bytes) -> Callable[[str], str]:
+    """Return an edit that gives a file the text it had before."""
+    return lambda _: before.decode("utf-8")
 
 
 def replace_file(path: Path, content: bytes) -> None:
