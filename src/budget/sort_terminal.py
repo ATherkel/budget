@@ -2,7 +2,9 @@
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
 import sys
+from collections import defaultdict
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
@@ -53,6 +55,25 @@ def heading(group: Group, number: int, total: int) -> str:
 def examples(group: Group) -> str:
     """Return a line for each of the group's three newest transactions."""
     return "".join(_lines(group)[:EXAMPLES])
+
+
+def _months(group: Group) -> str:
+    """Return a line for each month of the group: its money out and in."""
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    money_in: dict[str, Decimal] = defaultdict(Decimal)
+    oldest_first = sorted(group.transactions, key=lambda t: t.transaction_date)
+    months = list(dict.fromkeys(f"{t.transaction_date:%m-%Y}" for t in oldest_first))
+    for t in oldest_first:
+        month = f"{t.transaction_date:%m-%Y}"
+        if t.amount < 0:
+            out[month] -= t.amount
+        else:
+            money_in[month] += t.amount
+    return "".join(
+        f"  {month}  {out[month]:.2f} {group.currency} out, "
+        f"{money_in[month]:.2f} {group.currency} in\n"
+        for month in months
+    )
 
 
 def _page(group: Group) -> None:
@@ -341,6 +362,9 @@ def _answer(profile: Profile, group: Group) -> str:
         answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
         if answer == "i":
             _page(group)
+            continue
+        if answer == "m":
+            sys.stdout.write(_months(group))
             continue
         if answer == "?" or answer.startswith("/"):
             found = search(profile, answer.removeprefix("/").removeprefix("?"))
