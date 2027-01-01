@@ -267,7 +267,7 @@ def _edit_priority(profile: Profile, draft: Draft) -> Draft:
     rules = {rule.rule_id: rule for rule in matching_rules(profile, draft)}
     if rules:
         sys.stdout.write(
-            "Rules these transactions match:\n"
+            f"{paint('Rules these transactions match:', BOLD)}\n"
             + "".join(
                 f"  {rule.rule_id}  priority {rule.priority}  {_summary(rule)}\n"
                 for rule in rules.values()
@@ -390,7 +390,7 @@ def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
     text = _text_match(draft.when)
     sys.stdout.write(
-        f"\nDraft: text {text} -> {_outcome(draft.rule)}\n"
+        f"\n{paint(f'Draft: text {text} -> {_outcome(draft.rule)}', BOLD)}\n"
         + _fields(draft)
         + f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
@@ -671,7 +671,7 @@ def _tick(title: str, lines: Sequence[str]) -> set[int] | None:
     ticked = set(range(len(lines)))
     while True:
         sys.stdout.write(
-            f"{title}\n"
+            f"{paint(title, BOLD)}\n"
             + "".join(
                 f"  [{'x' if i in ticked else ' '}] {i + 1}  {line}\n"
                 for i, line in enumerate(lines)
