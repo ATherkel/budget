@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
-from tests.cli.commands import sort
+from tests.cli.commands import check, sort
 from tests.cli.test_sort_command import (
     current_publication,
     export,
@@ -211,3 +211,17 @@ class UndoTests(unittest.TestCase):
         text = rules_file.read_text(encoding="utf-8")
         assert 'id = "r-sort-netto"' in text
         assert text.endswith("# checked by hand\n")
+
+    def test_u_takes_back_a_new_category_with_its_rule(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Baresso", -45), ("02.03.2026", "Netto", -20)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, _, stderr = sort(profile_file, typed="n\nCoffee\nfood\n1\nu\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert snapshot(profile.inputs) == inputs_before
+        assert check(profile_file)[0] == EXIT_OK
