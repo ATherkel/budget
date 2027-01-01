@@ -77,10 +77,19 @@ def _answer_with_category(
 
 
 def _answer_with_new_category(profile: Profile, group: Group) -> Saved | None:
-    """Ask for the new category's name and group, then show its draft."""
-    name = _ask_text("Name for the new category: ")
+    """Ask for the new category's name and group, then show its draft.
+
+    `b` at the group question asks the name again; at the name, it goes
+    back to the group's question with nothing written.
+    """
     group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
-    group_id = _ask(f"Group for it ({group_ids}): ")
+    while True:
+        name = _ask_text("Name for the new category, or b back: ")
+        if name.casefold() == "b":
+            return None
+        group_id = _ask(f"Group for it ({group_ids}), or b back: ")
+        if group_id != "b":
+            break
     try:
         draft = new_category_draft(profile, group, name, group_id)
     except UnknownGroupError as error:
