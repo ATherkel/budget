@@ -19,6 +19,7 @@ RESET = "\x1b[0m"
 SCREEN = Shell(screen=True)
 GREEN = "\x1b[32m"
 RED = "\x1b[31m"
+YELLOW = "\x1b[33m"
 SORTED_BEFORE = """[[rule]]
 id = "r-netto-city"
 when.description_contains = "Netto City"
@@ -66,6 +67,21 @@ class ScreenTests(unittest.TestCase):
         lines = stdout.splitlines()
         assert f"    02-03-2026  joint-current  {GREEN}5.00 DKK{RESET}  Netto" in lines
         assert f"    01-03-2026  joint-current  {RED}-200.00 DKK{RESET}  Netto" in lines
+
+    def test_the_keys_to_type_are_yellow_and_markers_stay_plain(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n2\nq\n", shell=SCREEN
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[4].startswith(
+            f"{YELLOW}[s]{RESET} skip  {YELLOW}[b]{RESET} back  "
+        )
+        assert any(line.startswith(f"{YELLOW}[1]{RESET} Save  ") for line in lines)
+        assert '  Text: contains "Netto"  [default]' in lines
 
 
 class PlainTextTests(unittest.TestCase):
