@@ -284,6 +284,36 @@ Expect `Wrote taxonomy-draft.toml and rules-draft.toml to <folder>`, then
 
 Remove the scratch folder when done: `Remove-Item $drafts -Recurse`.
 
+## Sort
+
+`budget sort` asks about the unknowns a shop at a time
+([`sorting.md`](../architecture/sorting.md)). Run it at a terminal on the
+development profile:
+
+```powershell
+uv run budget sort --suggestions
+uv run budget sort
+```
+
+Expect counts of unknowns with and without a suggestion, then
+`Group 1 of <n>: <shop>` in bold with its newest transactions, money out in
+red.
+
+| Do | Expect |
+| --- | --- |
+| `h` | Every key the group question takes |
+| A category number, then `4`, `2`, a shorter text | The draft shows `Text: starts with "…"  [changed; was contains "…"]` |
+| `1` (Save) | `Saved.` and the share of money out sorted; the rule is the last block in `rules.toml` |
+| `u` | `Took back <shop>.`; the block is gone and the group is asked again |
+| `l`, untick one line, `a` | One save for the ticked lines; the unticked group comes up later |
+| `p` | Same-day pairs across accounts, or `No transfer pairs are among the unknowns.` |
+| `q`, then `uv run budget sort --unsure` | The rules saved with `[3] Not sure`, most money first |
+| `"q" \| uv run budget sort` | Refused: `budget sort asks questions, so run it at a terminal` |
+| `$env:NO_COLOR = "1"; uv run budget sort` | Plain text; `Remove-Item Env:NO_COLOR` after |
+
+Check colour once in a classic console window: run `conhost.exe`, then
+`budget sort` in it. Expect colour, not codes such as `←[1m`.
+
 ## Dashboard
 
 Your dev profile needs `[dashboard]` and a passphrase

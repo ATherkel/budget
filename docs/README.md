@@ -43,6 +43,8 @@ in [the glossary](CONTEXT.md#publications-and-history).
   report reads, what is kept of past builds, and what reproducible promises.
 - `architecture/operations.md` says how the household runs the pipeline:
   profiles, stores, input file formats, commands, and backup and restore.
+- `architecture/sorting.md` says how `budget sort` turns unknown
+  transactions into rules.
 - `decisions/` records accepted architectural decisions. Changes require a new
   ADR; do not silently revise a decision to fit an implementation.
 - `architecture/data-maps/` holds one data map per source format and target
