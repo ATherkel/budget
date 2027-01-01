@@ -156,11 +156,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
     while True:
         impact = measure(profile, (draft,))
         _show(profile, draft, impact)
-        refusal = _refusal(draft, impact)
-        if refusal:
-            sys.stdout.write(f"{refusal}, so it can't be saved.\n")
-            return None
-        choice = _ask(SAVE_MENU)
+        choice = _choose(draft, impact)
         if choice in EDITS:
             draft = EDITS[choice](profile, draft)
             continue
@@ -172,15 +168,32 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
             continue
         if changes == "n":
             return None
-        try:
-            saved = save(profile, (draft,), shown=impact)
-        except ImpactChangedError as error:
-            sys.stdout.write(f"{error}\n")
-            continue
-        sys.stdout.write(f"Saved. {progress(profile)}\n")
-        if saved.backup is not None:
-            sys.stdout.write(f"Backup set {saved.backup.name} written\n")
-        return saved
+        saved = _save_one(profile, draft, impact)
+        if saved is not None:
+            return saved
+
+
+def _choose(draft: Draft, impact: Impact) -> str:
+    """Ask the draft's menu; one that cannot be saved offers only its edits."""
+    refusal = _refusal(draft, impact)
+    if not refusal:
+        return _ask(SAVE_MENU)
+    sys.stdout.write(f"{refusal}, so it can't be saved.\n")
+    choice = _ask(REFUSED_MENU)
+    return choice if choice in EDITS else "2"
+
+
+def _save_one(profile: Profile, draft: Draft, impact: Impact) -> Saved | None:
+    """Save the draft; `None` when what it does changed, so it is shown again."""
+    try:
+        saved = save(profile, (draft,), shown=impact)
+    except ImpactChangedError as error:
+        sys.stdout.write(f"{error}\n")
+        return None
+    sys.stdout.write(f"Saved. {progress(profile)}\n")
+    if saved.backup is not None:
+        sys.stdout.write(f"Backup set {saved.backup.name} written\n")
+    return saved
 
 
 def _edit_text(_: Profile, draft: Draft) -> Draft:
@@ -371,6 +384,13 @@ def _fields(draft: Draft) -> str:
         f"  Money: {money_line}\n"
         f"  Priority: {priority_line}\n"
     )
+
+
+# A draft that cannot be saved offers its edits, and no way to save.
+REFUSED_MENU = (
+    "[2] Cancel  [4] Text  [5] Account  [6] Money in/out  [7] Priority  "
+    "[8] Every change  [b] back: "
+)
 
 
 def _changes_allowed(impact: Impact) -> str:
