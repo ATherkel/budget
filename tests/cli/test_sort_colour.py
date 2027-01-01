@@ -18,6 +18,7 @@ BOLD = "\x1b[1m"
 RESET = "\x1b[0m"
 SCREEN = Shell(screen=True)
 GREEN = "\x1b[32m"
+RED = "\x1b[31m"
 SORTED_BEFORE = """[[rule]]
 id = "r-netto-city"
 when.description_contains = "Netto City"
@@ -52,6 +53,19 @@ class ScreenTests(unittest.TestCase):
             f"  Suggestion: {GREEN}Groceries (100% agree){RESET}; Enter takes it"
             in stdout.splitlines()
         )
+
+    def test_money_out_is_red_and_money_in_green_in_the_examples(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 5)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n", shell=SCREEN)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert f"    02-03-2026  joint-current  {GREEN}5.00 DKK{RESET}  Netto" in lines
+        assert f"    01-03-2026  joint-current  {RED}-200.00 DKK{RESET}  Netto" in lines
 
 
 class PlainTextTests(unittest.TestCase):
