@@ -180,3 +180,18 @@ class FilterTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         headings = [line for line in stdout.splitlines() if line.startswith("Group ")]
         assert headings[1] == "Group 1 of 2: Netto"
+
+    def test_b_at_each_field_question_keeps_the_draft_as_it_was(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, _, stderr = sort(
+            profile_file, typed="groceries\n4\nb\n4\n2\nb\n5\nb\n6\nb\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "description_contains": "Netto"
+        }
