@@ -22,6 +22,7 @@ from budget.sort_answers import (
     UnknownCategoryError,
     UnknownGroupError,
     category_draft,
+    matching_rules,
     measure,
     new_category_draft,
     require_saving_allowed,
@@ -248,13 +249,43 @@ SIGNS: Mapping[str, Literal["negative", "positive"] | None] = {
 MONEY = {None: "in and out", "negative": "out only", "positive": "in only"}
 
 
-def _edit_priority(_: Profile, draft: Draft) -> Draft:
-    """Ask for the rule's priority: the highest priority a transaction matches wins."""
-    answer = _ask("Priority (a whole number), or b back: ")
+def _edit_priority(profile: Profile, draft: Draft) -> Draft:
+    """Ask for the rule's priority: the highest priority a transaction matches wins.
+
+    The rules the draft's transactions already match are listed first, so it
+    can go above, the same as, or below one of them.
+    """
+    rules = {rule.rule_id: rule for rule in matching_rules(profile, draft)}
+    if rules:
+        sys.stdout.write(
+            "Rules these transactions match:\n"
+            + "".join(
+                f"  {rule.rule_id}  priority {rule.priority}  {_summary(rule)}\n"
+                for rule in rules.values()
+            )
+        )
+    answer = _ask(
+        "Priority (a whole number, or above, same or below and a rule ID), or b back: "
+    )
+    where, _, rule_id = answer.partition(" ")
+    if where in RELATIVE and rule_id in rules:
+        return replace(draft, priority=rules[rule_id].priority + RELATIVE[where])
     try:
         return replace(draft, priority=int(answer))
     except ValueError:
         return draft
+
+
+# How far from a listed rule's priority each relative answer puts the draft.
+RELATIVE: Mapping[str, int] = {"above": 1, "same": 0, "below": -1}
+
+
+def _summary(rule: Rule) -> str:
+    """Say what a rule matches and does: `text contains "Netto" -> groceries`."""
+    account = f", account {rule.when.account}" if rule.when.account else ""
+    sign = rule.when.amount_sign
+    money = f", money {MONEY[sign]}" if sign else ""
+    return f"text {_text_match(rule.when)}{account}{money} -> {_outcome(rule)}"
 
 
 # The draft menu's edits, by the number that picks each.

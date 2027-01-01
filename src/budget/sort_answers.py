@@ -26,9 +26,10 @@ from budget.gold import (
     GoldCategoryAllocation,
     GoldTransaction,
 )
-from budget.gold.classification import classify
+from budget.gold.classification import classify, matches
 from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
+from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.inputs.taxonomy import Category
 from budget.locking import WriterLock, writer_lock
@@ -382,6 +383,24 @@ class Saved:
     backup: BackupSet | None
     # Each input file it wrote: its bytes before, and after.
     written: Mapping[str, tuple[bytes, bytes]] = MappingProxyType({})
+
+
+def matching_rules(profile: Profile, draft: Draft) -> tuple[Rule, ...]:
+    """Return the rules that match any transaction the draft matches.
+
+    Highest priority first, so the owner sees what the draft would have to
+    go above, or stay below.
+    """
+    rules = load_configuration(profile).rules
+    with SilverStore(profile, read_only=True) as silver:
+        facts = silver.read().transactions
+    covered = [t for t in facts if matches(draft.when, t)]
+    found = [
+        rule
+        for rule in rules.values()
+        if rule.rule_id != draft.rule_id and any(matches(rule.when, t) for t in covered)
+    ]
+    return tuple(sorted(found, key=lambda rule: -rule.priority))
 
 
 class ImpactChangedError(Exception):
