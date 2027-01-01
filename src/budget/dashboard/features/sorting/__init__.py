@@ -13,6 +13,7 @@ from fastapi import Form, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from budget.analytics import NothingPublishedError
+from budget.backups import LostStoreError, UnsupportedStoresError
 from budget.dashboard.display.amounts import amount
 from budget.dashboard.features import Dashboard, Feature
 from budget.gold.store import GoldStore
@@ -20,8 +21,10 @@ from budget.locking import WriterLockHeldError
 from budget.profiles import Profile
 from budget.sort_answers import (
     ImpactChangedError,
+    SavedWithoutBackupError,
     category_drafts,
     measure,
+    require_saving_allowed,
     save,
 )
 from budget.sort_suggestions import Suggestion, group_suggestions
@@ -105,6 +108,18 @@ CHANGED = (
 BUSY = "Budget gemmer noget andet lige nu, så intet er gemt. Prøv igen om lidt."
 
 
+NO_BACKUP = (
+    "Der kan ikke tages en backup lige nu, så intet er gemt. "
+    "Kør budget backup på pc'en for at se hvorfor."
+)
+
+
+SAVED_WITHOUT_BACKUP = (
+    "Svarene er gemt, men der kunne ikke tages en backup bagefter. "
+    "Kør budget backup på pc'en."
+)
+
+
 class WouldMoveSortedError(Exception):
     """The ticked answers would also move transactions that are sorted already.
 
@@ -133,6 +148,7 @@ def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
     """
     if not ticked:
         return
+    require_saving_allowed(profile)
     suggested = {
         f"{suggestion.category_id}:{item.group.name}": (
             item.group,
@@ -151,6 +167,16 @@ def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
     save(profile, drafts, shown=impact)
 
 
+# Why a save wrote nothing, as the page says it.
+REFUSALS: dict[type[Exception], str] = {
+    ImpactChangedError: CHANGED,
+    ShownChangedError: CHANGED,
+    WriterLockHeldError: BUSY,
+    UnsupportedStoresError: NO_BACKUP,
+    LostStoreError: NO_BACKUP,
+}
+
+
 def _register(dashboard: Dashboard) -> None:
     """Serve the sort page at `/sortering`, and saving it."""
     page = dashboard.templates.get_template("sorting/sorting.html")
@@ -164,10 +190,10 @@ def _register(dashboard: Dashboard) -> None:
             ),
         )
 
-    def refused(notice: str) -> Response:
+    def refused(notice: str, status_code: int = 409) -> Response:
         """Show the list again as it stands now, with why nothing was saved."""
         shown = page.render(sort=sort_page(dashboard.profile), notices=(notice,))
-        return HTMLResponse(shown, status_code=409)
+        return HTMLResponse(shown, status_code=status_code)
 
     @dashboard.app.post("/sortering")
     def save_sorting(
@@ -180,12 +206,12 @@ def _register(dashboard: Dashboard) -> None:
                 return refused(CHANGED)
             try:
                 save_ticked(dashboard.profile, answer or [])
-            except (ImpactChangedError, ShownChangedError):
-                return refused(CHANGED)
-            except WriterLockHeldError:
-                return refused(BUSY)
             except WouldMoveSortedError as error:
                 return refused(str(error))
+            except tuple(REFUSALS) as error:
+                return refused(REFUSALS[type(error)])
+            except SavedWithoutBackupError:
+                return refused(SAVED_WITHOUT_BACKUP, status_code=200)
             return RedirectResponse("/sortering", status_code=303)
 
         return dashboard.for_reader(request, saved)
