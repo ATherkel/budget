@@ -119,3 +119,27 @@ class TextMatchTests(unittest.TestCase):
         assert rules_in(load_profile_file(profile_file))[0]["when"] == {
             "description_contains": "Netto"
         }
+
+
+class FilterTests(unittest.TestCase):
+    def test_an_account_narrows_the_rule_and_shows_as_chosen(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n5\njoint-current\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert (
+            "Account (joint-current, joint-savings, or any), or b back: joint-current"
+            in lines
+        )
+        assert "  Account: joint-current  [chosen]" in lines
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "account": "joint-current",
+            "description_contains": "Netto",
+        }
