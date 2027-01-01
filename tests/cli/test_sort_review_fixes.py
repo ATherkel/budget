@@ -1,0 +1,55 @@
+# Copyright 2026 Therkel
+"""What a draft counts as a change: only a transaction that is sorted now.
+
+An unknown outside the group that the rule also sorts is not a change to a
+sorted transaction, and neither is what an edit to the inputs not yet
+published does by itself.
+"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from budget.profiles import load_profile_file
+from tests.cli.commands import sort
+from tests.cli.test_sort_command import export, published_household, rules_in
+
+EXIT_OK = 0
+
+
+class ChangeBaselineTests(unittest.TestCase):
+    def test_an_unknown_the_rule_also_sorts_is_not_a_change(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -200), ("02.03.2026", "Netto Vesterbro", -45)
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert [line for line in lines if line.startswith("  Also changes")] == []
+        assert [rule["id"] for rule in rules_in(load_profile_file(profile_file))] == [
+            "r-sort-netto"
+        ]
+
+    def test_an_unpublished_edit_to_the_rules_is_not_a_change(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Bilka", -40)),
+        )
+        profile = load_profile_file(profile_file)
+        rules = profile.input_file("rules.toml")
+        rules.write_text(
+            'format = 1\n\n[[rule]]\nid = "r-bilka"\n'
+            'when.description_contains = "Bilka"\nthen.category = "household"\n',
+            encoding="utf-8",
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert [line for line in lines if line.startswith("  Also changes")] == []
