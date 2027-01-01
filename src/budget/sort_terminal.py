@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from budget.inputs import load_configuration
-from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -205,6 +205,29 @@ SAVE_MENU = (
 )
 
 
+def _text_match(when: RuleConditions) -> str:
+    """Say how a rule's text matches: `contains "Netto"`."""
+    if when.description_starts_with:
+        return f'starts with "{when.description_starts_with[0]}"'
+    return f'contains "{when.description_contains[0]}"'
+
+
+def _fields(draft: Draft) -> str:
+    """Write each field of the draft, marked by where its value came from.
+
+    The text is `[default]` while it is what sort drafted, and `[changed]`
+    after; a filter with no value is `[default]`.
+    """
+    default = _text_match(RuleConditions(description_contains=(draft.group.name,)))
+    text = _text_match(draft.when)
+    marker = "[default]" if text == default else f"[changed; was {default}]"
+    return (
+        f"  Text: {text}  {marker}\n"
+        "  Account: any  [default]\n"
+        "  Money: in and out  [default]\n"
+    )
+
+
 def _changes_allowed(impact: Impact) -> str:
     """Return `y` when the draft may save, `n` when not, `b` to go back.
 
@@ -220,10 +243,11 @@ def _changes_allowed(impact: Impact) -> str:
 
 def _show(draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
-    group, outcome = draft.group, _outcome(draft.rule)
+    text = _text_match(draft.when)
     sys.stdout.write(
-        f'\nDraft: text contains "{group.name}" -> {outcome}\n'
-        f"  Sorts {impact.sorted_in_group} of the group's "
+        f"\nDraft: text {text} -> {_outcome(draft.rule)}\n"
+        + _fields(draft)
+        + f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
         + "".join(
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
