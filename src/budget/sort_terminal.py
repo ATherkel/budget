@@ -728,7 +728,10 @@ def _answer(profile: Profile, group: Group) -> str:
     has is refused. Each asks again. A category number comes back as its ID.
     """
     while True:
-        answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
+        answer = _ask("[s] skip  [b] back  [h] keys  [q] quit, or a category ID: ")
+        if answer == "h":
+            sys.stdout.write(KEYS)
+            continue
         if answer == "i":
             _page(group)
             continue
@@ -743,6 +746,15 @@ def _answer(profile: Profile, group: Group) -> str:
             return category_for(profile, answer)
         except NoSuchNumberError as error:
             sys.stdout.write(f"{error}\n")
+
+
+# The group question's other keys, which `h` lists.
+KEYS = (
+    "  [Enter] take the suggestion  [t] transfer  [n] new category\n"
+    "  [?] list categories  [/text] find one  [001] pick by number\n"
+    "  [i] every transaction  [m] by month  [l] suggestion list\n"
+    "  [p] transfer pairs  [u] undo\n"
+)
 
 
 def run_unsure(profile: Profile) -> None:
