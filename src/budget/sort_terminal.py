@@ -50,12 +50,17 @@ def heading(group: Group, number: int, total: int) -> str:
 
 def examples(group: Group) -> str:
     """Return a line for each of the group's three newest transactions."""
+    return "".join(_lines(group)[:EXAMPLES])
+
+
+def _lines(group: Group) -> list[str]:
+    """Return a line for each of the group's transactions, newest first."""
     newest = sorted(group.transactions, key=lambda t: t.transaction_date, reverse=True)
-    return "".join(
+    return [
         f"    {t.transaction_date:%d-%m-%Y}  {t.account_id}  "
         f"{t.amount:.2f} {t.currency}  {t.description}\n"
-        for t in newest[:EXAMPLES]
-    )
+        for t in newest
+    ]
 
 
 class SortNeedsTerminalError(RuntimeError):
@@ -235,7 +240,7 @@ def _sort(profile: Profile) -> None:
             return
         group, number, total = shown
         sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _ask_about(profile, steps)
+        answer = _ask_about(profile, group, steps)
         if answer == "q":
             return
         if answer in {"b", "u"}:
@@ -254,7 +259,7 @@ def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] 
     return found[0], len(skipped) + 1, len(skipped) + len(found)
 
 
-def _ask_about(profile: Profile, steps: list[_Step]) -> str:
+def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
     """Ask about the group shown; `b` or `u` that does nothing asks again here.
 
     `b` comes back once it has stepped back to a skipped group, and `u` once
@@ -262,7 +267,7 @@ def _ask_about(profile: Profile, steps: list[_Step]) -> str:
     """
     moves = {"b": lambda: _back(steps), "u": lambda: _undo(profile, steps)}
     while True:
-        answer = _answer(profile)
+        answer = _answer(profile, group)
         if answer not in moves or moves[answer]():
             return answer
 
@@ -314,7 +319,7 @@ def _back(steps: list[_Step]) -> bool:
     return True
 
 
-def _answer(profile: Profile) -> str:
+def _answer(profile: Profile, group: Group) -> str:
     """Ask about the group shown until the answer is one to act on.
 
     `?` lists the categories and `/text` searches them; a number no category
@@ -322,6 +327,9 @@ def _answer(profile: Profile) -> str:
     """
     while True:
         answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
+        if answer == "i":
+            sys.stdout.write("".join(_lines(group)))
+            continue
         if answer == "?" or answer.startswith("/"):
             found = search(profile, answer.removeprefix("/").removeprefix("?"))
             sys.stdout.write("".join(f"{n.line}\n" for n in found))
