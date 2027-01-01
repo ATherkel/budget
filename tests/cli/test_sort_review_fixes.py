@@ -114,3 +114,22 @@ class ListSaveTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert "[1] Save  [b] back: b" in stdout.splitlines()
         assert snapshot(folder) == before
+
+
+class CountWordTests(unittest.TestCase):
+    def test_one_transaction_and_one_answer_are_named_in_the_singular(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto City", -50), ("02.03.2026", "Netto", -200)),
+            '[[rule]]\nid = "r-netto-city"\n'
+            'when.description_contains = "Netto City"\nthen.category = "groceries"\n',
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n2\nl\na\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "  1 transaction, 200.00 DKK out, 0.00 DKK in" in lines
+        assert "  Sorts 1 of the group's 1 transaction" in lines
+        assert "  Sorts 1 of their 1 transaction" in lines
+        assert "Saved 1 answer. 100% of money out is sorted." in lines
