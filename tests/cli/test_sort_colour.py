@@ -17,6 +17,12 @@ EXIT_OK = 0
 BOLD = "\x1b[1m"
 RESET = "\x1b[0m"
 SCREEN = Shell(screen=True)
+GREEN = "\x1b[32m"
+SORTED_BEFORE = """[[rule]]
+id = "r-netto-city"
+when.description_contains = "Netto City"
+then.category = "groceries"
+"""
 
 
 def _household(folder: Path) -> Path:
@@ -31,6 +37,21 @@ class ScreenTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert f"{BOLD}Group 1 of 1: Netto{RESET}" in stdout.splitlines()
+
+    def test_the_suggestion_is_green(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto City", -50), ("02.03.2026", "Netto", -200)),
+            SORTED_BEFORE,
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="q\n", shell=SCREEN)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert (
+            f"  Suggestion: {GREEN}Groceries (100% agree){RESET}; Enter takes it"
+            in stdout.splitlines()
+        )
 
 
 class PlainTextTests(unittest.TestCase):
