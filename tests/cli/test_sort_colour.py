@@ -144,3 +144,16 @@ class EnvironmentTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Netto" in stdout.splitlines()
+
+
+class KeyListTests(unittest.TestCase):
+    def test_the_keys_h_lists_are_yellow_too(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="h\nq\n", shell=SCREEN)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert (
+            f"  {YELLOW}[?]{RESET} list categories  {YELLOW}[/text]{RESET} find one  "
+            f"{YELLOW}[001]{RESET} pick by number"
+        ) in stdout.splitlines()
