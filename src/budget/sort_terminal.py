@@ -278,6 +278,7 @@ def _undo(profile: Profile, steps: list[_Step]) -> bool:
             del steps[index:]
             sys.stdout.write(f"Took back {step.group_name}. {progress(profile)}\n")
             return True
+    sys.stdout.write("No answer saved in this session is left to take back.\n")
     return False
 
 
