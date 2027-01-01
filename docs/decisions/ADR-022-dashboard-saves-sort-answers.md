@@ -45,8 +45,9 @@ answers.
   `SameSite=Strict`, so another site's form can't post to it. Its answer is a
   redirect to the page, which shows the share of money out sorted and is
   never cached.
-- **No undo on the page.** `budget undo` moves the pointer back, as it does
-  after any other save.
+- **No undo on the page.** A saved answer stays in `rules.toml`, so
+  `budget undo` alone does not take it back: see
+  [Taking an Answer Back](../architecture/sorting.md#taking-an-answer-back).
 
 ## Consequences
 

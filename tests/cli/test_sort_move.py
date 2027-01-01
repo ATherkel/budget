@@ -120,7 +120,7 @@ class BackTests(unittest.TestCase):
         after_n = lines[lines.index(f"{GROUP_PROMPT}n") + 1 :]
         assert after_n[:3] == [
             "Name for the new category, or b back: Coffee",
-            "Group for it (food, home), or b back: b",
+            "Group for it (food, home, or a new group's ID), or b back: b",
             "Name for the new category, or b back: b",
         ]
         assert "Group 1 of 1: Baresso" in after_n[3:]

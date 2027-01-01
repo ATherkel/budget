@@ -152,7 +152,9 @@ class NewCategoryTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert "Group for it (food, home), or b back: food" in lines
+        assert (
+            "Group for it (food, home, or a new group's ID), or b back: food" in lines
+        )
         assert 'Draft: text contains "Baresso" -> coffee' in lines
         taxonomy = tomllib.loads(
             profile.input_file("taxonomy.toml").read_text(encoding="utf-8")

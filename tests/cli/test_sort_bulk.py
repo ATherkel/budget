@@ -56,7 +56,7 @@ class SuggestionListTests(unittest.TestCase):
         profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
         before = current_publication(load_profile_file(profile_file))
 
-        status, stdout, stderr = sort(profile_file, typed="l\na\n")
+        status, stdout, stderr = sort(profile_file, typed="l\na\n1\n")
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
@@ -77,7 +77,7 @@ class SuggestionListTests(unittest.TestCase):
     def test_an_unticked_suggestion_is_left_alone_and_asked_after(self) -> None:
         profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
 
-        status, stdout, stderr = sort(profile_file, typed="l\n1\na\nq\n")
+        status, stdout, stderr = sort(profile_file, typed="l\n1\na\n1\nq\n")
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
@@ -117,7 +117,7 @@ class TransferPairTests(unittest.TestCase):
         )
         before = current_publication(load_profile_file(profile_file))
 
-        status, stdout, stderr = sort(profile_file, typed="p\na\n")
+        status, stdout, stderr = sort(profile_file, typed="p\na\n1\n")
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
@@ -176,7 +176,7 @@ class AcceptedListCheckTests(unittest.TestCase):
             SORTED_BEFORE,
         )
 
-        status, stdout, stderr = sort(profile_file, typed="l\na\nq\n")
+        status, stdout, stderr = sort(profile_file, typed="l\na\n1\nq\n")
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Tandlaege Hansen" in stdout.splitlines()

@@ -34,7 +34,7 @@ suggestion is never applied until accepted.
 | --- | --- |
 | Enter | Drafts the suggestion |
 | a category ID or number, `?`, `/text` | Drafts that category; `?` lists them numbered, `/text` searches |
-| `t` / `n` | Drafts a transfer claim, or a new category with its rule |
+| `t` / `n` | Drafts a transfer claim, or a new category (in a new group if none fits) with its rule |
 | `s` / `b` / `q` | Skips the group, steps back to the last skipped one, quits |
 | `u` | Takes back the session's last saved answer |
 | `i` / `m` | Lists every transaction, 20 at a time, or totals by month |
@@ -54,11 +54,13 @@ the draft's transactions match, so it can go above, the same as, or below
 one. Each field is marked `[default]`, `[chosen]` or `[changed; was …]`.
 
 The draft shows how many of the group it sorts and why any stay unknown.
-Each sorted transaction it would move is a card with its date, account,
+A sorted transaction is one the current inputs sort without the draft.
+Each it would move is a card with its date, account,
 amount, description, and the category now and after; `[8] Every change`
 lists them with their rule IDs. A draft that sorts none of its group, or
-would leave a sorted transaction unknown, cannot be saved. A transfer claim
-is the exception to the first: it waits for its other leg.
+would leave a sorted transaction unknown, cannot be saved: its menu offers
+only the edits that could put it right. A transfer claim is the exception to
+the first: it waits for its other leg.
 
 `Not sure` saves the rule marked `unsure = true`. It sorts the same, and
 `budget sort --unsure` lists such rules to confirm or change.
@@ -66,8 +68,8 @@ is the exception to the first: it waits for its other leg.
 ## Lists
 
 The suggestion list and the transfer pairs are answered as a batch. Every
-line starts ticked, a number unticks it, and `a` measures, saves and
-publishes them once. A transfer pair is an unknown money out and an unknown
+line starts ticked, a number unticks it, and `a` shows what they do
+together; Save then publishes them once. A transfer pair is an unknown money out and an unknown
 money in on the same day, with the same amount, in another account. Each side's
 group gets a transfer claim. An unticked line is asked later in the loop.
 

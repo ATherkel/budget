@@ -31,7 +31,7 @@ from budget.gold.models import ClassificationReviewKind
 from budget.gold.store import GoldStore
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
-from budget.inputs.taxonomy import Category
+from budget.inputs.taxonomy import Category, CategoryGroup
 from budget.locking import WriterLock, writer_lock
 from budget.profiles import (
     PRODUCTION_PROFILE_NAME,
@@ -62,6 +62,8 @@ class Draft:
     unsure: bool = False
     # A category the answer adds to `taxonomy.toml`, saved with the rule.
     new_category: Category | None = None
+    # A group the answer adds with its new category, when none fit.
+    new_group: CategoryGroup | None = None
     # Left at 0 unless the owner picks one: sort never raises it by itself.
     priority: int = 0
 
@@ -102,6 +104,15 @@ def _when_text(when: RuleConditions) -> str:
         f"when.{name} = {toml_string(value)}\n"
         for name, value in fields.items()
         if value is not None
+    )
+
+
+def _group_text(group: CategoryGroup) -> str:
+    """Spell the group as the `[group.<id>]` table `taxonomy.toml` gains."""
+    return (
+        f"[group.{group.group_id}]\n"
+        f"name = {toml_string(group.name)}\n"
+        f"direction = {toml_string(group.direction)}\n"
     )
 
 
@@ -197,23 +208,37 @@ class UnknownGroupError(ValueError):
 
 
 def new_category_draft(
-    profile: Profile, group: Group, name: str, group_id: str
+    profile: Profile,
+    group: Group,
+    name: str,
+    group_id: str,
+    new_group: CategoryGroup | None = None,
 ) -> Draft:
     """Draft a new category in `group_id` and the rule that files the group in it.
 
     The category's ID is the name's slug, suffixed past the IDs the taxonomy
-    already holds.
+    already holds. `new_group`, when given, is the group `group_id` names,
+    added with the category.
     """
     configuration = read_household_inputs(profile).configuration
     taxonomy = configuration.taxonomy
-    if group_id not in taxonomy.groups:
+    fits = (
+        group_id in taxonomy.groups
+        if new_group is None
+        else group_id not in taxonomy.groups and new_group.group_id == group_id
+    )
+    if not fits:
         raise UnknownGroupError(group_id)
     wanted = slug(name)
     category_id, number = wanted, 2
     while category_id in taxonomy.categories:
         category_id, number = f"{wanted}-{number}", number + 1
     draft = _draft(group, AssignCategory(category_id), configuration.rules)
-    return replace(draft, new_category=Category(category_id, name, group_id))
+    return replace(
+        draft,
+        new_category=Category(category_id, name, group_id),
+        new_group=new_group,
+    )
 
 
 def category_drafts(
@@ -260,11 +285,10 @@ def _draft(
 
 @dataclass(frozen=True)
 class _Published:
-    """The current publication's transactions and where each one stands."""
+    """The current publication's transactions and their accounts' currencies."""
 
     transactions: tuple[GoldTransaction, ...]
     currencies: Mapping[str, str]
-    standing: Mapping[str, str]
 
 
 def _standing(
@@ -280,7 +304,7 @@ def _standing(
 
 
 def _published(profile: Profile) -> _Published:
-    """Read the current publication's transactions and their standing."""
+    """Read the current publication's transactions and currencies."""
     with GoldStore(profile, read_only=True) as store:
         publication = store.current()
         if publication is None:
@@ -289,18 +313,17 @@ def _published(profile: Profile) -> _Published:
         transactions = tuple(
             gold.transactions(start_date=date.min, end_date=date.max, account_ids=None)
         )
-        allocations = gold.category_allocations(
-            start_date=date.min, end_date=date.max, account_ids=None
-        )
         currencies = {a.account_id: a.currency for a in gold.accounts()}
-    return _Published(transactions, currencies, _standing(transactions, allocations))
+    return _Published(transactions, currencies)
 
 
 def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     """Classify the current publication again with the drafts' rules added.
 
-    The drafts' groups are measured as one. A transaction outside them whose
-    standing would change is a change to one already sorted.
+    The drafts' groups are measured as one. A change is a transaction
+    outside them that is sorted without the drafts and would stand otherwise
+    with them. Both sides read the same inputs, so an edit not yet published
+    shows on neither, and an unknown the drafts also sort is no change.
     """
     household = read_household_inputs(profile)
     configuration = household.configuration
@@ -311,12 +334,20 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     added = {
         d.new_category.category_id: d.new_category for d in drafts if d.new_category
     }
+    groups = {d.new_group.group_id: d.new_group for d in drafts if d.new_group}
     taxonomy = replace(
-        taxonomy, categories=MappingProxyType({**taxonomy.categories, **added})
+        taxonomy,
+        groups=MappingProxyType({**taxonomy.groups, **groups}),
+        categories=MappingProxyType({**taxonomy.categories, **added}),
     )
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
     published = _published(profile)
+    before = classify(published.transactions, facts, configuration, household.log.gold)
+    now = _standing(before.transactions, before.allocations)
+    now_rules = {
+        t.transaction_id: t.classification.rule_ids for t in before.transactions
+    }
     classified = classify(
         published.transactions,
         facts,
@@ -331,14 +362,15 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     changed = tuple(
         Change(
             _shown(t, published.currencies),
-            published.standing[t.transaction_id],
+            now[t.transaction_id],
             after[t.transaction_id],
-            t.classification.rule_ids,
+            now_rules[t.transaction_id],
             after_rules[t.transaction_id],
         )
         for t in published.transactions
         if t.transaction_id not in in_group
-        and after[t.transaction_id] != published.standing[t.transaction_id]
+        and now[t.transaction_id] != "unknown"
+        and after[t.transaction_id] != now[t.transaction_id]
     )
     return Impact(
         sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
@@ -450,7 +482,11 @@ def save(profile: Profile, drafts: Sequence[Draft], *, shown: Impact) -> Saved:
         return f"{text}{separator}{added}"
 
     categories = "\n".join(
-        _category_text(d.new_category) for d in drafts if d.new_category
+        _group_text(d.new_group) + "\n" + _category_text(d.new_category)
+        if d.new_group
+        else _category_text(d.new_category)
+        for d in drafts
+        if d.new_category
     )
 
     def add_categories(text: str) -> str:

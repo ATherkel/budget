@@ -17,7 +17,7 @@
       {% for row in sort.rows %}
       <li id="sort-row-{{ row.number }}" class="sort-row">
         <label>
-          <input type="checkbox" name="answer" value="{{ row.name }}" checked>
+          <input type="checkbox" name="answer" value="{{ row.answer }}" checked>
           {{ row.name }} → {{ row.category }}
         </label>
         <span class="sort-detail">{{ row.confidence }} · {{ row.size }} · {{ row.out }}</span>

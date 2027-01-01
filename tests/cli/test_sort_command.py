@@ -438,7 +438,7 @@ class SaveTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert "  Sorts 0 of the group's 1 transactions" in lines
+        assert "  Sorts 0 of the group's 1 transaction" in lines
         assert "It sorts none of the group, so it can't be saved." in lines
         assert snapshot(profile.inputs) == inputs_before
 

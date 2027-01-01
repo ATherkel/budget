@@ -16,11 +16,13 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from budget.backups import BackupWriteError
 from budget.dashboard import create_app, set_passphrase
 from budget.locking import writer_lock
 from budget.profiles import Profile, load_profile_file
 from budget.sort_answers import Draft, Impact, measure
 from tests.cli.commands import rebuild
+from tests.cli.imports import clean_checkout
 from tests.cli.test_sort_command import (
     Row,
     current_publication,
@@ -46,16 +48,24 @@ class Phone:
     profile_file: Path
 
 
-def phone(folder: Path, *rows: Row, rules: str = AARHUS_IS_GROCERIES) -> Phone:
+def phone(
+    folder: Path,
+    *rows: Row,
+    rules: str = AARHUS_IS_GROCERIES,
+    name: str = "development",
+) -> Phone:
     """Publish the rows, then log in to the household's dashboard."""
-    profile_file = published_household(folder, export(*rows), rules=rules)
+    profile_file = published_household(folder, export(*rows), rules=rules, name=name)
     with profile_file.open("a", encoding="utf-8") as file:
         secret = folder / "secrets" / "dashboard-passphrase"
         file.write(f"\n[dashboard]\npassphrase_file = '{secret}'\n")
     profile = load_profile_file(profile_file)
     set_passphrase(profile, PHRASE)
+    # A phone sees a server error as a 500 page, not as an exception.
     client = TestClient(
-        create_app(profile, clock=lambda: datetime.now(UTC)), follow_redirects=False
+        create_app(profile, clock=lambda: datetime.now(UTC)),
+        follow_redirects=False,
+        raise_server_exceptions=False,
     )
     assert client.post("/login", data={"passphrase": PHRASE}).status_code == 303
     return Phone(client, profile, profile_file)
@@ -81,7 +91,7 @@ class SortPageTests(unittest.TestCase):
 
         assert response.status_code == 200
         page = read(response.text)
-        assert page.checked("answer") == {"Netto Vesterbro"}
+        assert page.checked("answer") == {"groceries:Netto Vesterbro"}
         assert page.text_of("sort-row-1") == (
             "Netto Vesterbro → Groceries 100 % enige · 1 postering · 80,00 kr. ud"
         )
@@ -104,7 +114,10 @@ class SortPageTests(unittest.TestCase):
 
         saved = signed_in.client.post(
             "/sortering",
-            data={"publication": str(publication), "answer": ["Netto Vesterbro"]},
+            data={
+                "publication": str(publication),
+                "answer": ["groceries:Netto Vesterbro"],
+            },
         )
 
         assert (saved.status_code, saved.headers.get("location")) == (
@@ -118,7 +131,7 @@ class SortPageTests(unittest.TestCase):
         assert current_publication(signed_in.profile) == publication + 1
         page = read(signed_in.client.get("/sortering").text)
         assert page.text_of("sort-progress") == "66 % af pengene ud er sorteret."
-        assert page.choices("answer") == {"Føtex"}
+        assert page.choices("answer") == {"groceries:Føtex"}
 
     def test_a_list_from_an_older_publication_writes_nothing(self) -> None:
         # Between opening the page and saving it, another command publishes.
@@ -136,7 +149,8 @@ class SortPageTests(unittest.TestCase):
         rules_before = rules_in(signed_in.profile)
 
         saved = signed_in.client.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+            "/sortering",
+            data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
         )
 
         assert saved.status_code == 409
@@ -158,7 +172,7 @@ class SortPageTests(unittest.TestCase):
         with writer_lock(signed_in.profile):
             saved = signed_in.client.post(
                 "/sortering",
-                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+                data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
             )
 
         assert saved.status_code == 409
@@ -186,7 +200,7 @@ class SortPageTests(unittest.TestCase):
         rules_before = rules_in(signed_in.profile)
 
         saved = signed_in.client.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto"]}
+            "/sortering", data={"publication": shown, "answer": ["groceries:Netto"]}
         )
 
         assert saved.status_code == 409
@@ -205,7 +219,8 @@ class SortPageTests(unittest.TestCase):
         stranger = TestClient(signed_in.client.app, follow_redirects=False)
 
         saved = stranger.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+            "/sortering",
+            data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
         )
 
         assert (saved.status_code, saved.headers.get("location")) == (303, "/login")
@@ -247,7 +262,7 @@ class SortPageTests(unittest.TestCase):
         ):
             saved = signed_in.client.post(
                 "/sortering",
-                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+                data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
             )
 
         assert saved.status_code == 409
@@ -256,3 +271,100 @@ class SortPageTests(unittest.TestCase):
             "Her er den nye liste."
         )
         assert rules.read_text(encoding="utf-8") == edited
+
+
+class ShownIsSavedTests(unittest.TestCase):
+    def test_an_answer_whose_suggestion_changed_since_shown_writes_nothing(
+        self,
+    ) -> None:
+        # The page showed Netto Vesterbro going to household; it is now
+        # suggested as groceries, so the answer shown is not the one saved.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = str(current_publication(signed_in.profile))
+        before = signed_in.profile.input_file("rules.toml").read_bytes()
+
+        saved = signed_in.client.post(
+            "/sortering",
+            data={"publication": shown, "answer": ["household:Netto Vesterbro"]},
+        )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Listen er ændret, siden du åbnede den, så intet er gemt. "
+            "Her er den nye liste."
+        )
+        assert signed_in.profile.input_file("rules.toml").read_bytes() == before
+
+    def test_saving_with_nothing_ticked_writes_nothing(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = current_publication(signed_in.profile)
+        before = signed_in.profile.input_file("rules.toml").read_bytes()
+
+        saved = signed_in.client.post("/sortering", data={"publication": str(shown)})
+
+        assert saved.status_code == 303
+        assert signed_in.profile.input_file("rules.toml").read_bytes() == before
+        assert current_publication(signed_in.profile) == shown
+
+
+class ProductionPhoneTests(unittest.TestCase):
+    def test_a_save_no_backup_could_follow_is_refused_before_writing(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())),
+            *SUGGESTED_AND_NOT,
+            name="production",
+        )
+        # Gold's legacy extracts, which no backup set covers yet.
+        (signed_in.profile.stores / "gold").mkdir()
+        shown = current_publication(signed_in.profile)
+        before = signed_in.profile.input_file("rules.toml").read_bytes()
+
+        with mock.patch("subprocess.run", side_effect=clean_checkout):
+            saved = signed_in.client.post(
+                "/sortering",
+                data={
+                    "publication": str(shown),
+                    "answer": ["groceries:Netto Vesterbro"],
+                },
+            )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Der kan ikke tages en backup lige nu, så intet er gemt. "
+            "Kør budget backup på pc'en for at se hvorfor."
+        )
+        assert signed_in.profile.input_file("rules.toml").read_bytes() == before
+
+    def test_a_backup_that_fails_after_a_save_says_the_answers_are_saved(
+        self,
+    ) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())),
+            *SUGGESTED_AND_NOT,
+            name="production",
+        )
+        shown = current_publication(signed_in.profile)
+        failure = BackupWriteError("the disk is full")
+
+        with (
+            mock.patch("subprocess.run", side_effect=clean_checkout),
+            mock.patch("budget.sort_answers.back_up", side_effect=failure),
+        ):
+            saved = signed_in.client.post(
+                "/sortering",
+                data={
+                    "publication": str(shown),
+                    "answer": ["groceries:Netto Vesterbro"],
+                },
+            )
+
+        assert saved.status_code == 200
+        assert read(saved.text).text_of("sort-notice") == (
+            "Svarene er gemt, men der kunne ikke tages en backup bagefter. "
+            "Kør budget backup på pc'en."
+        )
+        assert current_publication(signed_in.profile) == shown + 1

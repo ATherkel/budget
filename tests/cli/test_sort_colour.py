@@ -77,9 +77,11 @@ class ScreenTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert lines[4].startswith(
+        assert (
             f"{YELLOW}[s]{RESET} skip  {YELLOW}[b]{RESET} back  "
-        )
+            f"{YELLOW}[h]{RESET} keys  "
+            f"{YELLOW}[q]{RESET} quit, or a category ID: groceries"
+        ) in lines
         assert any(line.startswith(f"{YELLOW}[1]{RESET} Save  ") for line in lines)
         assert '  Text: contains "Netto"  [default]' in lines
 
@@ -144,3 +146,16 @@ class EnvironmentTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Netto" in stdout.splitlines()
+
+
+class KeyListTests(unittest.TestCase):
+    def test_the_keys_h_lists_are_yellow_too(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="h\nq\n", shell=SCREEN)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert (
+            f"  {YELLOW}[?]{RESET} list categories  {YELLOW}[/text]{RESET} find one  "
+            f"{YELLOW}[001]{RESET} pick by number"
+        ) in stdout.splitlines()

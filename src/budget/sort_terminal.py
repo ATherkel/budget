@@ -12,6 +12,7 @@ from typing import Literal
 from budget.colours import BOLD, GREEN, RED, keys, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
+from budget.inputs.taxonomy import CategoryDirection, CategoryGroup
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -43,6 +44,7 @@ from budget.sort_unsure import (
     unsure_rules,
 )
 from budget.sorting import Group, groups, progress, transfer_pairs
+from budget.suggesting import slug
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -50,11 +52,16 @@ EXAMPLES = 3
 PAGE = 20
 
 
+def noun(count: int, word: str) -> str:
+    """Return the word as `count` of it reads: one transaction, two transactions."""
+    return word if count == 1 else f"{word}s"
+
+
 def heading(group: Group, number: int, total: int) -> str:
     """Return the lines that open a group: its name, count and sums."""
     return (
         f"{paint(f'Group {number} of {total}: {group.name}', BOLD)}\n"
-        f"  {len(group.transactions)} transactions, "
+        f"  {len(group.transactions)} {noun(len(group.transactions), 'transaction')}, "
         f"{group.money_out:.2f} {group.currency} out, "
         f"{group.money_in:.2f} {group.currency} in\n"
     )
@@ -135,20 +142,49 @@ def _answer_with_new_category(profile: Profile, group: Group) -> Saved | None:
     `b` at the group question asks the name again; at the name, it goes
     back to the group's question with nothing written.
     """
-    group_ids = ", ".join(load_configuration(profile).taxonomy.groups)
+    groups = load_configuration(profile).taxonomy.groups
+    listed = (
+        f" ({', '.join(groups)}, or a new group's ID)"
+        if groups
+        else (": a new group's ID")
+    )
     while True:
         name = _ask_text("Name for the new category, or b back: ")
         if name.casefold() == "b":
             return None
-        group_id = _ask(f"Group for it ({group_ids}), or b back: ")
-        if group_id != "b":
+        group_id = _ask(f"Group for it{listed}, or b back: ")
+        if group_id in groups:
+            new_group = None
+            break
+        if group_id != "b" and (new_group := _new_group(group_id)) is not None:
             break
     try:
-        draft = new_category_draft(profile, group, name, group_id)
+        draft = new_category_draft(profile, group, name, group_id, new_group)
     except UnknownGroupError as error:
         sys.stdout.write(f"{error}\n")
         return None
     return _answer_with(profile, draft)
+
+
+# How the owner answers which way a new group's money goes.
+DIRECTIONS: dict[str, CategoryDirection] = {"1": "expense", "2": "income"}
+
+
+def _new_group(group_id: str) -> CategoryGroup | None:
+    """Ask for a new group's name and direction; `None` on `b` or a bad ID."""
+    if group_id != slug(group_id):
+        sys.stdout.write(
+            f"{group_id} can't be a group ID: use lowercase letters, digits "
+            "and dashes.\n"
+        )
+        return None
+    name = _ask_text(f"A new group, {group_id}. Its name, or b back: ")
+    if name.casefold() == "b":
+        return None
+    direction = _ask("Money [1] out  [2] in, or b back: ")
+    if direction not in DIRECTIONS:
+        return None
+    return CategoryGroup(group_id, name, DIRECTIONS[direction])
 
 
 def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
@@ -156,11 +192,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
     while True:
         impact = measure(profile, (draft,))
         _show(profile, draft, impact)
-        refusal = _refusal(draft, impact)
-        if refusal:
-            sys.stdout.write(f"{refusal}, so it can't be saved.\n")
-            return None
-        choice = _ask(SAVE_MENU)
+        choice = _choose(draft, impact)
         if choice in EDITS:
             draft = EDITS[choice](profile, draft)
             continue
@@ -172,15 +204,32 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
             continue
         if changes == "n":
             return None
-        try:
-            saved = save(profile, (draft,), shown=impact)
-        except ImpactChangedError as error:
-            sys.stdout.write(f"{error}\n")
-            continue
-        sys.stdout.write(f"Saved. {progress(profile)}\n")
-        if saved.backup is not None:
-            sys.stdout.write(f"Backup set {saved.backup.name} written\n")
-        return saved
+        saved = _save_one(profile, draft, impact)
+        if saved is not None:
+            return saved
+
+
+def _choose(draft: Draft, impact: Impact) -> str:
+    """Ask the draft's menu; one that cannot be saved offers only its edits."""
+    refusal = _refusal(draft, impact)
+    if not refusal:
+        return _ask(SAVE_MENU)
+    sys.stdout.write(f"{refusal}, so it can't be saved.\n")
+    choice = _ask(REFUSED_MENU)
+    return choice if choice in EDITS else "2"
+
+
+def _save_one(profile: Profile, draft: Draft, impact: Impact) -> Saved | None:
+    """Save the draft; `None` when what it does changed, so it is shown again."""
+    try:
+        saved = save(profile, (draft,), shown=impact)
+    except ImpactChangedError as error:
+        sys.stdout.write(f"{error}\n")
+        return None
+    sys.stdout.write(f"Saved. {progress(profile)}\n")
+    if saved.backup is not None:
+        sys.stdout.write(f"Backup set {saved.backup.name} written\n")
+    return saved
 
 
 def _edit_text(_: Profile, draft: Draft) -> Draft:
@@ -373,6 +422,13 @@ def _fields(draft: Draft) -> str:
     )
 
 
+# A draft that cannot be saved offers its edits, and no way to save.
+REFUSED_MENU = (
+    "[2] Cancel  [4] Text  [5] Account  [6] Money in/out  [7] Priority  "
+    "[8] Every change  [b] back: "
+)
+
+
 def _changes_allowed(impact: Impact) -> str:
     """Return `y` when the draft may save, `n` when not, `b` to go back.
 
@@ -392,8 +448,8 @@ def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     sys.stdout.write(
         f"\n{paint(f'Draft: text {text} -> {_outcome(draft.rule)}', BOLD)}\n"
         + _fields(draft)
-        + f"  Sorts {impact.sorted_in_group} of the group's "
-        f"{impact.group_size} transactions\n"
+        + f"  Sorts {impact.sorted_in_group} of the group's {impact.group_size} "
+        f"{noun(impact.group_size, 'transaction')}\n"
         + "".join(
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
             for reason, count in impact.still_unknown.items()
@@ -689,21 +745,22 @@ def _accept(profile: Profile, drafts: Sequence[Draft]) -> Saved | None:
     impact = measure(profile, drafts)
     sys.stdout.write(
         f"  Sorts {impact.sorted_in_group} of their {impact.group_size} "
-        "transactions\n" + _changes(profile, impact)
+        f"{noun(impact.group_size, 'transaction')}\n" + _changes(profile, impact)
     )
     if any(change.after == "unknown" for change in impact.changed):
         sys.stdout.write(
             "It would leave sorted transactions unknown, so nothing is saved.\n"
         )
         return None
-    if _changes_allowed(impact) != "y":
+    if _ask("[1] Save  [b] back: ") != "1" or _changes_allowed(impact) != "y":
         return None
     try:
         saved = save(profile, drafts, shown=impact)
     except ImpactChangedError as error:
         sys.stdout.write(f"{error}\n")
         return None
-    sys.stdout.write(f"Saved {len(drafts)} answers. {progress(profile)}\n")
+    count = len(drafts)
+    sys.stdout.write(f"Saved {count} {noun(count, 'answer')}. {progress(profile)}\n")
     return saved
 
 
@@ -730,7 +787,7 @@ def _answer(profile: Profile, group: Group) -> str:
     while True:
         answer = _ask("[s] skip  [b] back  [h] keys  [q] quit, or a category ID: ")
         if answer == "h":
-            sys.stdout.write(KEYS)
+            sys.stdout.write(keys(KEYS))
             continue
         if answer == "i":
             _page(group)
@@ -764,6 +821,7 @@ def run_unsure(profile: Profile) -> None:
     """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
+    require_saving_allowed(profile)
     try:
         _check_unsure(profile)
     except _EndOfInputError:
