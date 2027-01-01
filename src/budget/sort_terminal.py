@@ -3,6 +3,7 @@
 
 import sys
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -147,7 +148,10 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return None
-        choice = _ask("[1] Save  [2] Cancel  [3] Not sure  [b] back: ")
+        choice = _ask(SAVE_MENU)
+        if choice in EDITS:
+            draft = EDITS[choice](draft)
+            continue
         if choice not in {"1", "3"}:
             return None
         draft = replace(draft, unsure=choice == "3")
@@ -165,6 +169,40 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
         if saved.backup is not None:
             sys.stdout.write(f"Backup set {saved.backup.name} written\n")
         return saved
+
+
+def _edit_text(draft: Draft) -> Draft:
+    """Ask how the draft's text matches, and the text; `b` keeps it as it is."""
+    how = _ask("Match how? [1] contains  [2] starts with, or b back: ")
+    if how not in MATCHES:
+        return draft
+    text = _ask_text("Text, or b back: ")
+    if not text or text.casefold() == "b":
+        return draft
+    return replace(draft, when=replace(draft.when, **MATCHES[how](text)))
+
+
+# Each way the text can match: the `when` fields it sets, clearing the others.
+MATCHES: Mapping[str, Callable[[str], dict[str, tuple[str, ...]]]] = {
+    "1": lambda text: {
+        "description_contains": (text,),
+        "description_starts_with": (),
+        "description_regex": (),
+    },
+    "2": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (text,),
+        "description_regex": (),
+    },
+}
+
+# The draft menu's edits, by the number that picks each.
+EDITS: Mapping[str, Callable[[Draft], Draft]] = {"4": _edit_text}
+
+SAVE_MENU = (
+    "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
+    "[6] Money in/out  [b] back: "
+)
 
 
 def _changes_allowed(impact: Impact) -> str:
