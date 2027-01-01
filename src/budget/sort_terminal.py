@@ -174,7 +174,9 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
 
 def _edit_text(draft: Draft) -> Draft:
     """Ask how the draft's text matches, and the text; `b` keeps it as it is."""
-    how = _ask("Match how? [1] contains  [2] starts with  [3] exactly, or b back: ")
+    how = _ask(
+        "Match how? [1] contains  [2] starts with  [3] exactly  [4] regex, or b back: "
+    )
     if how not in MATCHES:
         return draft
     text = _ask_text("Text, or b back: ")
@@ -200,6 +202,11 @@ MATCHES: Mapping[str, Callable[[str], dict[str, tuple[str, ...]]]] = {
         "description_starts_with": (),
         "description_regex": (f"^{re.escape(text)}$",),
     },
+    "4": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (),
+        "description_regex": (text,),
+    },
 }
 
 # The draft menu's edits, by the number that picks each.
@@ -216,7 +223,11 @@ def _text_match(when: RuleConditions) -> str:
     if when.description_starts_with:
         return f'starts with "{when.description_starts_with[0]}"'
     if when.description_regex:
-        return f'is exactly "{_exact(when.description_regex[0])}"'
+        pattern = when.description_regex[0]
+        exact = _exact(pattern)
+        if pattern == f"^{re.escape(exact)}$":
+            return f'is exactly "{exact}"'
+        return f'matches regex "{pattern}"'
     return f'contains "{when.description_contains[0]}"'
 
 
