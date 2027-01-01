@@ -21,6 +21,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
     transfer_draft,
+    undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
 from budget.sort_unsure import (
@@ -236,7 +237,7 @@ def _sort(profile: Profile) -> None:
         answer = _ask_about(profile, steps)
         if answer == "q":
             return
-        if answer == "b":
+        if answer in {"b", "u"}:
             continue
         step = _answer_group(profile, group, answer)
         if step is not None:
@@ -253,14 +254,31 @@ def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] 
 
 
 def _ask_about(profile: Profile, steps: list[_Step]) -> str:
-    """Ask about the group shown; `b` that cannot step back asks again here.
+    """Ask about the group shown; `b` or `u` that does nothing asks again here.
 
-    `b` comes back only once it has stepped back to a skipped group.
+    `b` comes back once it has stepped back to a skipped group, and `u` once
+    it has taken back a saved answer.
     """
-    answer = _answer(profile)
-    while answer == "b" and not _back(steps):
+    moves = {"b": lambda: _back(steps), "u": lambda: _undo(profile, steps)}
+    while True:
         answer = _answer(profile)
-    return answer
+        if answer not in moves or moves[answer]():
+            return answer
+
+
+def _undo(profile: Profile, steps: list[_Step]) -> bool:
+    """Take back the session's last saved answer, and say whether it did.
+
+    Steps after it are dropped too, so its group is the next one asked.
+    """
+    for index in reversed(range(len(steps))):
+        step = steps[index]
+        if step.saved is not None:
+            undo(profile, step.saved)
+            del steps[index:]
+            sys.stdout.write(f"Took back {step.group_name}. {progress(profile)}\n")
+            return True
+    return False
 
 
 def _answer_group(profile: Profile, group: Group, answer: str) -> _Step | None:
