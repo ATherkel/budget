@@ -50,11 +50,16 @@ EXAMPLES = 3
 PAGE = 20
 
 
+def noun(count: int, word: str) -> str:
+    """Return the word as `count` of it reads: one transaction, two transactions."""
+    return word if count == 1 else f"{word}s"
+
+
 def heading(group: Group, number: int, total: int) -> str:
     """Return the lines that open a group: its name, count and sums."""
     return (
         f"{paint(f'Group {number} of {total}: {group.name}', BOLD)}\n"
-        f"  {len(group.transactions)} transactions, "
+        f"  {len(group.transactions)} {noun(len(group.transactions), 'transaction')}, "
         f"{group.money_out:.2f} {group.currency} out, "
         f"{group.money_in:.2f} {group.currency} in\n"
     )
@@ -412,8 +417,8 @@ def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     sys.stdout.write(
         f"\n{paint(f'Draft: text {text} -> {_outcome(draft.rule)}', BOLD)}\n"
         + _fields(draft)
-        + f"  Sorts {impact.sorted_in_group} of the group's "
-        f"{impact.group_size} transactions\n"
+        + f"  Sorts {impact.sorted_in_group} of the group's {impact.group_size} "
+        f"{noun(impact.group_size, 'transaction')}\n"
         + "".join(
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
             for reason, count in impact.still_unknown.items()
@@ -709,7 +714,7 @@ def _accept(profile: Profile, drafts: Sequence[Draft]) -> Saved | None:
     impact = measure(profile, drafts)
     sys.stdout.write(
         f"  Sorts {impact.sorted_in_group} of their {impact.group_size} "
-        "transactions\n" + _changes(profile, impact)
+        f"{noun(impact.group_size, 'transaction')}\n" + _changes(profile, impact)
     )
     if any(change.after == "unknown" for change in impact.changed):
         sys.stdout.write(
@@ -723,7 +728,8 @@ def _accept(profile: Profile, drafts: Sequence[Draft]) -> Saved | None:
     except ImpactChangedError as error:
         sys.stdout.write(f"{error}\n")
         return None
-    sys.stdout.write(f"Saved {len(drafts)} answers. {progress(profile)}\n")
+    count = len(drafts)
+    sys.stdout.write(f"Saved {count} {noun(count, 'answer')}. {progress(profile)}\n")
     return saved
 
 
