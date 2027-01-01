@@ -55,7 +55,7 @@ class Draft:
 
     group: Group
     rule_id: str
-    contains: str
+    when: RuleConditions
     then: AssignCategory | ClaimTransfer
     # Saved as "not sure": sorted all the same, and listed by `sort --unsure`.
     unsure: bool = False
@@ -68,7 +68,7 @@ class Draft:
         return Rule(
             rule_id=self.rule_id,
             priority=0,
-            when=RuleConditions(description_contains=(self.contains,)),
+            when=self.when,
             then=self.then,
             unsure=self.unsure,
         )
@@ -80,9 +80,25 @@ class Draft:
             "[[rule]]\n"
             f"id = {toml_string(self.rule_id)}\n"
             + ("unsure = true\n" if self.unsure else "")
-            + f"when.description_contains = {toml_string(self.contains)}\n"
+            + _when_text(self.when)
             + _then_text(self.then)
         )
+
+
+def _when_text(when: RuleConditions) -> str:
+    """Spell the conditions a sort draft can hold as `rules.toml` does."""
+    fields = {
+        "account": when.account,
+        "description_contains": next(iter(when.description_contains), None),
+        "description_starts_with": next(iter(when.description_starts_with), None),
+        "description_regex": next(iter(when.description_regex), None),
+        "amount_sign": when.amount_sign,
+    }
+    return "".join(
+        f"when.{name} = {toml_string(value)}\n"
+        for name, value in fields.items()
+        if value is not None
+    )
 
 
 def _category_text(category: Category) -> str:
@@ -220,7 +236,9 @@ def _draft(
     rule_id, number = wanted, 2
     while rule_id in taken:
         rule_id, number = f"{wanted}-{number}", number + 1
-    return Draft(group, rule_id, group.name, then)
+    return Draft(
+        group, rule_id, RuleConditions(description_contains=(group.name,)), then
+    )
 
 
 @dataclass(frozen=True)
