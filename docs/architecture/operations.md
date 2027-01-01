@@ -380,7 +380,8 @@ then.adjustment = "Bank's interest correction"
 `description_regex` (all case-insensitive; a list means any of them),
 `amount_sign` (`"negative"` or `"positive"`), `amount_min`, `amount_max`,
 `date_from`, `date_to` (inclusive), `bank_category`, `bank_subcategory`.
-`priority` defaults to 0. How rules apply is in
+`priority` defaults to 0. `unsure = true` marks a rule saved as not sure
+([Sorting](sorting.md#the-draft)); it classifies the same. How rules apply is in
 [`classification.md`](classification.md#classification-rules). The transfer
 matching window (3 days) is a code constant and enters recipes through the
 code version.
@@ -513,6 +514,7 @@ application layer; the dashboard has no route to it.
 | `decide <kind> <targets…> [options] --reason <text>` | Proposes a manual decision to the boundary, then rebuilds from the stage it affects. | The decision log, then stores | Yes |
 | `status` | Shows [completeness](#completeness-outputs). | Nothing | No |
 | `find <text> [--month YYYY-MM] [--account <id>]` | Searches the current publication's transactions, ignoring case, printing each one's handle and category or `category unclassified`. Refused whole when a match is absent from current Silver, as after an `undo`; `rebuild` fixes that. | Nothing | No |
+| `sort [--suggestions \| --unsure]` | Asks about the unknown transactions a shop at a time, and saves each answer as a rule ([`sorting.md`](sorting.md)). `--suggestions` only counts what past answers suggest; `--unsure` lists the rules saved as not sure. Needs a terminal. | `rules.toml`, `taxonomy.toml` for a new category, then stores | Yes, after each save |
 | `undo` | Moves the pointer back (ADR-014). | `gold.db` | Pointer only |
 | `view --as-was <date> \| --known-at <date> --label <text>` | Builds or finds a past view (ADR-014). Without options, lists retained and legacy publications. | `gold.db`, through a scratch store | Never current |
 | `label <publication_id> <text>` / `unlabel …` | Keeps a result beyond retention, or stops keeping it. | `gold.db` | No |
