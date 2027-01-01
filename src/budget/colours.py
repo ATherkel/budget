@@ -16,7 +16,7 @@ YELLOW = "33"
 
 # A key to type in a prompt: `[Enter]`, `[s]`, `[7]`, `[?]` or `[y/N, b back]`.
 # Longer brackets, such as the `[default]` marker, are not keys.
-_KEY = re.compile(r"\[(?:Enter|\d+|[a-z?/]|y/N, b back)\]")
+_KEY = re.compile(r"\[(?:Enter|\d+|[a-z?]|/text|y/N, b back)\]")
 
 _ON: ContextVar[bool] = ContextVar("colour", default=False)
 

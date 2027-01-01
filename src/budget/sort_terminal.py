@@ -787,7 +787,7 @@ def _answer(profile: Profile, group: Group) -> str:
     while True:
         answer = _ask("[s] skip  [b] back  [h] keys  [q] quit, or a category ID: ")
         if answer == "h":
-            sys.stdout.write(KEYS)
+            sys.stdout.write(keys(KEYS))
             continue
         if answer == "i":
             _page(group)
