@@ -14,8 +14,11 @@ _ON: ContextVar[bool] = ContextVar("colour", default=False)
 def wanted(stream: TextIO, environ: Mapping[str, str]) -> bool:
     """Say whether output to the stream should be in colour.
 
-    A screen gets it and a pipe does not, unless `FORCE_COLOR` is set.
+    A screen gets it and a pipe does not, unless `FORCE_COLOR` is set. A
+    non-empty `NO_COLOR` turns it off whatever else is set.
     """
+    if environ.get("NO_COLOR"):
+        return False
     if environ.get("FORCE_COLOR"):
         return True
     return stream.isatty() and environ.get("TERM") != "dumb"
