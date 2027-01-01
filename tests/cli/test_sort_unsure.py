@@ -8,9 +8,11 @@ the household's note on the rule, read from `rules.toml`.
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from budget.profiles import load_profile_file
 from tests.cli.commands import check, sort, status
+from tests.cli.imports import clean_checkout
 from tests.cli.test_sort_command import (
     current_publication,
     export,
@@ -19,6 +21,7 @@ from tests.cli.test_sort_command import (
 )
 
 EXIT_OK = 0
+EXIT_REFUSED_ENVIRONMENT = 4
 NETTO_UNSURE = (
     '[[rule]]\nid = "r-netto"\nunsure = true\n'
     'when.description_contains = "Netto"\nthen.category = "groceries"\n'
@@ -168,3 +171,26 @@ class UnsureSuggestionTests(unittest.TestCase):
         assert stdout.splitlines()[-1] == (
             "  No suggestion: 1 transaction, 80.00 DKK out, 0.00 DKK in"
         )
+
+
+class UnsureInProductionTests(unittest.TestCase):
+    def test_the_unsure_list_refuses_up_front_when_no_backup_is_allowed(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            rules=NETTO_UNSURE,
+            name="production",
+        )
+        profile = load_profile_file(profile_file)
+        # Gold's legacy extracts, which no backup set covers yet.
+        (profile.stores / "gold").mkdir()
+        before = profile.input_file("rules.toml").read_bytes()
+
+        with mock.patch("subprocess.run", side_effect=clean_checkout):
+            status, stdout, stderr = sort(profile_file, "--unsure", typed="c\n")
+
+        assert (status, stdout) == (EXIT_REFUSED_ENVIRONMENT, "")
+        assert "holds gold," in stderr
+        assert profile.input_file("rules.toml").read_bytes() == before
