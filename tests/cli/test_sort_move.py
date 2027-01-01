@@ -182,3 +182,32 @@ class UndoTests(unittest.TestCase):
             f"{GROUP_PROMPT}q",
         ]
         assert snapshot(profile.inputs) == inputs_before
+
+    def test_u_refuses_when_rules_toml_changed_since_the_answer_was_saved(
+        self,
+    ) -> None:
+        # After the save, as u is typed, the owner adds a note to rules.toml
+        # by hand; undo must not throw that edit away.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        rules_file = profile.input_file("rules.toml")
+
+        def add_note() -> None:
+            with rules_file.open("a", encoding="utf-8") as rules:
+                rules.write("# checked by hand\n")
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n1\nu\nq\n", meanwhile={2: add_note}
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{GROUP_PROMPT}u") + 1] == (
+            "rules.toml changed since that answer was saved, so it was not taken back"
+        )
+        text = rules_file.read_text(encoding="utf-8")
+        assert 'id = "r-sort-netto"' in text
+        assert text.endswith("# checked by hand\n")
