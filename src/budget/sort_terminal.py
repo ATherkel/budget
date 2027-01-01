@@ -36,6 +36,8 @@ from budget.sorting import Group, groups, progress
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
+# How many of a group's transactions `i` shows before asking for more.
+PAGE = 20
 
 
 def heading(group: Group, number: int, total: int) -> str:
@@ -51,6 +53,16 @@ def heading(group: Group, number: int, total: int) -> str:
 def examples(group: Group) -> str:
     """Return a line for each of the group's three newest transactions."""
     return "".join(_lines(group)[:EXAMPLES])
+
+
+def _page(group: Group) -> None:
+    """Show every transaction of the group, a page at a time; `b` stops."""
+    lines = _lines(group)
+    for start in range(0, len(lines), PAGE):
+        sys.stdout.write("".join(lines[start : start + PAGE]))
+        left = len(lines) - start - PAGE
+        if left > 0 and _ask(f"[Enter] {left} more  [b] back: ") == "b":
+            return
 
 
 def _lines(group: Group) -> list[str]:
@@ -328,7 +340,7 @@ def _answer(profile: Profile, group: Group) -> str:
     while True:
         answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
         if answer == "i":
-            sys.stdout.write("".join(_lines(group)))
+            _page(group)
             continue
         if answer == "?" or answer.startswith("/"):
             found = search(profile, answer.removeprefix("/").removeprefix("?"))
