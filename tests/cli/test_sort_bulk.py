@@ -144,3 +144,19 @@ class TransferPairTests(unittest.TestCase):
             },
         ]
         assert current_publication(profile) == before + 1
+
+    def test_an_unticked_pair_is_left_alone_and_asked_after(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("02.03.2026", "Til opsparing", -500), ("03.03.2026", "Husleje", -90)
+            ),
+            savings=export(("02.03.2026", "Fra budgetkonto", 500)),
+        )
+        before = rules_in(load_profile_file(profile_file))
+
+        status, stdout, stderr = sort(profile_file, typed="p\n1\na\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 3: Til opsparing" in stdout.splitlines()
+        assert rules_in(load_profile_file(profile_file)) == before
