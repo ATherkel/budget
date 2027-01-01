@@ -1,0 +1,74 @@
+# Copyright 2026 Therkel
+"""Answering many groups at once: the suggestion list and transfer pairs.
+
+Every line starts ticked. A number unticks or reticks it, `a` accepts what
+is ticked with one save and one publish, and `b` leaves the list unsaved.
+"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from budget.profiles import load_profile_file
+from tests.cli.commands import sort
+from tests.cli.test_sort_command import (
+    current_publication,
+    export,
+    published_household,
+    rules_in,
+)
+
+EXIT_OK = 0
+GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
+
+# The household sorted one Netto and one Bilka before; the shops' other
+# transactions are unknown, and their words point to those answers.
+SORTED_BEFORE = """[[rule]]
+id = "r-netto-city"
+when.description_contains = "Netto City"
+then.category = "groceries"
+
+[[rule]]
+id = "r-bilka-city"
+when.description_contains = "Bilka City"
+then.category = "household"
+"""
+
+
+def _household(folder: Path) -> Path:
+    return published_household(
+        folder,
+        export(
+            ("01.03.2026", "Netto City", -50),
+            ("01.03.2026", "Bilka City", -40),
+            ("02.03.2026", "Netto", -200),
+            ("03.03.2026", "Bilka", -100),
+        ),
+        SORTED_BEFORE,
+    )
+
+
+class SuggestionListTests(unittest.TestCase):
+    def test_accepting_the_list_saves_every_ticked_suggestion_in_one_publish(
+        self,
+    ) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+        before = current_publication(load_profile_file(profile_file))
+
+        status, stdout, stderr = sort(profile_file, typed="l\na\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        listed = lines.index(f"{GROUP_PROMPT}l")
+        assert lines[listed + 1 : listed + 4] == [
+            "Suggestions, best first:",
+            "  [x] 1  Netto -> Groceries (100%, 1 tx)",
+            "  [x] 2  Bilka -> Household (100%, 1 tx)",
+        ]
+        assert "No groups are left to sort." in lines
+        profile = load_profile_file(profile_file)
+        assert [rule["then"] for rule in rules_in(profile)[2:]] == [
+            {"category": "groceries"},
+            {"category": "household"},
+        ]
+        assert current_publication(profile) == before + 1
