@@ -75,12 +75,18 @@ def export(*rows: Row) -> bytes:
 
 
 def published_household(
-    folder: Path, content: bytes, rules: str = "", *, name: str = "development"
+    folder: Path,
+    content: bytes,
+    rules: str = "",
+    *,
+    name: str = "development",
+    savings: bytes = b"",
 ) -> Path:
     """Import one export into a fresh household and publish its Gold.
 
     `rules` holds `[[rule]]` blocks for `rules.toml`, and `name` names the
-    profile. Returns the profile file to run `budget sort` with.
+    profile. `savings`, when given, is imported too, as the joint savings
+    account's export. Returns the profile file to run `budget sort` with.
     """
     built = prepared(folder, name=name)
     built.profile.input_file("taxonomy.toml").write_text(TAXONOMY, encoding="utf-8")
@@ -88,13 +94,17 @@ def published_household(
         built.profile.input_file("rules.toml").write_text(
             f"format = 1\n\n{rules}", encoding="utf-8"
         )
-    source = drop(built.profile, "joint-current", "danske-20260305.csv", content)
-    with writer_lock(built.profile) as lock:
-        import_inbox_file(
-            lock,
-            source,
-            Coverage(covers_from=date(2026, 3, 1), covers_through=date(2026, 3, 4)),
-        )
+    exports = {"joint-current": content, "joint-savings": savings}
+    for account_id, export_bytes in exports.items():
+        if not export_bytes:
+            continue
+        source = drop(built.profile, account_id, "danske-20260305.csv", export_bytes)
+        with writer_lock(built.profile) as lock:
+            import_inbox_file(
+                lock,
+                source,
+                Coverage(covers_from=date(2026, 3, 1), covers_through=date(2026, 3, 4)),
+            )
     with mock.patch("subprocess.run", side_effect=clean_checkout):
         assert rebuild(built.profile_file, "--from", "silver")[0] == EXIT_OK
     return built.profile_file

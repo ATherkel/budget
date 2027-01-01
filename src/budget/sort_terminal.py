@@ -22,15 +22,18 @@ from budget.sort_answers import (
     UnknownCategoryError,
     UnknownGroupError,
     category_draft,
+    category_drafts,
     matching_rules,
     measure,
     new_category_draft,
     require_saving_allowed,
     save,
     transfer_draft,
+    transfer_drafts,
     undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
+from budget.sort_suggestions import group_suggestions
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -38,7 +41,7 @@ from budget.sort_unsure import (
     confirm,
     unsure_rules,
 )
-from budget.sorting import Group, groups, progress
+from budget.sorting import Group, groups, progress, transfer_pairs
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -552,6 +555,12 @@ def _answer_group(profile: Profile, group: Group, answer: str) -> _Step | None:
     """Act on one answer about the group; return the step it made, if any."""
     if answer == "s":
         return _Step(group.name.casefold())
+    if answer == "l":
+        saved = _accept_suggestions(profile)
+        return None if saved is None else _Step("the suggestion list", saved)
+    if answer == "p":
+        saved = _accept_pairs(profile)
+        return None if saved is None else _Step("the transfer pairs", saved)
     if answer == "t":
         saved = _answer_with(profile, transfer_draft(profile, group))
     elif answer == "n":
@@ -559,6 +568,107 @@ def _answer_group(profile: Profile, group: Group, answer: str) -> _Step | None:
     else:
         saved = _answer_with_category(profile, group, answer)
     return None if saved is None else _Step(group.name, saved)
+
+
+def _accept_suggestions(profile: Profile) -> Saved | None:
+    """Tick the suggested groups, best first, and save the ticked ones at once."""
+    found = sorted(
+        (
+            (item.group, suggestion)
+            for item in group_suggestions(profile)
+            if (suggestion := item.suggestion) is not None
+        ),
+        key=lambda found: (-found[1].confidence, -len(found[0].transactions)),
+    )
+    if not found:
+        sys.stdout.write("No group has a suggestion.\n")
+        return None
+    names = load_configuration(profile).taxonomy.categories
+    ticked = _tick(
+        "Suggestions, best first:",
+        [
+            f"{group.name} -> {names[s.category_id].name} "
+            f"({int(s.confidence * 100)}%, {len(group.transactions)} tx)"
+            for group, s in found
+        ],
+    )
+    if not ticked:
+        return None
+    answers = [(found[i][0], found[i][1].category_id) for i in sorted(ticked)]
+    return _accept(profile, category_drafts(profile, answers))
+
+
+def _accept_pairs(profile: Profile) -> Saved | None:
+    """Tick the transfer pairs, and claim both sides of the ticked ones at once.
+
+    Each side's group gets a transfer claim, so the same texts are claimed
+    later too.
+    """
+    pairs = transfer_pairs(profile)
+    if not pairs:
+        sys.stdout.write("No transfer pairs are among the unknowns.\n")
+        return None
+    accounts = load_configuration(profile).accounts
+    ticked = _tick(
+        "Transfer pairs, same day and amount:",
+        [
+            f"{p.out.transaction_date:%d-%m-%Y}  "
+            f"{p.into.amount:.2f} {p.into.currency}  "
+            f'{accounts[p.out.account_id].display_name} "{p.out.description}" -> '
+            f'{accounts[p.into.account_id].display_name} "{p.into.description}"'
+            for p in pairs
+        ],
+    )
+    if not ticked:
+        return None
+    by_leg = {t.transaction_id: g for g in groups(profile) for t in g.transactions}
+    legs = [leg for i in sorted(ticked) for leg in (pairs[i].out, pairs[i].into)]
+    chosen = dict.fromkeys(by_leg[leg.transaction_id] for leg in legs)
+    return _accept(profile, transfer_drafts(profile, chosen))
+
+
+def _tick(title: str, lines: Sequence[str]) -> set[int] | None:
+    """Show the lines ticked; a number unticks or reticks one.
+
+    Return the ticked lines' indexes on `a`, or `None` on `b`.
+    """
+    ticked = set(range(len(lines)))
+    while True:
+        sys.stdout.write(
+            f"{title}\n"
+            + "".join(
+                f"  [{'x' if i in ticked else ' '}] {i + 1}  {line}\n"
+                for i, line in enumerate(lines)
+            )
+        )
+        answer = _ask("Number to tick or untick, [a] accept  [b] back: ")
+        if answer in {"a", "b"}:
+            return ticked if answer == "a" else None
+        if answer.isdigit() and 1 <= int(answer) <= len(lines):
+            ticked ^= {int(answer) - 1}
+
+
+def _accept(profile: Profile, drafts: Sequence[Draft]) -> Saved | None:
+    """Show what the drafts do together, and save them with one publish."""
+    impact = measure(profile, drafts)
+    sys.stdout.write(
+        f"  Sorts {impact.sorted_in_group} of their {impact.group_size} "
+        "transactions\n" + _changes(profile, impact)
+    )
+    if any(change.after == "unknown" for change in impact.changed):
+        sys.stdout.write(
+            "It would leave sorted transactions unknown, so nothing is saved.\n"
+        )
+        return None
+    if _changes_allowed(impact) != "y":
+        return None
+    try:
+        saved = save(profile, drafts, shown=impact)
+    except ImpactChangedError as error:
+        sys.stdout.write(f"{error}\n")
+        return None
+    sys.stdout.write(f"Saved {len(drafts)} answers. {progress(profile)}\n")
+    return saved
 
 
 def _back(steps: list[_Step]) -> bool:

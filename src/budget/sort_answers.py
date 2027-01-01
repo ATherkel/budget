@@ -235,6 +235,16 @@ def category_drafts(
     return tuple(drafts)
 
 
+def transfer_drafts(profile: Profile, chosen: Iterable[Group]) -> tuple[Draft, ...]:
+    """Draft a transfer claim for each group, under IDs that do not collide."""
+    taken = set(read_household_inputs(profile).configuration.rules)
+    drafts: list[Draft] = []
+    for group in chosen:
+        drafts.append(_draft(group, ClaimTransfer(), taken))
+        taken.add(drafts[-1].rule_id)
+    return tuple(drafts)
+
+
 def _draft(
     group: Group, then: AssignCategory | ClaimTransfer, taken: Collection[str]
 ) -> Draft:
