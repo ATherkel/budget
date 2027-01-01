@@ -4,6 +4,7 @@
 import io
 from collections.abc import Callable, Mapping
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import override
@@ -114,12 +115,33 @@ class _EchoingTerminal(_ScriptedTerminal):
         return line
 
 
+@dataclass(frozen=True)
+class Shell:
+    """Where `budget` runs: on a screen or into a pipe, and its environment."""
+
+    screen: bool = False
+    environ: Mapping[str, str] = field(default_factory=dict)
+
+
+class _Output(io.StringIO):
+    """Captured output that says whether it is a terminal screen."""
+
+    def __init__(self, *, screen: bool) -> None:
+        super().__init__()
+        self._screen = screen
+
+    @override
+    def isatty(self) -> bool:
+        return self._screen
+
+
 def sort(
     profile_file: Path,
     *options: str,
     typed: str = "",
     terminal: bool = True,
     meanwhile: Mapping[int, Callable[[], None]] | None = None,
+    shell: "Shell | None" = None,
 ) -> tuple[int, str, str]:
     """Run `budget sort` with one profile file; return status and output.
 
@@ -127,9 +149,12 @@ def sort(
     `terminal` says whether a terminal is there to type them at. At a
     terminal each answer shows in the output after its prompt, as it does
     on screen. `meanwhile` maps an answer's position, from 0, to what
-    another command does right after that answer is typed.
+    another command does right after that answer is typed. `shell` says
+    whether the output goes to a screen or a pipe, and with what
+    environment `budget` runs; without it, a pipe and an empty one.
     """
-    stdout = io.StringIO()
+    shell = shell or Shell()
+    stdout = _Output(screen=shell.screen)
     answers = (
         _EchoingTerminal(typed, stdout, meanwhile or {})
         if terminal
@@ -143,7 +168,7 @@ def sort(
         mock.patch("sys.stdin", answers),
     ):
         try:
-            status = main(argv, environ={})
+            status = main(argv, environ=shell.environ)
         except KeyboardInterrupt:
             # Escaping, it would stop the whole test run instead of failing.
             message = "Ctrl+C escaped `budget sort` instead of ending it"

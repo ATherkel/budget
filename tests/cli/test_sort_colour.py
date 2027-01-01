@@ -1,0 +1,33 @@
+# Copyright 2026 Therkel
+"""Colour in `budget sort`: what stands out on a screen, and when it is off.
+
+A screen gets colour; a pipe, a file or `TERM=dumb` gets plain text.
+`FORCE_COLOR` turns it on anywhere, and a non-empty `NO_COLOR` always
+turns it off.
+"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tests.cli.commands import Shell, sort
+from tests.cli.test_sort_command import export, published_household
+
+EXIT_OK = 0
+BOLD = "\x1b[1m"
+RESET = "\x1b[0m"
+SCREEN = Shell(screen=True)
+
+
+def _household(folder: Path) -> Path:
+    return published_household(folder, export(("01.03.2026", "Netto", -200)))
+
+
+class ScreenTests(unittest.TestCase):
+    def test_a_screen_shows_the_group_heading_in_bold(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="q\n", shell=SCREEN)
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert f"{BOLD}Group 1 of 1: Netto{RESET}" in stdout.splitlines()
