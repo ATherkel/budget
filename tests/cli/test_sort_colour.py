@@ -77,9 +77,11 @@ class ScreenTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert lines[4].startswith(
+        assert (
             f"{YELLOW}[s]{RESET} skip  {YELLOW}[b]{RESET} back  "
-        )
+            f"{YELLOW}[h]{RESET} keys  "
+            f"{YELLOW}[q]{RESET} quit, or a category ID: groceries"
+        ) in lines
         assert any(line.startswith(f"{YELLOW}[1]{RESET} Save  ") for line in lines)
         assert '  Text: contains "Netto"  [default]' in lines
 

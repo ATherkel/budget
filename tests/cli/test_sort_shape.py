@@ -114,10 +114,11 @@ class TextMatchTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
-        assert lines[lines.index("Text, or b back: (") + 1] == (
-            "That regex is not valid (missing ), unterminated subpattern at "
-            "position 0), so the draft keeps its text."
-        )
+        # The reason in brackets is Python's own wording, so only its frame
+        # is pinned.
+        refusal = lines[lines.index("Text, or b back: (") + 1]
+        assert refusal.startswith("That regex is not valid (")
+        assert refusal.endswith("), so the draft keeps its text.")
         assert rules_in(load_profile_file(profile_file))[0]["when"] == {
             "description_contains": "Netto"
         }
