@@ -821,6 +821,7 @@ def run_unsure(profile: Profile) -> None:
     """
     if not a_terminal_is_available():
         raise SortNeedsTerminalError
+    require_saving_allowed(profile)
     try:
         _check_unsure(profile)
     except _EndOfInputError:
