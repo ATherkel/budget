@@ -16,6 +16,7 @@ from tests.cli.test_sort_command import (
     export,
     published_household,
     rules_in,
+    snapshot,
 )
 
 EXIT_OK = 0
@@ -90,3 +91,16 @@ class SuggestionListTests(unittest.TestCase):
         assert [rule["then"] for rule in rules_in(profile)[2:]] == [
             {"category": "household"}
         ]
+
+    def test_b_from_the_list_writes_nothing(self) -> None:
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        profile_file = _household(folder)
+        before = snapshot(folder)
+
+        status, stdout, stderr = sort(profile_file, typed="l\nb\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        back = lines.index("Number to tick or untick, [a] accept  [b] back: b")
+        assert lines[back + 1 : back + 3] == ["", "Group 1 of 2: Netto"]
+        assert snapshot(folder) == before
