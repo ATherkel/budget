@@ -294,3 +294,20 @@ class ChangeCardTests(unittest.TestCase):
             "    Netto",
             "    Now: Household  After: Groceries",
         ]
+
+    def test_every_change_lists_each_one_with_the_rules_that_sort_it(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 5)),
+            REFUND_RULE,
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n7\n3\n8\n2\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        listed = lines.index(f"{SAVE_MENU}8")
+        assert lines[listed + 1] == (
+            "  02-03-2026  joint-current  5.00 DKK  Netto  "
+            "household (r-netto-refund) -> groceries (r-sort-netto)"
+        )
