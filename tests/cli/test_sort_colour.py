@@ -83,6 +83,22 @@ class ScreenTests(unittest.TestCase):
         assert any(line.startswith(f"{YELLOW}[1]{RESET} Save  ") for line in lines)
         assert '  Text: contains "Netto"  [default]' in lines
 
+    def test_a_draft_and_a_list_open_with_a_bold_heading(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto City", -50), ("02.03.2026", "Netto", -200)),
+            SORTED_BEFORE,
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n2\nl\nb\nq\n", shell=SCREEN
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert f'{BOLD}Draft: text contains "Netto" -> groceries{RESET}' in lines
+        assert f"{BOLD}Suggestions, best first:{RESET}" in lines
+
 
 class PlainTextTests(unittest.TestCase):
     def test_a_pipe_gets_plain_text(self) -> None:
