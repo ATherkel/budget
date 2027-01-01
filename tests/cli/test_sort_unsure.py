@@ -48,7 +48,10 @@ class UnsureRuleTests(unittest.TestCase):
         status, stdout, stderr = sort(profile_file, typed="groceries\n3\n")
 
         assert (status, stderr) == (EXIT_OK, "")
-        assert "[1] Save  [2] Cancel  [3] Not sure  [b] back: 3" in stdout.splitlines()
+        assert (
+            "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
+            "[6] Money in/out  [b] back: 3"
+        ) in stdout.splitlines()
         assert rules_in(profile) == [
             {
                 "id": "r-sort-netto",

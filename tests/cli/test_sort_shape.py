@@ -1,0 +1,40 @@
+# Copyright 2026 Therkel
+"""Shaping an answer's rule before it is saved: its text, account and money.
+
+Every field starts at what sort would write by itself. Each one the owner
+sets shows as chosen or changed, so the draft says what came from whom.
+"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from budget.profiles import load_profile_file
+from tests.cli.commands import sort
+from tests.cli.test_sort_command import export, published_household, rules_in
+
+EXIT_OK = 0
+SAVE_MENU = (
+    "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
+    "[6] Money in/out  [b] back: "
+)
+
+
+class TextMatchTests(unittest.TestCase):
+    def test_the_text_can_match_as_the_start_of_the_description(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n4\n2\nNet\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert f"{SAVE_MENU}4" in stdout.splitlines()
+        assert rules_in(load_profile_file(profile_file)) == [
+            {
+                "id": "r-sort-netto",
+                "when": {"description_starts_with": "Net"},
+                "then": {"category": "groceries"},
+            }
+        ]
