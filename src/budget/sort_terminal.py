@@ -1,13 +1,16 @@
 # Copyright 2026 Therkel
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
+import re
 import sys
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Literal
 
 from budget.inputs import load_configuration
-from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
+from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
@@ -147,7 +150,10 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
             return None
-        choice = _ask("[1] Save  [2] Cancel  [3] Not sure  [b] back: ")
+        choice = _ask(SAVE_MENU)
+        if choice in EDITS:
+            draft = EDITS[choice](profile, draft)
+            continue
         if choice not in {"1", "3"}:
             return None
         draft = replace(draft, unsure=choice == "3")
@@ -167,6 +173,130 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
         return saved
 
 
+def _edit_text(_: Profile, draft: Draft) -> Draft:
+    """Ask how the draft's text matches, and the text; `b` keeps it as it is."""
+    how = _ask(
+        "Match how? [1] contains  [2] starts with  [3] exactly  [4] regex, or b back: "
+    )
+    if how not in MATCHES:
+        return draft
+    text = _ask_text("Text, or b back: ")
+    if not text or text.casefold() == "b":
+        return draft
+    if how == "4":
+        try:
+            re.compile(text, re.IGNORECASE)
+        except re.error as error:
+            sys.stdout.write(
+                f"That regex is not valid ({error}), so the draft keeps its text.\n"
+            )
+            return draft
+    return replace(draft, when=replace(draft.when, **MATCHES[how](text)))
+
+
+# Each way the text can match: the `when` fields it sets, clearing the others.
+MATCHES: Mapping[str, Callable[[str], dict[str, tuple[str, ...]]]] = {
+    "1": lambda text: {
+        "description_contains": (text,),
+        "description_starts_with": (),
+        "description_regex": (),
+    },
+    "2": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (text,),
+        "description_regex": (),
+    },
+    "3": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (),
+        "description_regex": (f"^{re.escape(text)}$",),
+    },
+    "4": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (),
+        "description_regex": (text,),
+    },
+}
+
+
+def _edit_account(profile: Profile, draft: Draft) -> Draft:
+    """Ask which account the rule covers; `any` covers them all."""
+    accounts = list(load_configuration(profile).accounts)
+    answer = _ask(f"Account ({', '.join(accounts)}, or any), or b back: ")
+    if answer == "any":
+        return replace(draft, when=replace(draft.when, account=None))
+    if answer not in accounts:
+        return draft
+    return replace(draft, when=replace(draft.when, account=answer))
+
+
+def _edit_money(_: Profile, draft: Draft) -> Draft:
+    """Ask whether the rule covers money in, out, or both."""
+    answer = _ask("Money [1] in and out  [2] out only  [3] in only, or b back: ")
+    if answer not in SIGNS:
+        return draft
+    return replace(draft, when=replace(draft.when, amount_sign=SIGNS[answer]))
+
+
+# The money a rule can cover, by the number that picks it.
+SIGNS: Mapping[str, Literal["negative", "positive"] | None] = {
+    "1": None,
+    "2": "negative",
+    "3": "positive",
+}
+# How the draft shows each: money out is a negative amount.
+MONEY = {None: "in and out", "negative": "out only", "positive": "in only"}
+
+
+# The draft menu's edits, by the number that picks each.
+EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
+    "4": _edit_text,
+    "5": _edit_account,
+    "6": _edit_money,
+}
+
+SAVE_MENU = (
+    "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
+    "[6] Money in/out  [b] back: "
+)
+
+
+def _text_match(when: RuleConditions) -> str:
+    """Say how a rule's text matches: `contains "Netto"`."""
+    if when.description_starts_with:
+        return f'starts with "{when.description_starts_with[0]}"'
+    if when.description_regex:
+        pattern = when.description_regex[0]
+        exact = _exact(pattern)
+        if pattern == f"^{re.escape(exact)}$":
+            return f'is exactly "{exact}"'
+        return f'matches regex "{pattern}"'
+    return f'contains "{when.description_contains[0]}"'
+
+
+def _exact(pattern: str) -> str:
+    """Return the text an exact match's anchored, escaped regex stands for."""
+    return re.sub(r"\\(.)", r"\1", pattern.removeprefix("^").removesuffix("$"))
+
+
+def _fields(draft: Draft) -> str:
+    """Write each field of the draft, marked by where its value came from.
+
+    The text is `[default]` while it is what sort drafted, and `[changed]`
+    after; a filter with no value is `[default]`.
+    """
+    default = _text_match(RuleConditions(description_contains=(draft.group.name,)))
+    text = _text_match(draft.when)
+    marker = "[default]" if text == default else f"[changed; was {default}]"
+    account = draft.when.account
+    account_line = f"{account}  [chosen]" if account else "any  [default]"
+    sign = draft.when.amount_sign
+    money_line = f"{MONEY[sign]}  {'[chosen]' if sign else '[default]'}"
+    return (
+        f"  Text: {text}  {marker}\n  Account: {account_line}\n  Money: {money_line}\n"
+    )
+
+
 def _changes_allowed(impact: Impact) -> str:
     """Return `y` when the draft may save, `n` when not, `b` to go back.
 
@@ -182,10 +312,11 @@ def _changes_allowed(impact: Impact) -> str:
 
 def _show(draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
-    group, outcome = draft.group, _outcome(draft.rule)
+    text = _text_match(draft.when)
     sys.stdout.write(
-        f'\nDraft: text contains "{group.name}" -> {outcome}\n'
-        f"  Sorts {impact.sorted_in_group} of the group's "
+        f"\nDraft: text {text} -> {_outcome(draft.rule)}\n"
+        + _fields(draft)
+        + f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
         + "".join(
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
@@ -284,11 +415,19 @@ def _sort(profile: Profile) -> None:
 
 
 def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] | None:
-    """Return the next group to ask about, its number and the total, if any."""
+    """Return the next group to ask about, its number and the total, if any.
+
+    Biggest first, except that what the last saved answer left of its group
+    comes straight after it.
+    """
     skipped = {s.group_name for s in steps if s.saved is None}
     found = [g for g in groups(profile) if g.name.casefold() not in skipped]
     if not found:
         return None
+    last = steps[-1] if steps else None
+    if last is not None and last.saved is not None:
+        left = last.group_name.casefold()
+        found.sort(key=lambda g: g.name.casefold() != left)
     return found[0], len(skipped) + 1, len(skipped) + len(found)
 
 
