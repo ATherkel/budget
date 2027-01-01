@@ -175,6 +175,45 @@ def shop_name(description: str) -> str:
     return " ".join(kept) or description.strip()
 
 
+@dataclass(frozen=True)
+class Pair:
+    """Two unknowns that look like one transfer: same day, opposite amounts."""
+
+    out: SortTransaction
+    into: SortTransaction
+
+
+def transfer_pairs(profile: Profile) -> tuple[Pair, ...]:
+    """Pair each unknown money out with an unknown money in, oldest first.
+
+    The money in must be on the same day, of the same amount, in another
+    account, and not paired already.
+    """
+    unknown = unknown_transactions(profile)
+    outs = sorted(
+        (t for t in unknown if t.amount < 0),
+        key=lambda t: (t.transaction_date, t.transaction_id),
+    )
+    paired: set[str] = set()
+    found: list[Pair] = []
+    for out in outs:
+        into = next(
+            (
+                t
+                for t in unknown
+                if t.transaction_id not in paired
+                and t.amount == -out.amount
+                and t.transaction_date == out.transaction_date
+                and t.account_id != out.account_id
+            ),
+            None,
+        )
+        if into is not None:
+            paired.add(into.transaction_id)
+            found.append(Pair(out, into))
+    return tuple(found)
+
+
 def groups(profile: Profile) -> tuple[Group, ...]:
     """Group the unknown transactions by shop, the most money out first.
 

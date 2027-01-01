@@ -29,6 +29,7 @@ from budget.sort_answers import (
     require_saving_allowed,
     save,
     transfer_draft,
+    transfer_drafts,
     undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
@@ -40,7 +41,7 @@ from budget.sort_unsure import (
     confirm,
     unsure_rules,
 )
-from budget.sorting import Group, groups, progress
+from budget.sorting import Group, groups, progress, transfer_pairs
 
 # How many of a group's transactions it shows before the question.
 EXAMPLES = 3
@@ -557,6 +558,9 @@ def _answer_group(profile: Profile, group: Group, answer: str) -> _Step | None:
     if answer == "l":
         saved = _accept_suggestions(profile)
         return None if saved is None else _Step("the suggestion list", saved)
+    if answer == "p":
+        saved = _accept_pairs(profile)
+        return None if saved is None else _Step("the transfer pairs", saved)
     if answer == "t":
         saved = _answer_with(profile, transfer_draft(profile, group))
     elif answer == "n":
@@ -592,6 +596,35 @@ def _accept_suggestions(profile: Profile) -> Saved | None:
         return None
     answers = [(found[i][0], found[i][1].category_id) for i in sorted(ticked)]
     return _accept(profile, category_drafts(profile, answers))
+
+
+def _accept_pairs(profile: Profile) -> Saved | None:
+    """Tick the transfer pairs, and claim both sides of the ticked ones at once.
+
+    Each side's group gets a transfer claim, so the same texts are claimed
+    later too.
+    """
+    pairs = transfer_pairs(profile)
+    if not pairs:
+        sys.stdout.write("No transfer pairs are among the unknowns.\n")
+        return None
+    accounts = load_configuration(profile).accounts
+    ticked = _tick(
+        "Transfer pairs, same day and amount:",
+        [
+            f"{p.out.transaction_date:%d-%m-%Y}  "
+            f"{p.into.amount:.2f} {p.into.currency}  "
+            f'{accounts[p.out.account_id].display_name} "{p.out.description}" -> '
+            f'{accounts[p.into.account_id].display_name} "{p.into.description}"'
+            for p in pairs
+        ],
+    )
+    if not ticked:
+        return None
+    by_leg = {t.transaction_id: g for g in groups(profile) for t in g.transactions}
+    legs = [leg for i in sorted(ticked) for leg in (pairs[i].out, pairs[i].into)]
+    chosen = dict.fromkeys(by_leg[leg.transaction_id] for leg in legs)
+    return _accept(profile, transfer_drafts(profile, chosen))
 
 
 def _tick(title: str, lines: Sequence[str]) -> set[int] | None:
