@@ -38,3 +38,29 @@ class TextMatchTests(unittest.TestCase):
                 "then": {"category": "groceries"},
             }
         ]
+
+    def test_each_field_says_whether_it_is_the_default_or_changed(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n4\n2\nNet\n2\nq\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        edit = lines.index(f"{SAVE_MENU}4")
+        assert lines[edit - 5 : edit - 1] == [
+            'Draft: text contains "Netto" -> groceries',
+            '  Text: contains "Netto"  [default]',
+            "  Account: any  [default]",
+            "  Money: in and out  [default]",
+        ]
+        assert lines[edit + 4 : edit + 8] == [
+            'Draft: text starts with "Net" -> groceries',
+            '  Text: starts with "Net"  [changed; was contains "Netto"]',
+            "  Account: any  [default]",
+            "  Money: in and out  [default]",
+        ]
