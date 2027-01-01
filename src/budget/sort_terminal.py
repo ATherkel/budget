@@ -9,6 +9,7 @@ from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule
 from budget.profiles import Profile
 from budget.prompting import a_terminal_is_available
 from budget.sort_answers import (
+    ChangedSinceSavedError,
     Draft,
     Impact,
     ImpactChangedError,
@@ -274,7 +275,11 @@ def _undo(profile: Profile, steps: list[_Step]) -> bool:
     for index in reversed(range(len(steps))):
         step = steps[index]
         if step.saved is not None:
-            undo(profile, step.saved)
+            try:
+                undo(profile, step.saved)
+            except ChangedSinceSavedError as error:
+                sys.stdout.write(f"{error}\n")
+                return False
             del steps[index:]
             sys.stdout.write(f"Took back {step.group_name}. {progress(profile)}\n")
             return True
