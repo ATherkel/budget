@@ -251,3 +251,23 @@ class LookCloserTests(unittest.TestCase):
             "    01-03-2026  joint-current  -10.00 DKK  Netto",
             f"{GROUP_PROMPT}q",
         ]
+
+    def test_i_shows_a_long_group_twenty_at_a_time(self) -> None:
+        # 22 Netto on one day keep their export order; Enter shows the last 2.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(*(("01.03.2026", "Netto", -kroner) for kroner in range(1, 23))),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="i\n\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        shown = lines[lines.index(f"{GROUP_PROMPT}i") + 1 :]
+        assert shown[19:] == [
+            "    01-03-2026  joint-current  -20.00 DKK  Netto",
+            "[Enter] 2 more  [b] back: ",
+            "    01-03-2026  joint-current  -21.00 DKK  Netto",
+            "    01-03-2026  joint-current  -22.00 DKK  Netto",
+            f"{GROUP_PROMPT}q",
+        ]
