@@ -34,6 +34,7 @@ class SortRow:
 
     number: int
     name: str
+    answer: str
     category: str
     confidence: str
     size: str
@@ -81,6 +82,7 @@ def _row(
     return SortRow(
         number=number,
         name=group.name,
+        answer=f"{suggestion.category_id}:{group.name}",
         category=names[suggestion.category_id],
         confidence=f"{int(suggestion.confidence * 100)} % enige",
         size=f"{count} {'postering' if count == 1 else 'posteringer'}",
@@ -119,13 +121,29 @@ class WouldMoveSortedError(Exception):
         )
 
 
+class ShownChangedError(Exception):
+    """A ticked answer is no longer what the page suggests for its group."""
+
+
 def save_ticked(profile: Profile, ticked: Collection[str]) -> None:
-    """Save the suggested category of each ticked group, in one publish."""
-    answers = [
-        (item.group, suggestion.category_id)
+    """Save each ticked answer, `category:group`, in one publish.
+
+    Each must still be the group's suggestion, so what was shown is what is
+    saved; nothing ticked saves nothing.
+    """
+    if not ticked:
+        return
+    suggested = {
+        f"{suggestion.category_id}:{item.group.name}": (
+            item.group,
+            suggestion.category_id,
+        )
         for item in group_suggestions(profile)
-        if item.group.name in ticked and (suggestion := item.suggestion) is not None
-    ]
+        if (suggestion := item.suggestion) is not None
+    }
+    if not set(ticked) <= suggested.keys():
+        raise ShownChangedError
+    answers = [suggested[answer] for answer in ticked]
     drafts = category_drafts(profile, answers)
     impact = measure(profile, drafts)
     if impact.changed:
@@ -162,7 +180,7 @@ def _register(dashboard: Dashboard) -> None:
                 return refused(CHANGED)
             try:
                 save_ticked(dashboard.profile, answer or [])
-            except ImpactChangedError:
+            except (ImpactChangedError, ShownChangedError):
                 return refused(CHANGED)
             except WriterLockHeldError:
                 return refused(BUSY)
