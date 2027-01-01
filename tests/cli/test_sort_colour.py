@@ -31,3 +31,13 @@ class ScreenTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert f"{BOLD}Group 1 of 1: Netto{RESET}" in stdout.splitlines()
+
+
+class PlainTextTests(unittest.TestCase):
+    def test_a_pipe_gets_plain_text(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="q\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "\x1b[" not in stdout
