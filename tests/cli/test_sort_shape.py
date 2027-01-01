@@ -84,3 +84,18 @@ class TextMatchTests(unittest.TestCase):
         assert rules_in(load_profile_file(profile_file))[0]["when"] == {
             "description_regex": r"^Netto\ \(Aarhus\)$"
         }
+
+    def test_the_text_can_be_the_owners_own_regex(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n4\n4\nnet+o\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert 'Draft: text matches regex "net+o" -> groceries' in lines
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "description_regex": "net+o"
+        }
