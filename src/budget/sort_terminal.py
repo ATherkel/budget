@@ -33,7 +33,7 @@ from budget.sort_answers import (
     undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
-from budget.sort_suggestions import group_suggestions
+from budget.sort_suggestions import Suggestion, group_suggestions
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -490,8 +490,14 @@ def _sort(profile: Profile) -> None:
             sys.stdout.write("\nNo groups are left to sort.\n")
             return
         group, number, total = shown
-        sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _ask_about(profile, group, steps)
+        suggestion = _suggestion_for(profile, group)
+        sys.stdout.write(
+            "\n"
+            + heading(group, number, total)
+            + examples(group)
+            + _suggestion_line(profile, suggestion)
+        )
+        answer = _ask_about(profile, group, steps, suggestion)
         if answer == "q":
             return
         if answer in {"b", "u"}:
@@ -518,7 +524,35 @@ def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] 
     return found[0], len(skipped) + 1, len(skipped) + len(found)
 
 
-def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
+def _suggestion_for(profile: Profile, group: Group) -> Suggestion | None:
+    """Return what past answers suggest for the group, if anything."""
+    return next(
+        (
+            item.suggestion
+            for item in group_suggestions(profile)
+            if item.group.name == group.name
+        ),
+        None,
+    )
+
+
+def _suggestion_line(profile: Profile, suggestion: Suggestion | None) -> str:
+    """Say what the group's suggestion is, and that Enter takes it."""
+    if suggestion is None:
+        return ""
+    name = load_configuration(profile).taxonomy.categories[suggestion.category_id].name
+    return (
+        f"  Suggestion: {name} ({int(suggestion.confidence * 100)}% agree); "
+        "Enter takes it\n"
+    )
+
+
+def _ask_about(
+    profile: Profile,
+    group: Group,
+    steps: list[_Step],
+    suggestion: Suggestion | None = None,
+) -> str:
     """Ask about the group shown; `b` or `u` that does nothing asks again here.
 
     `b` comes back once it has stepped back to a skipped group, and `u` once
@@ -527,6 +561,8 @@ def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
     moves = {"b": lambda: _back(steps), "u": lambda: _undo(profile, steps)}
     while True:
         answer = _answer(profile, group)
+        if answer == "" and suggestion is not None:
+            return suggestion.category_id
         if answer not in moves or moves[answer]():
             return answer
 
