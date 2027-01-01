@@ -415,11 +415,19 @@ def _sort(profile: Profile) -> None:
 
 
 def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] | None:
-    """Return the next group to ask about, its number and the total, if any."""
+    """Return the next group to ask about, its number and the total, if any.
+
+    Biggest first, except that what the last saved answer left of its group
+    comes straight after it.
+    """
     skipped = {s.group_name for s in steps if s.saved is None}
     found = [g for g in groups(profile) if g.name.casefold() not in skipped]
     if not found:
         return None
+    last = steps[-1] if steps else None
+    if last is not None and last.saved is not None:
+        left = last.group_name.casefold()
+        found.sort(key=lambda g: g.name.casefold() != left)
     return found[0], len(skipped) + 1, len(skipped) + len(found)
 
 
