@@ -1,7 +1,9 @@
 # Copyright 2026 Therkel
 """Colour for terminal output, on only where a person reads it on a screen."""
 
+import ctypes
 import re
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -35,11 +37,34 @@ def wanted(stream: TextIO, environ: Mapping[str, str]) -> bool:
 @contextmanager
 def painting(*, on: bool) -> Iterator[None]:
     """Paint what `paint` is given while the block runs, if `on`."""
+    if on:
+        _let_windows_console_show_colour()
     token = _ON.set(on)
     try:
         yield
     finally:
         _ON.reset(token)
+
+
+def _let_windows_console_show_colour() -> None:
+    """Switch an older Windows console to reading colour codes as colour.
+
+    Windows Terminal reads them already; the classic console shows them as
+    raw text until its virtual terminal mode is on. A stream that is no
+    console keeps its mode. Checked by hand, in a classic console window.
+    """
+    if sys.platform != "win32":
+        return
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.GetStdHandle(_STANDARD_OUTPUT)
+    mode = ctypes.c_uint32()
+    if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        kernel32.SetConsoleMode(handle, mode.value | _VIRTUAL_TERMINAL_PROCESSING)
+
+
+# The Windows console API's names for standard output and its colour mode.
+_STANDARD_OUTPUT = -11
+_VIRTUAL_TERMINAL_PROCESSING = 0x0004
 
 
 def paint(text: str, style: str) -> str:
