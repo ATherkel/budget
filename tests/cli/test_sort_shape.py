@@ -99,3 +99,23 @@ class TextMatchTests(unittest.TestCase):
         assert rules_in(load_profile_file(profile_file))[0]["when"] == {
             "description_regex": "net+o"
         }
+
+    def test_an_invalid_regex_is_explained_and_the_draft_keeps_its_text(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n4\n4\n(\n1\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index("Text, or b back: (") + 1] == (
+            "That regex is not valid (missing ), unterminated subpattern at "
+            "position 0), so the draft keeps its text."
+        )
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "description_contains": "Netto"
+        }
