@@ -150,3 +150,35 @@ class UndoTests(unittest.TestCase):
         ]
         assert snapshot(profile.inputs) == inputs_before
         assert current_publication(profile) == publication_before + 2
+
+    def test_u_again_takes_back_the_answer_before_until_none_is_left(
+        self,
+    ) -> None:
+        # Føtex stays unsorted, so the session is still asking when u is
+        # typed: 200 of 255 kroner out is 78% once Café is taken back.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -200),
+                ("02.03.2026", "Café", -45),
+                ("03.03.2026", "Føtex", -10),
+            ),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n1\nhousehold\n1\nu\nu\nu\nq\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert [line for line in lines if line.startswith("Took back")] == [
+            "Took back Café. 78% of money out is sorted.",
+            "Took back Netto. 0% of money out is sorted.",
+        ]
+        assert lines[-2:] == [
+            "No answer saved in this session is left to take back.",
+            f"{GROUP_PROMPT}q",
+        ]
+        assert snapshot(profile.inputs) == inputs_before
