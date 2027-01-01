@@ -11,7 +11,12 @@ from tempfile import TemporaryDirectory
 
 from budget.profiles import load_profile_file
 from tests.cli.commands import sort
-from tests.cli.test_sort_command import export, published_household, snapshot
+from tests.cli.test_sort_command import (
+    current_publication,
+    export,
+    published_household,
+    snapshot,
+)
 
 EXIT_OK = 0
 GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
@@ -118,3 +123,30 @@ class BackTests(unittest.TestCase):
         assert "Group 1 of 1: Baresso" in after_n[3:]
         assert after_n[-1] == f"{GROUP_PROMPT}q"
         assert snapshot(profile.inputs) == inputs_before
+
+
+class UndoTests(unittest.TestCase):
+    def test_u_takes_back_the_last_saved_answer_and_asks_about_its_group_again(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Café", -45)),
+        )
+        profile = load_profile_file(profile_file)
+        inputs_before = snapshot(profile.inputs)
+        publication_before = current_publication(profile)
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n1\nu\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert f"{GROUP_PROMPT}u" in lines
+        after_undo = lines[lines.index(f"{GROUP_PROMPT}u") + 1 :]
+        assert after_undo[:3] == [
+            "Took back Netto. 0% of money out is sorted.",
+            "",
+            "Group 1 of 2: Netto",
+        ]
+        assert snapshot(profile.inputs) == inputs_before
+        assert current_publication(profile) == publication_before + 2
