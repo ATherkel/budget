@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 
+from budget.colours import BOLD, GREEN, RED, keys, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
@@ -33,7 +34,7 @@ from budget.sort_answers import (
     undo,
 )
 from budget.sort_categories import NoSuchNumberError, category_for, search
-from budget.sort_suggestions import group_suggestions
+from budget.sort_suggestions import Suggestion, group_suggestions
 from budget.sort_unsure import (
     RuleNotEditableError,
     UnsureRule,
@@ -52,7 +53,7 @@ PAGE = 20
 def heading(group: Group, number: int, total: int) -> str:
     """Return the lines that open a group: its name, count and sums."""
     return (
-        f"Group {number} of {total}: {group.name}\n"
+        f"{paint(f'Group {number} of {total}: {group.name}', BOLD)}\n"
         f"  {len(group.transactions)} transactions, "
         f"{group.money_out:.2f} {group.currency} out, "
         f"{group.money_in:.2f} {group.currency} in\n"
@@ -102,7 +103,8 @@ def _lines(group: Group) -> list[str]:
     newest = sorted(group.transactions, key=lambda t: t.transaction_date, reverse=True)
     return [
         f"    {t.transaction_date:%d-%m-%Y}  {t.account_id}  "
-        f"{t.amount:.2f} {t.currency}  {t.description}\n"
+        f"{paint(f'{t.amount:.2f} {t.currency}', RED if t.amount < 0 else GREEN)}  "
+        f"{t.description}\n"
         for t in newest
     ]
 
@@ -265,7 +267,7 @@ def _edit_priority(profile: Profile, draft: Draft) -> Draft:
     rules = {rule.rule_id: rule for rule in matching_rules(profile, draft)}
     if rules:
         sys.stdout.write(
-            "Rules these transactions match:\n"
+            f"{paint('Rules these transactions match:', BOLD)}\n"
             + "".join(
                 f"  {rule.rule_id}  priority {rule.priority}  {_summary(rule)}\n"
                 for rule in rules.values()
@@ -388,7 +390,7 @@ def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
     text = _text_match(draft.when)
     sys.stdout.write(
-        f"\nDraft: text {text} -> {_outcome(draft.rule)}\n"
+        f"\n{paint(f'Draft: text {text} -> {_outcome(draft.rule)}', BOLD)}\n"
         + _fields(draft)
         + f"  Sorts {impact.sorted_in_group} of the group's "
         f"{impact.group_size} transactions\n"
@@ -453,7 +455,7 @@ def _ask(prompt: str) -> str:
 def _ask_text(prompt: str) -> str:
     """Read one answer as typed, only stripped; the end of input quits."""
     try:
-        return input(prompt).strip()
+        return input(keys(prompt)).strip()
     except EOFError:
         raise _EndOfInputError from None
 
@@ -490,8 +492,14 @@ def _sort(profile: Profile) -> None:
             sys.stdout.write("\nNo groups are left to sort.\n")
             return
         group, number, total = shown
-        sys.stdout.write("\n" + heading(group, number, total) + examples(group))
-        answer = _ask_about(profile, group, steps)
+        suggestion = _suggestion_for(profile, group)
+        sys.stdout.write(
+            "\n"
+            + heading(group, number, total)
+            + examples(group)
+            + _suggestion_line(profile, suggestion)
+        )
+        answer = _ask_about(profile, group, steps, suggestion)
         if answer == "q":
             return
         if answer in {"b", "u"}:
@@ -518,7 +526,33 @@ def _next_group(profile: Profile, steps: list[_Step]) -> tuple[Group, int, int] 
     return found[0], len(skipped) + 1, len(skipped) + len(found)
 
 
-def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
+def _suggestion_for(profile: Profile, group: Group) -> Suggestion | None:
+    """Return what past answers suggest for the group, if anything."""
+    return next(
+        (
+            item.suggestion
+            for item in group_suggestions(profile)
+            if item.group.name == group.name
+        ),
+        None,
+    )
+
+
+def _suggestion_line(profile: Profile, suggestion: Suggestion | None) -> str:
+    """Say what the group's suggestion is, and that Enter takes it."""
+    if suggestion is None:
+        return ""
+    name = load_configuration(profile).taxonomy.categories[suggestion.category_id].name
+    shown = paint(f"{name} ({int(suggestion.confidence * 100)}% agree)", GREEN)
+    return f"  Suggestion: {shown}; Enter takes it\n"
+
+
+def _ask_about(
+    profile: Profile,
+    group: Group,
+    steps: list[_Step],
+    suggestion: Suggestion | None = None,
+) -> str:
     """Ask about the group shown; `b` or `u` that does nothing asks again here.
 
     `b` comes back once it has stepped back to a skipped group, and `u` once
@@ -527,6 +561,8 @@ def _ask_about(profile: Profile, group: Group, steps: list[_Step]) -> str:
     moves = {"b": lambda: _back(steps), "u": lambda: _undo(profile, steps)}
     while True:
         answer = _answer(profile, group)
+        if answer == "" and suggestion is not None:
+            return suggestion.category_id
         if answer not in moves or moves[answer]():
             return answer
 
@@ -635,7 +671,7 @@ def _tick(title: str, lines: Sequence[str]) -> set[int] | None:
     ticked = set(range(len(lines)))
     while True:
         sys.stdout.write(
-            f"{title}\n"
+            f"{paint(title, BOLD)}\n"
             + "".join(
                 f"  [{'x' if i in ticked else ' '}] {i + 1}  {line}\n"
                 for i, line in enumerate(lines)
@@ -692,7 +728,10 @@ def _answer(profile: Profile, group: Group) -> str:
     has is refused. Each asks again. A category number comes back as its ID.
     """
     while True:
-        answer = _ask("[s] skip  [b] back  [q] quit, or a category ID: ")
+        answer = _ask("[s] skip  [b] back  [h] keys  [q] quit, or a category ID: ")
+        if answer == "h":
+            sys.stdout.write(KEYS)
+            continue
         if answer == "i":
             _page(group)
             continue
@@ -707,6 +746,15 @@ def _answer(profile: Profile, group: Group) -> str:
             return category_for(profile, answer)
         except NoSuchNumberError as error:
             sys.stdout.write(f"{error}\n")
+
+
+# The group question's other keys, which `h` lists.
+KEYS = (
+    "  [Enter] take the suggestion  [t] transfer  [n] new category\n"
+    "  [?] list categories  [/text] find one  [001] pick by number\n"
+    "  [i] every transaction  [m] by month  [l] suggestion list\n"
+    "  [p] transfer pairs  [u] undo\n"
+)
 
 
 def run_unsure(profile: Profile) -> None:

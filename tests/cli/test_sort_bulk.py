@@ -20,7 +20,7 @@ from tests.cli.test_sort_command import (
 )
 
 EXIT_OK = 0
-GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
+GROUP_PROMPT = "[s] skip  [b] back  [h] keys  [q] quit, or a category ID: "
 
 # The household sorted one Netto and one Bilka before; the shops' other
 # transactions are unknown, and their words point to those answers.
@@ -181,3 +181,21 @@ class AcceptedListCheckTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert "Group 1 of 1: Tandlaege Hansen" in stdout.splitlines()
         assert check(profile_file)[0] == EXIT_OK
+
+
+class GroupSuggestionTests(unittest.TestCase):
+    def test_a_group_shows_its_suggestion_and_enter_takes_it(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{GROUP_PROMPT}") - 1] == (
+            "  Suggestion: Groceries (100% agree); Enter takes it"
+        )
+        assert rules_in(load_profile_file(profile_file))[2] == {
+            "id": "r-sort-netto",
+            "when": {"description_contains": "Netto"},
+            "then": {"category": "groceries"},
+        }

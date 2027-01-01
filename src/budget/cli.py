@@ -36,6 +36,7 @@ from budget.bronze.parsers.registry import UnsupportedSourceFormatError
 from budget.bronze.storage import BRONZE_STAGE, bronze_stage
 from budget.bronze.store import ConflictingDeclaredFormatsError
 from budget.codeversion import UncommittedCodeError, require_committed_code
+from budget.colours import painting, wanted
 from budget.completeness import Completeness, completeness
 from budget.dashboard import create_app
 from budget.dashboard.passphrase import PassphraseNotSetError, set_passphrase
@@ -1145,7 +1146,9 @@ def _run(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
         return _status(profile)
     if arguments.command == "check":
         return _check(profile)
-    _dispatch(profile, arguments)
+    # Colour goes to a person at a screen, never into a pipe or a file.
+    with painting(on=wanted(sys.stdout, environ)):
+        _dispatch(profile, arguments)
     return EXIT_OK
 
 

@@ -19,7 +19,7 @@ from tests.cli.test_sort_command import (
 )
 
 EXIT_OK = 0
-GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
+GROUP_PROMPT = "[s] skip  [b] back  [h] keys  [q] quit, or a category ID: "
 SAVE_MENU = (
     "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
     "[6] Money in/out  [7] Priority  [8] Every change  [b] back: "
@@ -305,5 +305,26 @@ class LookCloserTests(unittest.TestCase):
         lines = stdout.splitlines()
         assert lines[lines.index(f"{GROUP_PROMPT}m") + 1 :] == [
             "  03-2026  30.00 DKK out, 5.00 DKK in",
+            f"{GROUP_PROMPT}q",
+        ]
+
+
+class KeyListTests(unittest.TestCase):
+    def test_h_lists_every_key_the_group_question_takes(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="h\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert f"{GROUP_PROMPT}h" in lines
+        assert lines[lines.index(f"{GROUP_PROMPT}h") + 1 :] == [
+            "  [Enter] take the suggestion  [t] transfer  [n] new category",
+            "  [?] list categories  [/text] find one  [001] pick by number",
+            "  [i] every transaction  [m] by month  [l] suggestion list",
+            "  [p] transfer pairs  [u] undo",
             f"{GROUP_PROMPT}q",
         ]
