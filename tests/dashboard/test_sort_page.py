@@ -81,7 +81,7 @@ class SortPageTests(unittest.TestCase):
 
         assert response.status_code == 200
         page = read(response.text)
-        assert page.checked("answer") == {"Netto Vesterbro"}
+        assert page.checked("answer") == {"groceries:Netto Vesterbro"}
         assert page.text_of("sort-row-1") == (
             "Netto Vesterbro → Groceries 100 % enige · 1 postering · 80,00 kr. ud"
         )
@@ -104,7 +104,10 @@ class SortPageTests(unittest.TestCase):
 
         saved = signed_in.client.post(
             "/sortering",
-            data={"publication": str(publication), "answer": ["Netto Vesterbro"]},
+            data={
+                "publication": str(publication),
+                "answer": ["groceries:Netto Vesterbro"],
+            },
         )
 
         assert (saved.status_code, saved.headers.get("location")) == (
@@ -118,7 +121,7 @@ class SortPageTests(unittest.TestCase):
         assert current_publication(signed_in.profile) == publication + 1
         page = read(signed_in.client.get("/sortering").text)
         assert page.text_of("sort-progress") == "66 % af pengene ud er sorteret."
-        assert page.choices("answer") == {"Føtex"}
+        assert page.choices("answer") == {"groceries:Føtex"}
 
     def test_a_list_from_an_older_publication_writes_nothing(self) -> None:
         # Between opening the page and saving it, another command publishes.
@@ -136,7 +139,8 @@ class SortPageTests(unittest.TestCase):
         rules_before = rules_in(signed_in.profile)
 
         saved = signed_in.client.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+            "/sortering",
+            data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
         )
 
         assert saved.status_code == 409
@@ -158,7 +162,7 @@ class SortPageTests(unittest.TestCase):
         with writer_lock(signed_in.profile):
             saved = signed_in.client.post(
                 "/sortering",
-                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+                data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
             )
 
         assert saved.status_code == 409
@@ -186,7 +190,7 @@ class SortPageTests(unittest.TestCase):
         rules_before = rules_in(signed_in.profile)
 
         saved = signed_in.client.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto"]}
+            "/sortering", data={"publication": shown, "answer": ["groceries:Netto"]}
         )
 
         assert saved.status_code == 409
@@ -205,7 +209,8 @@ class SortPageTests(unittest.TestCase):
         stranger = TestClient(signed_in.client.app, follow_redirects=False)
 
         saved = stranger.post(
-            "/sortering", data={"publication": shown, "answer": ["Netto Vesterbro"]}
+            "/sortering",
+            data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
         )
 
         assert (saved.status_code, saved.headers.get("location")) == (303, "/login")
@@ -247,7 +252,7 @@ class SortPageTests(unittest.TestCase):
         ):
             saved = signed_in.client.post(
                 "/sortering",
-                data={"publication": shown, "answer": ["Netto Vesterbro"]},
+                data={"publication": shown, "answer": ["groceries:Netto Vesterbro"]},
             )
 
         assert saved.status_code == 409
@@ -256,3 +261,41 @@ class SortPageTests(unittest.TestCase):
             "Her er den nye liste."
         )
         assert rules.read_text(encoding="utf-8") == edited
+
+
+class ShownIsSavedTests(unittest.TestCase):
+    def test_an_answer_whose_suggestion_changed_since_shown_writes_nothing(
+        self,
+    ) -> None:
+        # The page showed Netto Vesterbro going to household; it is now
+        # suggested as groceries, so the answer shown is not the one saved.
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = str(current_publication(signed_in.profile))
+        before = signed_in.profile.input_file("rules.toml").read_bytes()
+
+        saved = signed_in.client.post(
+            "/sortering",
+            data={"publication": shown, "answer": ["household:Netto Vesterbro"]},
+        )
+
+        assert saved.status_code == 409
+        assert read(saved.text).text_of("sort-notice") == (
+            "Listen er ændret, siden du åbnede den, så intet er gemt. "
+            "Her er den nye liste."
+        )
+        assert signed_in.profile.input_file("rules.toml").read_bytes() == before
+
+    def test_saving_with_nothing_ticked_writes_nothing(self) -> None:
+        signed_in = phone(
+            Path(self.enterContext(TemporaryDirectory())), *SUGGESTED_AND_NOT
+        )
+        shown = current_publication(signed_in.profile)
+        before = signed_in.profile.input_file("rules.toml").read_bytes()
+
+        saved = signed_in.client.post("/sortering", data={"publication": str(shown)})
+
+        assert saved.status_code == 303
+        assert signed_in.profile.input_file("rules.toml").read_bytes() == before
+        assert current_publication(signed_in.profile) == shown
