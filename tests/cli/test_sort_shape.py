@@ -218,3 +218,57 @@ class PriorityTests(unittest.TestCase):
                 "then": {"category": "groceries"},
             }
         ]
+
+    def test_priority_lists_the_rules_the_transactions_match_and_goes_above_one(
+        self,
+    ) -> None:
+        # The refund is sorted by its own rule at priority 2. Going above that
+        # rule moves the refund to groceries too; the draft says so first.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 5)),
+            REFUND_RULE,
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n7\nabove r-netto-refund\n1\ny\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        asked = lines.index(f"{SAVE_MENU}7")
+        assert lines[asked + 1 : asked + 3] == [
+            "Rules these transactions match:",
+            (
+                '  r-netto-refund  priority 2  text contains "Netto", '
+                "money in only -> household"
+            ),
+        ]
+        assert "  Priority: 3  [chosen]" in lines
+        assert rules_in(load_profile_file(profile_file))[1]["priority"] == 3
+
+    def test_priority_can_go_below_a_rule_so_that_rule_keeps_its_transactions(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 5)),
+            REFUND_RULE,
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n7\nbelow r-netto-refund\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "  Priority: 1  [chosen]" in stdout.splitlines()
+        assert rules_in(load_profile_file(profile_file))[1]["priority"] == 1
+
+
+REFUND_RULE = """[[rule]]
+id = "r-netto-refund"
+priority = 2
+when.description_contains = "Netto"
+when.amount_sign = "positive"
+then.category = "household"
+"""
