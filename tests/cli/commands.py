@@ -2,6 +2,7 @@
 """Run `budget` commands in-process, with an explicit, empty environment."""
 
 import io
+from collections.abc import Callable, Mapping
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,9 +60,20 @@ def rebuild(profile_file: Path, *options: str) -> tuple[int, str, str]:
 class _ScriptedTerminal(io.StringIO):
     """Scripted answers that report themselves as typed at a terminal."""
 
+    def __init__(self, typed: str, each_line: Callable[[], None] | None = None) -> None:
+        """Hold the answers; `each_line` runs as each one is typed."""
+        super().__init__(typed)
+        self._each_line = each_line
+
     @override
     def isatty(self) -> bool:
         return True
+
+    @override
+    def readline(self, size: int = -1, /) -> str:
+        if self._each_line is not None:
+            self._each_line()
+        return super().readline(size)
 
 
 def import_(
@@ -130,6 +142,39 @@ def suggest_rules(profile_file: Path, *options: str) -> tuple[int, str, str]:
     argv = ["--profile", str(profile_file), "suggest-rules", *options]
     with redirect_stdout(stdout), redirect_stderr(stderr):
         status = main(argv, environ={})
+    return status, stdout.getvalue(), stderr.getvalue()
+
+
+class _Terminal(io.StringIO):
+    """Captured output that says it is a terminal, as a person's console does."""
+
+    @override
+    def isatty(self) -> bool:
+        """Say this output is a terminal."""
+        return True
+
+
+def sort(
+    profile_file: Path,
+    typed: str,
+    *,
+    each_line: Callable[[], None] | None = None,
+    environ: Mapping[str, str] | None = None,
+    terminal: bool = False,
+) -> tuple[int, str, str]:
+    """Run `budget sort`; `typed` is the person's answers, one per line.
+
+    `each_line` runs as each answer is typed, while the command waits for it.
+    `terminal` makes the output say it is a terminal, as a console does.
+    """
+    stdout = _Terminal() if terminal else io.StringIO()
+    stderr = io.StringIO()
+    with (
+        redirect_stdout(stdout),
+        redirect_stderr(stderr),
+        mock.patch("sys.stdin", _ScriptedTerminal(typed, each_line)),
+    ):
+        status = main(["--profile", str(profile_file), "sort"], environ=environ or {})
     return status, stdout.getvalue(), stderr.getvalue()
 
 

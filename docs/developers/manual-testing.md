@@ -284,6 +284,21 @@ Expect `Wrote taxonomy-draft.toml and rules-draft.toml to <folder>`, then
 
 Remove the scratch folder when done: `Remove-Item $drafts -Recurse`.
 
+## Sort unknowns
+
+`sort` asks about the current publication's unknowns one group at a time and
+turns each answer into a rule in `$inputs`; the
+[`sort` row](../architecture/operations.md#commands) says what it does.
+[Clean up](#clean-up) puts your own inputs back.
+
+```powershell
+uv run budget sort
+```
+
+Done when it ends with `No group is left to sort.`, `uv run budget check`
+prints `No problems found.`, and `uv run budget review --kind unclassified`
+lists only the groups you skipped.
+
 ## Dashboard
 
 Your dev profile needs `[dashboard]` and a passphrase

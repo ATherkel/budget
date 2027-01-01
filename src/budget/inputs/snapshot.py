@@ -114,6 +114,7 @@ def _canonical_when(when: RuleConditions) -> dict[str, object]:
             "description_contains": _any_of(when.folded_contains),
             "description_starts_with": _any_of(when.folded_starts_with),
             "description_regex": _any_of(when.description_regex),
+            "description_normalised": _any_of(when.normalised_texts),
             "amount_sign": when.amount_sign,
             "amount_min": when.amount_min,
             "amount_max": when.amount_max,

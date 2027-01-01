@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -21,17 +22,8 @@ from budget.inputs.document import (
     unknown_top_level_keys,
 )
 from budget.inputs.rule_checks import KnownIds, rules_problems
+from budget.inputs.texts import fold, normalise
 from budget.profiles import RULES_FILE_NAME, Profile
-
-
-def fold(text: str) -> str:
-    """Fold text as a literal pattern matches it: without its case.
-
-    The one fold both sides of a match use, so a pattern and a description can
-    never be folded two different ways; `casefold`, unlike `lower`, also
-    makes "ß" and "SS" one text.
-    """
-    return text.casefold()
 
 
 @dataclass(frozen=True)
@@ -39,12 +31,15 @@ class RuleConditions:
     """A rule's `when` table; an absent condition is `None` or empty.
 
     A description condition holds when the text matches any of its patterns.
+    Its folded and normalised patterns are worked out once, on first use,
+    since a classification tests every rule against every transaction.
     """
 
     account: str | None = None
     description_contains: tuple[str, ...] = ()
     description_starts_with: tuple[str, ...] = ()
     description_regex: tuple[str, ...] = ()
+    description_normalised: tuple[str, ...] = ()
     amount_sign: Literal["negative", "positive"] | None = None
     amount_min: Decimal | None = None
     amount_max: Decimal | None = None
@@ -53,27 +48,32 @@ class RuleConditions:
     bank_category: str | None = None
     bank_subcategory: str | None = None
 
-    @property
+    @cached_property
     def folded_contains(self) -> tuple[str, ...]:
         """The `description_contains` patterns, folded."""
         return tuple(map(fold, self.description_contains))
 
-    @property
+    @cached_property
     def folded_starts_with(self) -> tuple[str, ...]:
         """The `description_starts_with` patterns, folded."""
         return tuple(map(fold, self.description_starts_with))
 
-    @property
+    @cached_property
+    def normalised_texts(self) -> tuple[str, ...]:
+        """The `description_normalised` patterns, normalised as a description is."""
+        return tuple(map(normalise, self.description_normalised))
+
+    @cached_property
     def folded_bank_category(self) -> str | None:
         """The `bank_category` label, folded, or `None` when it is unset."""
         return None if self.bank_category is None else fold(self.bank_category)
 
-    @property
+    @cached_property
     def folded_bank_subcategory(self) -> str | None:
         """The `bank_subcategory` label, folded, or `None` when it is unset."""
         return None if self.bank_subcategory is None else fold(self.bank_subcategory)
 
-    @property
+    @cached_property
     def sets_a_condition(self) -> bool:
         """Say whether the rule sets any condition at all.
 
@@ -91,18 +91,27 @@ class RuleConditions:
         written, ignoring case, since folding it could change its meaning.
         """
         text = fold(description)
-
-        contains = not self.folded_contains or any(
-            pattern in text for pattern in self.folded_contains
+        return (
+            (
+                not self.description_normalised
+                or normalise(description) in self.normalised_texts
+            )
+            and (
+                not self.folded_contains
+                or any(pattern in text for pattern in self.folded_contains)
+            )
+            and (
+                not self.folded_starts_with
+                or any(text.startswith(pattern) for pattern in self.folded_starts_with)
+            )
+            and (
+                not self.description_regex
+                or any(
+                    re.search(pattern, description, re.IGNORECASE)
+                    for pattern in self.description_regex
+                )
+            )
         )
-        starts_with = not self.folded_starts_with or any(
-            text.startswith(pattern) for pattern in self.folded_starts_with
-        )
-        regex = not self.description_regex or any(
-            re.search(pattern, description, re.IGNORECASE)
-            for pattern in self.description_regex
-        )
-        return contains and starts_with and regex
 
 
 @dataclass(frozen=True)
@@ -158,6 +167,7 @@ def _conditions(when: Mapping[str, Any]) -> RuleConditions:
         description_contains=_patterns(when.get("description_contains")),
         description_starts_with=_patterns(when.get("description_starts_with")),
         description_regex=_patterns(when.get("description_regex")),
+        description_normalised=_patterns(when.get("description_normalised")),
         amount_sign=when.get("amount_sign"),
         amount_min=_amount(when.get("amount_min")),
         amount_max=_amount(when.get("amount_max")),
