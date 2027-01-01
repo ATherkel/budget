@@ -53,3 +53,41 @@ class ChangeBaselineTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         lines = stdout.splitlines()
         assert [line for line in lines if line.startswith("  Also changes")] == []
+
+
+# Two rules of the same priority file Netto differently, so it is unknown.
+CONFLICT = """[[rule]]
+id = "r-netto-home"
+when.description_contains = "Netto"
+then.category = "household"
+
+[[rule]]
+id = "r-netto-food"
+when.description_contains = "Netto"
+then.category = "groceries"
+"""
+
+
+class RefusedDraftTests(unittest.TestCase):
+    def test_a_refused_draft_stays_in_its_menu_to_be_put_right(self) -> None:
+        # At priority 0 the draft ties into the conflict and sorts none of
+        # the group; going above one of the rules settles it.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+            CONFLICT,
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n7\nabove r-netto-home\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        refused = lines.index("It sorts none of the group, so it can't be saved.")
+        assert lines[refused + 1] == (
+            "[2] Cancel  [4] Text  [5] Account  [6] Money in/out  [7] Priority  "
+            "[8] Every change  [b] back: 7"
+        )
+        saved = rules_in(load_profile_file(profile_file))[2]
+        assert (saved["id"], saved["priority"]) == ("r-sort-netto", 1)
