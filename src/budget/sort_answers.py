@@ -299,8 +299,10 @@ def _published(profile: Profile) -> _Published:
 def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     """Classify the current publication again with the drafts' rules added.
 
-    The drafts' groups are measured as one. A transaction outside them whose
-    standing would change is a change to one already sorted.
+    The drafts' groups are measured as one. A change is a transaction
+    outside them that is sorted without the drafts and would stand otherwise
+    with them. Both sides read the same inputs, so an edit not yet published
+    shows on neither, and an unknown the drafts also sort is no change.
     """
     household = read_household_inputs(profile)
     configuration = household.configuration
@@ -317,6 +319,11 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     with SilverStore(profile, read_only=True) as silver:
         facts = silver.read().transactions
     published = _published(profile)
+    before = classify(published.transactions, facts, configuration, household.log.gold)
+    now = _standing(before.transactions, before.allocations)
+    now_rules = {
+        t.transaction_id: t.classification.rule_ids for t in before.transactions
+    }
     classified = classify(
         published.transactions,
         facts,
@@ -331,14 +338,15 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
     changed = tuple(
         Change(
             _shown(t, published.currencies),
-            published.standing[t.transaction_id],
+            now[t.transaction_id],
             after[t.transaction_id],
-            t.classification.rule_ids,
+            now_rules[t.transaction_id],
             after_rules[t.transaction_id],
         )
         for t in published.transactions
         if t.transaction_id not in in_group
-        and after[t.transaction_id] != published.standing[t.transaction_id]
+        and now[t.transaction_id] != "unknown"
+        and after[t.transaction_id] != now[t.transaction_id]
     )
     return Impact(
         sorted_in_group=sum(after[tid] != "unknown" for tid in in_group),
