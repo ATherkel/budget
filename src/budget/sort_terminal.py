@@ -1,6 +1,7 @@
 # Copyright 2026 Therkel
 """`budget sort` at a terminal: show each group and read the person's answer."""
 
+import re
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Mapping
@@ -173,7 +174,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
 
 def _edit_text(draft: Draft) -> Draft:
     """Ask how the draft's text matches, and the text; `b` keeps it as it is."""
-    how = _ask("Match how? [1] contains  [2] starts with, or b back: ")
+    how = _ask("Match how? [1] contains  [2] starts with  [3] exactly, or b back: ")
     if how not in MATCHES:
         return draft
     text = _ask_text("Text, or b back: ")
@@ -194,6 +195,11 @@ MATCHES: Mapping[str, Callable[[str], dict[str, tuple[str, ...]]]] = {
         "description_starts_with": (text,),
         "description_regex": (),
     },
+    "3": lambda text: {
+        "description_contains": (),
+        "description_starts_with": (),
+        "description_regex": (f"^{re.escape(text)}$",),
+    },
 }
 
 # The draft menu's edits, by the number that picks each.
@@ -209,7 +215,14 @@ def _text_match(when: RuleConditions) -> str:
     """Say how a rule's text matches: `contains "Netto"`."""
     if when.description_starts_with:
         return f'starts with "{when.description_starts_with[0]}"'
+    if when.description_regex:
+        return f'is exactly "{_exact(when.description_regex[0])}"'
     return f'contains "{when.description_contains[0]}"'
+
+
+def _exact(pattern: str) -> str:
+    """Return the text an exact match's anchored, escaped regex stands for."""
+    return re.sub(r"\\(.)", r"\1", pattern.removeprefix("^").removesuffix("$"))
 
 
 def _fields(draft: Draft) -> str:
