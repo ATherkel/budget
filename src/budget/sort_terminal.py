@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 
-from budget.colours import BOLD, GREEN, RED, paint
+from budget.colours import BOLD, GREEN, RED, keys, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
@@ -455,7 +455,7 @@ def _ask(prompt: str) -> str:
 def _ask_text(prompt: str) -> str:
     """Read one answer as typed, only stripped; the end of input quits."""
     try:
-        return input(prompt).strip()
+        return input(keys(prompt)).strip()
     except EOFError:
         raise _EndOfInputError from None
 
