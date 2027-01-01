@@ -4,7 +4,7 @@
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
@@ -82,7 +82,11 @@ def _months(group: Group) -> str:
 
 def _page(group: Group) -> None:
     """Show every transaction of the group, a page at a time; `b` stops."""
-    lines = _lines(group)
+    _paged(_lines(group))
+
+
+def _paged(lines: Sequence[str]) -> None:
+    """Write the lines a page at a time; `b` stops."""
     for start in range(0, len(lines), PAGE):
         sys.stdout.write("".join(lines[start : start + PAGE]))
         left = len(lines) - start - PAGE
@@ -276,6 +280,26 @@ def _edit_priority(profile: Profile, draft: Draft) -> Draft:
         return draft
 
 
+def _list_changes(profile: Profile, draft: Draft) -> Draft:
+    """List every sorted transaction the draft would move, with its rules.
+
+    Twenty at a time; the draft itself stays as it was.
+    """
+    changed = measure(profile, [draft]).changed
+    if not changed:
+        sys.stdout.write("It changes no sorted transaction.\n")
+    _paged(
+        [
+            f"  {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
+            f"{c.transaction.amount:.2f} {c.transaction.currency}  "
+            f"{c.transaction.description}  {c.now} ({', '.join(c.now_rules)}) -> "
+            f"{c.after} ({', '.join(c.after_rules)})\n"
+            for c in changed
+        ]
+    )
+    return draft
+
+
 # How far from a listed rule's priority each relative answer puts the draft.
 RELATIVE: Mapping[str, int] = {"above": 1, "same": 0, "below": -1}
 
@@ -294,6 +318,7 @@ EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
     "5": _edit_account,
     "6": _edit_money,
     "7": _edit_priority,
+    "8": _list_changes,
 }
 
 SAVE_MENU = (

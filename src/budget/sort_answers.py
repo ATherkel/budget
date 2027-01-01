@@ -128,6 +128,9 @@ class Change:
     transaction: SortTransaction
     now: str
     after: str
+    # The rules that sort it now and would after: the winner, or the ties.
+    now_rules: tuple[str, ...] = ()
+    after_rules: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -311,12 +314,17 @@ def measure(profile: Profile, drafts: Sequence[Draft]) -> Impact:
         household.log.gold,
     )
     after = _standing(classified.transactions, classified.allocations)
+    after_rules = {
+        t.transaction_id: t.classification.rule_ids for t in classified.transactions
+    }
     in_group = {t.transaction_id for d in drafts for t in d.group.transactions}
     changed = tuple(
         Change(
             _shown(t, published.currencies),
             published.standing[t.transaction_id],
             after[t.transaction_id],
+            t.classification.rule_ids,
+            after_rules[t.transaction_id],
         )
         for t in published.transactions
         if t.transaction_id not in in_group
