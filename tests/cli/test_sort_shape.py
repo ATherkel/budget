@@ -143,3 +143,22 @@ class FilterTests(unittest.TestCase):
             "account": "joint-current",
             "description_contains": "Netto",
         }
+
+    def test_money_out_only_narrows_the_rule_and_shows_as_chosen(self) -> None:
+        # The refund of 50 stays unknown: the rule covers money out only.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200), ("02.03.2026", "Netto", 50)),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="groceries\n6\n2\n1\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Money [1] in and out  [2] out only  [3] in only, or b back: 2" in lines
+        assert "  Money: out only  [chosen]" in lines
+        assert "  Sorts 1 of the group's 2 transactions" in lines
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "description_contains": "Netto",
+            "amount_sign": "negative",
+        }
