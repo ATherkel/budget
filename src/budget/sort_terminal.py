@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 
-from budget.colours import BOLD, GREEN, paint
+from budget.colours import BOLD, GREEN, RED, paint
 from budget.inputs import load_configuration
 from budget.inputs.rules import AssignCategory, ClaimTransfer, Rule, RuleConditions
 from budget.profiles import Profile
@@ -103,7 +103,8 @@ def _lines(group: Group) -> list[str]:
     newest = sorted(group.transactions, key=lambda t: t.transaction_date, reverse=True)
     return [
         f"    {t.transaction_date:%d-%m-%Y}  {t.account_id}  "
-        f"{t.amount:.2f} {t.currency}  {t.description}\n"
+        f"{paint(f'{t.amount:.2f} {t.currency}', RED if t.amount < 0 else GREEN)}  "
+        f"{t.description}\n"
         for t in newest
     ]
 

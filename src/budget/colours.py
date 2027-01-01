@@ -8,6 +8,7 @@ from typing import TextIO
 
 BOLD = "1"
 GREEN = "32"
+RED = "31"
 
 _ON: ContextVar[bool] = ContextVar("colour", default=False)
 
