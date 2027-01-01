@@ -9,9 +9,13 @@ published does by itself.
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
+from budget.inputs import load_configuration
+from budget.inputs.taxonomy import Category, CategoryGroup
 from budget.profiles import load_profile_file
-from tests.cli.commands import sort
+from tests.cli.commands import rebuild, sort
+from tests.cli.imports import clean_checkout
 from tests.cli.test_sort_command import (
     export,
     published_household,
@@ -133,3 +137,32 @@ class CountWordTests(unittest.TestCase):
         assert "  Sorts 1 of the group's 1 transaction" in lines
         assert "  Sorts 1 of their 1 transaction" in lines
         assert "Saved 1 answer. 100% of money out is sorted." in lines
+
+
+class BlankTaxonomyTests(unittest.TestCase):
+    def test_sorting_from_a_blank_taxonomy_creates_the_group_with_the_category(
+        self,
+    ) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto", -200)),
+        )
+        profile = load_profile_file(profile_file)
+        profile.input_file("taxonomy.toml").write_text("format = 1\n", encoding="utf-8")
+        with mock.patch("subprocess.run", side_effect=clean_checkout):
+            assert rebuild(profile_file, "--from", "silver")[0] == EXIT_OK
+
+        status, stdout, stderr = sort(
+            profile_file, typed="n\nGroceries\nfood\nFood\n1\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert "Group for it: a new group's ID, or b back: food" in lines
+        assert "A new group, food. Its name, or b back: Food" in lines
+        assert "Money [1] out  [2] in, or b back: 1" in lines
+        taxonomy = load_configuration(load_profile_file(profile_file)).taxonomy
+        assert taxonomy.groups["food"] == CategoryGroup("food", "Food", "expense")
+        assert taxonomy.categories["groceries"] == Category(
+            "groceries", "Groceries", "food"
+        )
