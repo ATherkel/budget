@@ -144,6 +144,10 @@ from budget.reviewing import (
 )
 from budget.silver.storage import SILVER_STAGE
 from budget.silver.store import SilverStore
+from budget.sorting import sort_unknowns
+from budget.sorting.menus import let_the_console_colour
+from budget.sorting.menus import wanted as colour_wanted
+from budget.sorting.saving import SortError
 from budget.suggesting import (
     RULES_DRAFT_NAME,
     TAXONOMY_DRAFT_NAME,
@@ -162,6 +166,12 @@ EXIT_USAGE: Final = 2
 EXIT_REFUSED_INPUT: Final = 3
 EXIT_REFUSED_ENVIRONMENT: Final = 4
 EXIT_VERIFICATION_FAILED: Final = 5
+# The shell's status for a command stopped by Ctrl+C: 128 + SIGINT.
+EXIT_INTERRUPTED: Final = 130
+# Set to any non-empty value, it lets Ctrl+C show its traceback.
+DEBUG_VARIABLE: Final = "BUDGET_DEBUG"
+# What Ctrl+C says of a command with more to say than that it stopped.
+_STOPPED: Final = {"sort": "sorting stopped; every answer saved so far is kept."}
 # The port in operations.md's example profile, for a profile that names none.
 DEFAULT_DASHBOARD_PORT: Final = 8750
 _REPORTING_MONTH: Final = re.compile(r"^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$")
@@ -405,6 +415,9 @@ def _parser() -> argparse.ArgumentParser:
         "--out",
         type=Path,
         help="also write taxonomy-draft.toml and rules-draft.toml to this folder",
+    )
+    commands.add_parser(
+        "sort", help="sort unknown transactions into categories, one group at a time"
     )
     decide = commands.add_parser(
         "decide", help="record a manual decision, then rebuild from what it affects"
@@ -1107,11 +1120,13 @@ def _run(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
         return _status(profile)
     if arguments.command == "check":
         return _check(profile)
-    _dispatch(profile, arguments)
+    _dispatch(profile, arguments, environ)
     return EXIT_OK
 
 
-def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
+def _dispatch(
+    profile: Profile, arguments: argparse.Namespace, environ: Mapping[str, str]
+) -> None:
     """Run one store-backed command after profile and restore checks."""
     if arguments.command in _PROFILE_ONLY_COMMANDS:
         _PROFILE_ONLY_COMMANDS[arguments.command](profile)
@@ -1127,6 +1142,9 @@ def _dispatch(profile: Profile, arguments: argparse.Namespace) -> None:
         _suggest_rules(profile, arguments.out)
     elif arguments.command == "decide":
         _decide(profile, arguments)
+    elif arguments.command == "sort":
+        terminal = sys.stdout.isatty()
+        sort_unknowns(profile, colour=colour_wanted(environ, terminal=terminal))
     else:
         _migrate(profile, arguments.stage, new_store=arguments.new_store)
 
@@ -1202,6 +1220,7 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportedWithoutPublicationError,
         RebuiltWithoutBackupError,
         UndoneWithoutBackupError,
+        SortError,
         UndoUnavailableError,
         BackupWriteError,
         UnsupportedStoresError,
@@ -1223,12 +1242,20 @@ def main(argv: Sequence[str], *, environ: Mapping[str, str]) -> int:
         ImportLogAheadOfBronzeError,
     ) as error:
         return _refuse(error, EXIT_VERIFICATION_FAILED)
+    except KeyboardInterrupt:
+        if environ.get(DEBUG_VARIABLE):
+            raise
+        stopped = _STOPPED.get(arguments.command, "stopped.")
+        sys.stderr.write(f"budget: {stopped}\n")
+        return EXIT_INTERRUPTED
 
 
 def run() -> NoReturn:
     """Run the installed `budget` command with this process's own environment.
 
     This is the only place that reads `os.environ` or `sys.argv`; `main` is
-    given both, so a test never inherits the operator's shell.
+    given both, so a test never inherits the operator's shell. It is also
+    the one place that changes the console itself.
     """
+    let_the_console_colour()
     sys.exit(main(sys.argv[1:], environ=os.environ))

@@ -52,7 +52,8 @@ Rules for every store:
   previous publication current.
 - **One writing command at a time.** A writing command holds `budget.lock` in
   the stores folder for its whole run, its backup set included. A second one
-  exits 4 at once with "another command is running". `status`, `review`,
+  exits 4 at once with "another command is running". `sort` waits on a
+  person between answers, so it holds the lock while saving each answer only. `status`, `review`,
   `check`, `serve` and `suggest-rules` only read and take no lock.
 
 ### Publishing a Gold build
@@ -377,7 +378,9 @@ then.adjustment = "Bank's interest correction"
 ```
 
 `when` keys: `account`, `description_contains`, `description_starts_with`,
-`description_regex` (all case-insensitive; a list means any of them),
+`description_regex`, `description_normalised` (the text without numbers and
+dates, as [classification](classification.md#what-a-rule-may-test) defines it)
+(all case-insensitive; a list means any of them),
 `amount_sign` (`"negative"` or `"positive"`), `amount_min`, `amount_max`,
 `date_from`, `date_to` (inclusive), `bank_category`, `bank_subcategory`.
 `priority` defaults to 0. How rules apply is in
@@ -510,6 +513,7 @@ application layer; the dashboard has no route to it.
 | `rebuild [--from bronze\|silver\|gold]` | Rebuilds from a stage; `gold` by default. Never creates an import run or log entry. | Stages from `--from` on | Yes, if the recipe changed |
 | `review [--kind <kind>] [--account <id>]` | Lists open review items, Silver's and Gold's, then quarantined import runs no item shows. | Nothing | No |
 | `suggest-rules [--out <folder>]` | Lists Silver's bank category pairs with count, sum and any rule covering it. `--out` also writes `taxonomy-draft.toml` and `rules-draft.toml` to edit and copy into `inputs`. | The two drafts, none when Silver has no pair | No |
+| `sort` | Asks about the current publication's unknowns one group at a time, the most money first, offering the category the group's commonest bank label names. Each answer shows its impact, then is saved as one rule under the writer lock, checked and published ([Sorting Unknowns](sorting.md)). | `rules.toml`, `taxonomy.toml` for `n`, Gold | After each answer |
 | `decide <kind> <targets…> [options] --reason <text>` | Proposes a manual decision to the boundary, then rebuilds from the stage it affects. | The decision log, then stores | Yes |
 | `status` | Shows [completeness](#completeness-outputs). | Nothing | No |
 | `find <text> [--month YYYY-MM] [--account <id>]` | Searches the current publication's transactions, ignoring case, printing each one's handle and category or `category unclassified`. Refused whole when a match is absent from current Silver, as after an `undo`; `rebuild` fixes that. | Nothing | No |
@@ -554,6 +558,7 @@ fills in `supersedes` itself.
 | 3 | Refused input: a configuration error, including a consumed account missing from `accounts.toml`; a rejected decision; a misfiled export; an import run Bronze refused; a retained payload that `rebuild --from bronze` finds declared as more than one source format or in a format this code cannot parse; an inbox file a cross-account duplicate refused; or a refused `suggest-rules --out` folder. `import` still publishes the files it stored. |
 | 4 | Refused environment: no profile, a store from another profile or stage, a missing or newer migration, SQLite below the version floor, uncommitted code in production, running code other than the version a replayed recipe names (ADR-014), Silver that is unbuilt or has unknown, incompatible, or stale provenance (ADR-020), another writing command running, a store locked past its busy timeout, or `restore` into a profile that has stores. |
 | 5 | Verification failed: a fingerprint mismatch, a failed integrity check, a backup set whose checksums do not match its manifest, or an import log that disagrees with Bronze. |
+| 130 | Stopped by Ctrl+C: one line on stderr and no traceback, unless `BUDGET_DEBUG` is set to a non-empty value. `sort` says every answer saved so far is kept. A Ctrl+C just after `sort` published an answer exits 4 instead, naming the publication that keeps it. |
 
 ### Error reporting
 
