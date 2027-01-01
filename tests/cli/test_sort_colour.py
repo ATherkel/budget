@@ -65,3 +65,15 @@ class EnvironmentTests(unittest.TestCase):
 
         assert (status, stderr) == (EXIT_OK, "")
         assert f"{BOLD}Group 1 of 1: Netto{RESET}" in stdout.splitlines()
+
+    def test_no_color_turns_colour_off_even_with_force_color(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(
+            profile_file,
+            typed="q\n",
+            shell=Shell(screen=True, environ={"NO_COLOR": "1", "FORCE_COLOR": "1"}),
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert "Group 1 of 1: Netto" in stdout.splitlines()
