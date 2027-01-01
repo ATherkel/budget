@@ -146,7 +146,7 @@ def _answer_with(profile: Profile, draft: Draft) -> Saved | None:
     """Show what the draft would do, and save it if asked."""
     while True:
         impact = measure(profile, (draft,))
-        _show(draft, impact)
+        _show(profile, draft, impact)
         refusal = _refusal(draft, impact)
         if refusal:
             sys.stdout.write(f"{refusal}, so it can't be saved.\n")
@@ -356,7 +356,7 @@ def _changes_allowed(impact: Impact) -> str:
     return "y" if answer in {"y", "yes"} else "n"
 
 
-def _show(draft: Draft, impact: Impact) -> None:
+def _show(profile: Profile, draft: Draft, impact: Impact) -> None:
     """Write the draft and what it would do."""
     text = _text_match(draft.when)
     sys.stdout.write(
@@ -368,7 +368,7 @@ def _show(draft: Draft, impact: Impact) -> None:
             f"  {count} {'stays' if count == 1 else 'stay'} unknown: {reason}\n"
             for reason, count in impact.still_unknown.items()
         )
-        + _changes(impact)
+        + _changes(profile, impact)
     )
 
 
@@ -386,16 +386,29 @@ def _refusal(draft: Draft, impact: Impact) -> str:
     return ""
 
 
-def _changes(impact: Impact) -> str:
-    """List the sorted transactions a draft would move, if any."""
+def _changes(profile: Profile, impact: Impact) -> str:
+    """List the sorted transactions a draft would move as cards, if any.
+
+    A card names the account and the categories, never their IDs.
+    """
     if not impact.changed:
         return ""
+    configuration = load_configuration(profile)
+    accounts = configuration.accounts
+    categories = configuration.taxonomy.categories
+
+    def named(standing: str) -> str:
+        category = categories.get(standing)
+        return standing if category is None else category.name
+
     count = len(impact.changed)
     noun = "transaction" if count == 1 else "transactions"
     return f"  Also changes {count} sorted {noun}:\n" + "".join(
-        f"    {c.transaction.transaction_date:%d-%m-%Y}  {c.transaction.account_id}  "
-        f"{c.transaction.amount:.2f} {c.transaction.currency}  "
-        f"{c.transaction.description}  {c.now} -> {c.after}\n"
+        f"    {c.transaction.transaction_date:%d-%m-%Y}  "
+        f"{accounts[c.transaction.account_id].display_name}  "
+        f"{c.transaction.amount:.2f} {c.transaction.currency}\n"
+        f"    {c.transaction.description}\n"
+        f"    Now: {named(c.now)}  After: {named(c.after)}\n"
         for c in impact.changed
     )
 
