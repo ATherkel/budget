@@ -225,3 +225,29 @@ class UndoTests(unittest.TestCase):
         assert (status, stderr) == (EXIT_OK, "")
         assert snapshot(profile.inputs) == inputs_before
         assert check(profile_file)[0] == EXIT_OK
+
+
+class LookCloserTests(unittest.TestCase):
+    def test_i_lists_every_transaction_of_the_group_newest_first(self) -> None:
+        # Four Netto, so the three examples leave the oldest out; i shows it.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -10),
+                ("02.03.2026", "Netto", -20),
+                ("03.03.2026", "Netto", -30),
+                ("04.03.2026", "Netto", -40),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="i\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{GROUP_PROMPT}i") + 1 :] == [
+            "    04-03-2026  joint-current  -40.00 DKK  Netto",
+            "    03-03-2026  joint-current  -30.00 DKK  Netto",
+            "    02-03-2026  joint-current  -20.00 DKK  Netto",
+            "    01-03-2026  joint-current  -10.00 DKK  Netto",
+            f"{GROUP_PROMPT}q",
+        ]
