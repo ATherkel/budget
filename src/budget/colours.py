@@ -13,8 +13,7 @@ _ON: ContextVar[bool] = ContextVar("colour", default=False)
 
 def wanted(stream: TextIO, environ: Mapping[str, str]) -> bool:
     """Say whether output to the stream should be in colour."""
-    del environ
-    return stream.isatty()
+    return stream.isatty() and environ.get("TERM") != "dumb"
 
 
 @contextmanager
