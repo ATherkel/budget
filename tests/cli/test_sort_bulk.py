@@ -72,3 +72,21 @@ class SuggestionListTests(unittest.TestCase):
             {"category": "household"},
         ]
         assert current_publication(profile) == before + 1
+
+    def test_an_unticked_suggestion_is_left_alone_and_asked_after(self) -> None:
+        profile_file = _household(Path(self.enterContext(TemporaryDirectory())))
+
+        status, stdout, stderr = sort(profile_file, typed="l\n1\na\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        unticked = lines.index("Number to tick or untick, [a] accept  [b] back: 1")
+        assert lines[unticked + 2 : unticked + 4] == [
+            "  [ ] 1  Netto -> Groceries (100%, 1 tx)",
+            "  [x] 2  Bilka -> Household (100%, 1 tx)",
+        ]
+        assert "Group 1 of 1: Netto" in lines
+        profile = load_profile_file(profile_file)
+        assert [rule["then"] for rule in rules_in(profile)[2:]] == [
+            {"category": "household"}
+        ]
