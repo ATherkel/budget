@@ -248,16 +248,26 @@ SIGNS: Mapping[str, Literal["negative", "positive"] | None] = {
 MONEY = {None: "in and out", "negative": "out only", "positive": "in only"}
 
 
+def _edit_priority(_: Profile, draft: Draft) -> Draft:
+    """Ask for the rule's priority: the highest priority a transaction matches wins."""
+    answer = _ask("Priority (a whole number), or b back: ")
+    try:
+        return replace(draft, priority=int(answer))
+    except ValueError:
+        return draft
+
+
 # The draft menu's edits, by the number that picks each.
 EDITS: Mapping[str, Callable[[Profile, Draft], Draft]] = {
     "4": _edit_text,
     "5": _edit_account,
     "6": _edit_money,
+    "7": _edit_priority,
 }
 
 SAVE_MENU = (
     "[1] Save  [2] Cancel  [3] Not sure  [4] Text  [5] Account  "
-    "[6] Money in/out  [b] back: "
+    "[6] Money in/out  [7] Priority  [8] Every change  [b] back: "
 )
 
 
@@ -292,8 +302,13 @@ def _fields(draft: Draft) -> str:
     account_line = f"{account}  [chosen]" if account else "any  [default]"
     sign = draft.when.amount_sign
     money_line = f"{MONEY[sign]}  {'[chosen]' if sign else '[default]'}"
+    priority = draft.priority
+    priority_line = f"{priority}  {'[chosen]' if priority else '[default]'}"
     return (
-        f"  Text: {text}  {marker}\n  Account: {account_line}\n  Money: {money_line}\n"
+        f"  Text: {text}  {marker}\n"
+        f"  Account: {account_line}\n"
+        f"  Money: {money_line}\n"
+        f"  Priority: {priority_line}\n"
     )
 
 

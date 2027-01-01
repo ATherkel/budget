@@ -61,13 +61,15 @@ class Draft:
     unsure: bool = False
     # A category the answer adds to `taxonomy.toml`, saved with the rule.
     new_category: Category | None = None
+    # Left at 0 unless the owner picks one: sort never raises it by itself.
+    priority: int = 0
 
     @property
     def rule(self) -> Rule:
         """The rule as Gold's classifier reads it."""
         return Rule(
             rule_id=self.rule_id,
-            priority=0,
+            priority=self.priority,
             when=self.when,
             then=self.then,
             unsure=self.unsure,
@@ -79,6 +81,7 @@ class Draft:
         return (
             "[[rule]]\n"
             f"id = {toml_string(self.rule_id)}\n"
+            + (f"priority = {self.priority}\n" if self.priority else "")
             + ("unsure = true\n" if self.unsure else "")
             + _when_text(self.when)
             + _then_text(self.then)
