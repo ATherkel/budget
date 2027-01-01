@@ -64,3 +64,23 @@ class TextMatchTests(unittest.TestCase):
             "  Account: any  [default]",
             "  Money: in and out  [default]",
         ]
+
+    def test_the_text_can_match_the_whole_description_exactly(self) -> None:
+        # Exact is a regex anchored at both ends, the owner's text escaped,
+        # so the brackets match as brackets.
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(("01.03.2026", "Netto (Aarhus)", -200)),
+        )
+
+        status, stdout, stderr = sort(
+            profile_file, typed="groceries\n4\n3\nNetto (Aarhus)\n1\n"
+        )
+
+        assert (status, stderr) == (EXIT_OK, "")
+        assert 'Draft: text is exactly "Netto (Aarhus)" -> groceries' in (
+            stdout.splitlines()
+        )
+        assert rules_in(load_profile_file(profile_file))[0]["when"] == {
+            "description_regex": r"^Netto\ \(Aarhus\)$"
+        }
