@@ -285,3 +285,22 @@ class LookCloserTests(unittest.TestCase):
         assert lines[lines.index("[Enter] 2 more  [b] back: b") + 1 :] == [
             f"{GROUP_PROMPT}q"
         ]
+
+    def test_m_shows_the_groups_money_out_and_in_per_month(self) -> None:
+        profile_file = published_household(
+            Path(self.enterContext(TemporaryDirectory())),
+            export(
+                ("01.03.2026", "Netto", -10),
+                ("02.03.2026", "Netto", -20),
+                ("03.03.2026", "Netto", 5),
+            ),
+        )
+
+        status, stdout, stderr = sort(profile_file, typed="m\nq\n")
+
+        assert (status, stderr) == (EXIT_OK, "")
+        lines = stdout.splitlines()
+        assert lines[lines.index(f"{GROUP_PROMPT}m") + 1 :] == [
+            "  03-2026  30.00 DKK out, 5.00 DKK in",
+            f"{GROUP_PROMPT}q",
+        ]
