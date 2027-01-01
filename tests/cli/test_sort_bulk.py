@@ -20,7 +20,7 @@ from tests.cli.test_sort_command import (
 )
 
 EXIT_OK = 0
-GROUP_PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
+GROUP_PROMPT = "[s] skip  [b] back  [h] keys  [q] quit, or a category ID: "
 
 # The household sorted one Netto and one Bilka before; the shops' other
 # transactions are unknown, and their words point to those answers.

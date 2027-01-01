@@ -23,7 +23,7 @@ from tests.cli.test_sort_command import (
 
 EXIT_OK = 0
 EXIT_INTERRUPTED = 130
-PROMPT = "[s] skip  [b] back  [q] quit, or a category ID: "
+PROMPT = "[s] skip  [b] back  [h] keys  [q] quit, or a category ID: "
 
 
 class CategoryNumberTests(unittest.TestCase):
